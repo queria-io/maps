@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# pmtiles CLI と tippecanoe が無ければ入れ、置き場を PATH に足す。scripts/build.sh が source で読む。
-# 手元では brew install pmtiles tippecanoe で入れておく
+# Install the pmtiles CLI and tippecanoe if missing and add their location to PATH. scripts/build.sh sources this.
+# Locally, install them with brew install pmtiles tippecanoe
 PMTILES_VERSION=1.31.2
 PMTILES_SHA256=3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
 TIPPECANOE_VERSION=2.79.0

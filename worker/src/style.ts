@@ -1,5 +1,5 @@
-// 地図のスタイル。タイルの URL はデータセットの main のタイルセット (sha256 入り) を指すので、
-// タイルセットを作り直せばデプロイなしで新しいタイルを指す
+// Map style. Tile URLs point to the main tileset of the dataset (with sha256),
+// so rebuilding the tileset points to the new tiles without a deploy
 import { layers, namedFlavor } from "@protomaps/basemaps";
 import type {
   ExpressionSpecification,
@@ -14,15 +14,15 @@ export const THEMES = ["light", "dark", "photo"] as const;
 export type Theme = (typeof THEMES)[number];
 
 const ORIGIN = "https://maps.queria.io";
-/** basemap を切り出した最大ズーム。これより先は MapLibre が拡大して描く */
+/** Max zoom the basemap is cut to. Beyond this MapLibre overscales */
 const BASEMAP_MAXZOOM = 14;
-/** 境界のレイヤーごとのズームの範囲。タイル全体の最大ズームより手前で止まるレイヤーは、ここで止めないと形が消える */
+/** Zoom range per boundary layer. A layer that stops before the tiles' max zoom must stop here, or its shapes vanish */
 const BOUNDARY_ZOOMS = {
   prefecture: [0, 10],
   city: [4, 12],
   small_area: [10, 13],
 } as const;
-/** 都道府県・市区町村のコードから範囲 [西, 南, 東, 北] の索引。地図を寄せるのに使う */
+/** Index of extents [west, south, east, north] by prefecture/municipality code. Used to fit the map */
 const BOUNDARY_BBOX_URL = "https://assets.queria.io/boundaries/boundaries-20261103.bbox.json";
 
 const link = (href: string, text: string): string =>
@@ -49,11 +49,11 @@ const FLOOD = link(
   "Hazard Map Portal Site (Flood Inundation Areas)",
 );
 
-/** 背景地図に重ねる公的データ。?layers= に並べた順に下から重ねる */
+/** Public data to overlay on the basemap. Stacked from the bottom in the order listed in ?layers= */
 export const OVERLAYS = ["zoning", "land_price", "mesh_250m", "flood"] as const;
 export type Overlay = (typeof OVERLAYS)[number];
 
-/** layers の値 (カンマ区切り) を読む。知らない名前があれば理由を返す */
+/** Read the layers value (comma-separated). Return the reason if there is an unknown name */
 export const parseOverlays = (value: string | null): Overlay[] | string => {
   const names = (value ?? "").split(",").filter((n) => n !== "");
   const unknown = names.find((n) => !(OVERLAYS as readonly string[]).includes(n));
@@ -62,36 +62,36 @@ export const parseOverlays = (value: string | null): Overlay[] | string => {
   return [...new Set(names as Overlay[])];
 };
 
-/** 用途地域の色。type は用途地域のコード (1〜13)。色は都市計画図でよく使う塗り分けに寄せた */
+/** Zoning colors. type is the zoning code (1-13). Colors follow the usual fills on city planning maps */
 const ZONING_COLOR: ExpressionSpecification = [
   "match",
   ["get", "type"],
   1,
-  "#00a77a", // 第1種低層住居専用地域
+  "#00a77a", // 第1種低層住居専用地域 (Category 1 low-rise residential)
   2,
-  "#5cc59a", // 第2種低層住居専用地域
+  "#5cc59a", // 第2種低層住居専用地域 (Category 2 low-rise residential)
   3,
-  "#8fd14f", // 第1種中高層住居専用地域
+  "#8fd14f", // 第1種中高層住居専用地域 (Category 1 mid/high-rise residential)
   4,
-  "#c8e06a", // 第2種中高層住居専用地域
+  "#c8e06a", // 第2種中高層住居専用地域 (Category 2 mid/high-rise residential)
   5,
-  "#f2e15c", // 第1種住居地域
+  "#f2e15c", // 第1種住居地域 (Category 1 residential)
   6,
-  "#f7c95a", // 第2種住居地域
+  "#f7c95a", // 第2種住居地域 (Category 2 residential)
   7,
-  "#f5a85a", // 準住居地域
+  "#f5a85a", // 準住居地域 (Quasi-residential)
   8,
-  "#b5d39a", // 田園住居地域
+  "#b5d39a", // 田園住居地域 (Rural residential)
   9,
-  "#f59db4", // 近隣商業地域
+  "#f59db4", // 近隣商業地域 (Neighborhood commercial)
   10,
-  "#e8507a", // 商業地域
+  "#e8507a", // 商業地域 (Commercial)
   11,
-  "#b89ad8", // 準工業地域
+  "#b89ad8", // 準工業地域 (Quasi-industrial)
   12,
-  "#8ec3e6", // 工業地域
+  "#8ec3e6", // 工業地域 (Industrial)
   13,
-  "#4a8fd6", // 工業専用地域
+  "#4a8fd6", // 工業専用地域 (Exclusively industrial)
   "#cccccc",
 ];
 
@@ -109,14 +109,14 @@ const vectorSource = (
   attribution,
 });
 
-/** 重ねるレイヤーのソースとレイヤー。タイルセットが無ければ投げる */
+/** Sources and layers of the overlays. Throws if the tileset is missing */
 const overlay = (
   name: Overlay,
   tilesets: ReadonlyMap<string, Tileset>,
 ): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
   const id = `queria-${name}`;
   if (name === "flood") {
-    // 浸水は国土地理院のサーバーから直接読む (ハザードマップポータルサイトのタイルは出典の明示で使える)
+    // Flood data is read directly from the GSI server (Hazard Map Portal tiles may be used with attribution)
     const source: SourceSpecification = {
       type: "raster",
       tiles: [
@@ -169,8 +169,8 @@ const overlay = (
           source: id,
           "source-layer": name,
           paint: {
-            // 円/㎡。桁ごとに色を変える
-            // 価格の無い地点 (current_price が NULL) は灰色。step に null を渡すと既定の黒になる
+            // JPY/m². Color changes per digit
+            // Points with no price (current_price is NULL) are gray. Passing null to step gives the default black
             "circle-color": [
               "case",
               ["!", ["has", "price"]],
@@ -206,7 +206,7 @@ const overlay = (
         source: id,
         "source-layer": name,
         paint: {
-          // 人口 (人)。人のいないメッシュ (店舗だけ) は塗らない
+          // Population (people). Meshes with no residents (shops only) are not filled
           "fill-color": [
             "step",
             ["coalesce", ["get", "population"], 0],
@@ -232,7 +232,7 @@ const overlay = (
   };
 };
 
-/** 航空写真は国土地理院のサーバーから直接読む (地理院タイルは読み込んで表示するだけなら出典の明示で使える) */
+/** Aerial photos are read directly from the GSI server (GSI tiles may be used with attribution when only loaded and displayed) */
 const photoSource: SourceSpecification = {
   type: "raster",
   tiles: ["https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg"],
@@ -245,8 +245,8 @@ const photoSource: SourceSpecification = {
 const photoLayer: LayerSpecification = { id: "photo", type: "raster", source: "photo" };
 
 /**
- * テーマのスタイル。overlays は文字の下・道路や建物の上に重ねる。
- * basemap・boundaries・重ねるレイヤーのタイルセットが無ければ投げる
+ * Theme style. overlays go under labels, over roads and buildings.
+ * Throws if the basemap, boundaries or overlay tilesets are missing
  */
 export const mapStyle = (
   theme: Theme,

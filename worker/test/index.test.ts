@@ -5,8 +5,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import worker, { makeHandler } from "../src/index";
 import { NotFoundError } from "@queria-io/fdl-js";
 
-// 本番の地図から z0〜1 だけを切り出したもの (`pmtiles extract … --maxzoom=1`)。
-// タイルの実体があるのは 0/0/0 と、日本を含む 1/1/0 の 2 枚
+// Only z0-1 cut from the production map (`pmtiles extract … --maxzoom=1`).
+// Tiles have content at only two places: 0/0/0 and 1/1/0 (which includes Japan)
 import fixture from "./fixture.pmtiles";
 
 const BASE = "https://assets.queria.io/basemap/tiles";
@@ -16,8 +16,8 @@ beforeAll(async () => {
   await env.BUCKET.put("boundaries/boundaries-test.pmtiles", fixture);
 });
 
-describe("境界のタイル", () => {
-  it("boundaries/ のアーカイブから返す", async () => {
+describe("Boundary tiles", () => {
+  it("returns from the boundaries/ archive", async () => {
     const response = await exports.default.fetch(
       "https://assets.queria.io/boundaries/tiles/boundaries-test/1/1/0.mvt",
     );
@@ -25,7 +25,7 @@ describe("境界のタイル", () => {
     expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
   });
 
-  it("ほかの置き場は読まない", async () => {
+  it("does not read other storage", async () => {
     await env.BUCKET.put("duckdb-wasm/japan-test.pmtiles", fixture);
     const response = await exports.default.fetch(
       "https://assets.queria.io/duckdb-wasm/tiles/japan-test/1/1/0.mvt",
@@ -34,8 +34,8 @@ describe("境界のタイル", () => {
   });
 });
 
-describe("タイル", () => {
-  it("実体のあるタイルを展開して返す", async () => {
+describe("Tiles", () => {
+  it("returns an existing tile decompressed", async () => {
     const response = await exports.default.fetch(`${BASE}/japan-test/1/1/0.mvt`);
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("application/vnd.mapbox-vector-tile");
@@ -43,18 +43,18 @@ describe("タイル", () => {
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
     const bytes = new Uint8Array(await response.arrayBuffer());
     expect(bytes.byteLength).toBeGreaterThan(0);
-    // gzip のまま返すと maplibre が読めない
+    // maplibre cannot read it if returned gzipped
     expect([bytes[0], bytes[1]]).not.toEqual([0x1f, 0x8b]);
   });
 
-  it("範囲外のタイルは本文の空な 200 を返す", async () => {
+  it("returns 200 with an empty body for out-of-range tiles", async () => {
     const response = await exports.default.fetch(`${BASE}/japan-test/1/0/1.mvt`);
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toContain("immutable");
     expect((await response.arrayBuffer()).byteLength).toBe(0);
   });
 
-  it("アーカイブが読めないときは CORS ヘッダ付きの 502 を返す", async () => {
+  it("returns 502 with CORS headers when the archive cannot be read", async () => {
     await env.BUCKET.put("basemap/japan-broken.pmtiles", new Uint8Array(200));
     const response = await exports.default.fetch(`${BASE}/japan-broken/0/0/0.mvt`);
     expect(response.status).toBe(502);
@@ -62,7 +62,7 @@ describe("タイル", () => {
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 
-  it("無いアーカイブは 404 をキャッシュさせない", async () => {
+  it("does not let a missing archive's 404 be cached", async () => {
     const response = await exports.default.fetch(`${BASE}/japan-missing/0/0/0.mvt`);
     expect(response.status).toBe(404);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -70,17 +70,17 @@ describe("タイル", () => {
   });
 
   it.each([
-    "/japan-test/0/1/0.mvt", // z0 に x=1 は無い
+    "/japan-test/0/1/0.mvt", // z0 has no x=1
     "/japan-test/23/0/0.mvt",
     "/../secret/0/0/0.mvt",
     "/Japan/0/0/0.mvt",
     "/japan-test/0/0/0.pbf",
-  ])("形の違うパス %s は 404", async (path) => {
+  ])("paths of the wrong shape %s are 404", async (path) => {
     const response = await exports.default.fetch(`${BASE}${path}`);
     expect(response.status).toBe(404);
   });
 
-  it("GET と HEAD 以外は受け付けない", async () => {
+  it("accepts only GET and HEAD", async () => {
     const response = await exports.default.fetch(`${BASE}/japan-test/0/0/0.mvt`, {
       method: "POST",
     });
@@ -97,11 +97,11 @@ describe("maps.queria.io", () => {
     });
     await env.BUCKET.put("basemap/assets/fonts/Noto Sans Regular/0-255.pbf", "glyphs");
     await env.BUCKET.put("basemap/assets/sprites/light.json", "{}");
-    // R2 は鍵の .. を解決しないので、検査を通り抜けたかはこの鍵に置いて確かめる
+    // R2 does not resolve .. in keys, so check whether it got past the validation by placing it at this key
     await env.BUCKET.put("basemap/assets/fonts/../../maps/v1/light.json", "leak");
   });
 
-  it("タイルは assets.queria.io と同じものを返す", async () => {
+  it("returns the same tile as assets.queria.io", async () => {
     const response = await exports.default.fetch(`${MAPS}/tiles/basemap/japan-test/1/1/0.mvt`);
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("application/vnd.mapbox-vector-tile");
@@ -111,7 +111,7 @@ describe("maps.queria.io", () => {
     expect(boundaries.status).toBe(200);
   });
 
-  it("フォントとスプライトを返す", async () => {
+  it("returns fonts and sprites", async () => {
     const font = await exports.default.fetch(`${MAPS}/fonts/Noto%20Sans%20Regular/0-255.pbf`);
     expect(font.status).toBe(200);
     expect(await font.text()).toBe("glyphs");
@@ -127,19 +127,19 @@ describe("maps.queria.io", () => {
     "/other",
     `/fonts/${"a".repeat(1000)}/0-255.pbf`,
     "/fonts/a%00b/0-255.pbf",
-  ])("ほかの道 %s は 404", async (path) => {
+  ])("other paths %s are 404", async (path) => {
     const response = await exports.default.fetch(`${MAPS}${path}`);
     expect(response.status).toBe(404);
   });
 
-  it("/v1/ の外の道は 404", async () => {
+  it("paths outside /v1/ are 404", async () => {
     const response = await exports.default.fetch(
       "https://maps.queria.io/basemap/tiles/japan-test/1/1/0.mvt",
     );
     expect(response.status).toBe(404);
   });
 
-  it("ETag が同じなら 304 を返す", async () => {
+  it("returns 304 when the ETag matches", async () => {
     const first = await exports.default.fetch(`${MAPS}/sprites/light.json`);
     const etag = first.headers.get("ETag") ?? "";
     expect(etag).not.toBe("");
@@ -150,7 +150,7 @@ describe("maps.queria.io", () => {
     expect(second.status).toBe(304);
   });
 
-  it("弱い ETag や複数の ETag でも同じものがあれば 304 を返す", async () => {
+  it("returns 304 for weak ETags or multiple ETags if any matches", async () => {
     const first = await exports.default.fetch(`${MAPS}/sprites/light.json`);
     const etag = first.headers.get("ETag") ?? "";
     await first.arrayBuffer();
@@ -160,13 +160,13 @@ describe("maps.queria.io", () => {
     expect(second.status).toBe(304);
   });
 
-  it("HEAD は本文を返さない", async () => {
+  it("HEAD returns no body", async () => {
     const response = await exports.default.fetch(`${MAPS}/sprites/light.json`, { method: "HEAD" });
     expect(response.status).toBe(200);
     expect(response.headers.get("ETag")).toBeTruthy();
   });
 
-  it("R2 が読めないときは CORS 付きの 502 を返す", async () => {
+  it("returns 502 with CORS when R2 cannot be read", async () => {
     const broken = {
       get: () => Promise.reject(new Error("unavailable")),
       head: () => Promise.reject(new Error("unavailable")),
@@ -186,7 +186,7 @@ describe("maps.queria.io", () => {
   });
 });
 
-describe("データセットのアセットのタイル", () => {
+describe("Tiles of dataset assets", () => {
   const SHA = "a".repeat(64);
   const store = {
     text: async () => null,
@@ -208,19 +208,19 @@ describe("データセットのアセットのタイル", () => {
   const fetchMaps = (path: string) =>
     handler.fetch(new Request(`https://maps.queria.io${path}`), env, createExecutionContext());
 
-  it("sha256 のアセットからタイルを返す", async () => {
+  it("returns a tile from a sha256 asset", async () => {
     const response = await fetchMaps(`/v1/tiles/basemap/${SHA}/1/1/0.mvt`);
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toContain("immutable");
     expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
   });
 
-  it("無いアセットは 404", async () => {
+  it("a missing asset is 404", async () => {
     const response = await fetchMaps(`/v1/tiles/basemap/${"b".repeat(64)}/1/1/0.mvt`);
     expect(response.status).toBe(404);
   });
 
-  it("TileJSON は今のアセットのタイル URL とズームを返す", async () => {
+  it("TileJSON returns the tile URL and zoom of the current asset", async () => {
     const response = await fetchMaps("/v1/tilesets/basemap.json");
     expect(response.status).toBe(200);
     const body = (await response.json()) as { tiles: string[]; minzoom: number; maxzoom: number };
@@ -229,12 +229,12 @@ describe("データセットのアセットのタイル", () => {
     expect(body.maxzoom).toBe(1);
   });
 
-  it("無いタイルセットは 404", async () => {
+  it("a missing tileset is 404", async () => {
     const response = await fetchMaps("/v1/tilesets/nothing.json");
     expect(response.status).toBe(404);
   });
 
-  it("スタイルのタイルは今のタイルセットを指す", async () => {
+  it("the style's tiles point to the current tileset", async () => {
     const response = await fetchMaps("/v1/styles/light.json");
     expect(response.status).toBe(200);
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
@@ -250,7 +250,7 @@ describe("データセットのアセットのタイル", () => {
     expect(style.layers.some((l) => l.type === "fill")).toBe(true);
   });
 
-  it("航空写真のスタイルは写真の上に文字だけを重ねる", async () => {
+  it("the aerial photo style overlays only labels on the photo", async () => {
     const response = await fetchMaps("/v1/styles/photo.json");
     expect(response.status).toBe(200);
     const style = (await response.json()) as {
@@ -262,7 +262,7 @@ describe("データセットのアセットのタイル", () => {
     expect(style.layers.slice(1).every((l) => l.type === "symbol")).toBe(true);
   });
 
-  it("layers の公的データは道路や建物の上・文字の下に重ねる", async () => {
+  it("public data in layers overlays above roads and buildings and below labels", async () => {
     const response = await fetchMaps("/v1/styles/light.json?layers=zoning,flood");
     expect(response.status).toBe(200);
     const style = (await response.json()) as {
@@ -279,13 +279,13 @@ describe("データセットのアセットのタイル", () => {
     expect(ids.indexOf("queria-flood")).toBe(firstSymbol - 1);
   });
 
-  it("知らない layers は 400、タイルセットの無い layers は 502", async () => {
+  it("unknown layers is 400, layers with no tileset is 502", async () => {
     expect((await fetchMaps("/v1/styles/light.json?layers=nothing")).status).toBe(400);
     expect((await fetchMaps("/v1/styles/light.json?layers=land_price")).status).toBe(502);
     expect((await fetchMaps("/v1/embed?layers=nothing")).status).toBe(400);
   });
 
-  it("タイルセットが読めないときスタイルは 502", async () => {
+  it("the style is 502 when the tileset cannot be read", async () => {
     const broken = makeHandler(() => ({
       store,
       tilesets: () => Promise.reject(new Error("unavailable")),
@@ -298,46 +298,46 @@ describe("データセットのアセットのタイル", () => {
     expect(response.status).toBe(502);
   });
 
-  it("埋め込みのページはスタイルを書き込んで返す", async () => {
+  it("the embed page returns with the style written in", async () => {
     const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("東京駅")}&style=photo`);
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toContain("text/html");
     const html = await response.text();
     expect(html).toContain("cyberjapandata.gsi.go.jp");
-    // q は Worker が places で引き、ページには場所を書き込む
+    // q is looked up by the Worker in places, and the place is written into the page
     expect(html).toContain('"marker":[139.767,35.681]');
     expect(html).toContain('"label":"東京駅 東京都千代田区丸の内一丁目"');
     expect(html).not.toContain("places.queria.io");
   });
 
-  it("埋め込みの q で見つけた場所は center より先に寄せる", async () => {
+  it("a place found by embed's q is centered before center", async () => {
     const response = await fetchMaps(
       `/v1/embed?q=${encodeURIComponent("東京駅")}&center=135.5,34.7`,
     );
     expect(await response.text()).toContain('"center":[139.767,35.681]');
   });
 
-  it("places が断った埋め込みのページはピンなしで、キャッシュに置かない", async () => {
+  it("an embed page that places refused has no pin and is not put in the cache", async () => {
     const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("上限")}`);
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.text()).toContain('"marker":null');
   });
 
-  it("埋め込みの文字は script の中で閉じタグにならない", async () => {
+  it("embed text does not close a script tag", async () => {
     const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("</script><b>")}`);
     expect(await response.text()).not.toContain("</script><b>");
   });
 
   it.each(["style=other", "zoom=30", "center=abc", "marker=1"])(
-    "埋め込みの読めない引数 %s は 400",
+    "unreadable embed argument %s is 400",
     async (query) => {
       const response = await fetchMaps(`/v1/embed?${query}`);
       expect(response.status).toBe(400);
     },
   );
 
-  describe("キー", () => {
+  describe("Key", () => {
     const calls: { api: string; key: string | null }[] = [];
     const keys = {
       check: async ({ api, key }: { api: string; key: string | null }) => {
@@ -359,7 +359,7 @@ describe("データセットのアセットのタイル", () => {
         createExecutionContext(),
       );
 
-    it("スタイルの読み込みを数え、無効なキーは 401", async () => {
+    it("counts style loads, and an invalid key is 401", async () => {
       calls.length = 0;
       expect((await fetchWithKeys("/v1/styles/light.json?key=qa_ok")).status).toBe(200);
       expect(calls).toEqual([{ api: "maps", key: "qa_ok" }]);
@@ -368,13 +368,13 @@ describe("データセットのアセットのタイル", () => {
       expect(((await bad.json()) as { error: { code: string } }).error.code).toBe("invalid_key");
     });
 
-    it("キーなしは試用として数える", async () => {
+    it("no key is counted as a trial", async () => {
       calls.length = 0;
       expect((await fetchWithKeys("/v1/embed")).status).toBe(200);
       expect(calls).toEqual([{ api: "maps", key: null }]);
     });
 
-    it("タイルは数えない", async () => {
+    it("tiles are not counted", async () => {
       calls.length = 0;
       expect((await fetchWithKeys(`/v1/tiles/basemap/${SHA}/1/1/0.mvt?key=qa_bad`)).status).toBe(
         200,
@@ -384,7 +384,7 @@ describe("データセットのアセットのタイル", () => {
   });
 
   it.each(["size=5000x10", "zoom=30", "markers=abc", "", "scale=3&center=139,35"])(
-    "静止画の読めない引数 %s は 400",
+    "unreadable static image argument %s is 400",
     async (query) => {
       const response = await fetchMaps(`/v1/static?${query}`);
       expect(response.status).toBe(400);

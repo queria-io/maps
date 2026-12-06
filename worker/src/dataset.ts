@@ -1,6 +1,6 @@
-// タイルセットの置き場。Queria の maps データセットの refs/heads/main が指すバージョンの main.tiles
-// (タイルセットごとに name とアセットの sha256) を読み、PMTiles をアセットから HTTP の Range で読む。
-// タイルを作り直して main が進めば、デプロイなしで新しいタイルセットを指す
+// Home of the tilesets. Reads main.tiles (name and asset sha256 per tileset) of the version that
+// refs/heads/main of Queria's maps dataset points to, and reads PMTiles from assets by HTTP Range.
+// When the tiles are rebuilt and main advances, it points to the new tileset without a deploy
 import {
   type HttpOptions,
   httpStore,
@@ -17,15 +17,15 @@ export const TILES_TABLE = "main.tiles";
 
 export { NotFoundError };
 
-/** main.tiles の 1 行 */
+/** One row of main.tiles */
 export type Tileset = { name: string; sha256: string };
 
-/** 読んだ範囲を置くキャッシュ。アセットは中身の sha256 が名前なので、範囲の中身は変わらない */
+/** Cache for ranges read. Assets are named by content sha256, so range contents never change */
 export type RangeCache = Pick<Cache, "match" | "put">;
 
 /**
- * data.queria.io の読み方。本番は data-gateway へのサービスバインディング (entrypoint は Internal) で読む。
- * バインディングが無いとき (手元・セルフホスト) はふつうの fetch で公開の URL を読む
+ * How to read data.queria.io. In production, via service binding to data-gateway (entrypoint Internal).
+ * Without the binding (local, self-hosted), read the public URL with plain fetch
  */
 export const httpOptionsOf = (gateway?: Fetcher): HttpOptions =>
   gateway ? { fetch: (input, init) => gateway.fetch(input, init) } : {};
@@ -33,7 +33,7 @@ export const httpOptionsOf = (gateway?: Fetcher): HttpOptions =>
 export const storeOf = (dataset: string, options: HttpOptions): Store =>
   httpStore(`https://data.queria.io/datasets/${dataset}/`, options);
 
-/** アセットの PMTiles を Range で読む Source。読んだ範囲を拠点のキャッシュに置き、別の isolate でも読み直さない */
+/** Source that reads asset PMTiles by Range. Read ranges go in the local data center cache, so other isolates don't reread them */
 export const assetSource = (store: Store, sha256: string, cache?: RangeCache): Source => ({
   getKey: () => sha256,
   getBytes: async (offset, length) => {
@@ -51,7 +51,7 @@ export const assetSource = (store: Store, sha256: string, cache?: RangeCache): S
   },
 });
 
-/** main.tiles の行を読む */
+/** Read rows of main.tiles */
 const readTilesets = async (store: Store, version: Parameters<typeof tableFiles>[0]) => {
   const files = tableFiles(version, TILES_TABLE);
   if (!files) throw new Error(`${TILES_TABLE} is missing`);
@@ -64,8 +64,8 @@ const readTilesets = async (store: Store, version: Parameters<typeof tableFiles>
 };
 
 /**
- * データセットの main のタイルセットの一覧を返す関数を作る。開いたバージョンと一覧は覚えておき、
- * waitUntil で refs を読み直す
+ * Make a function that returns the list of the dataset's main tilesets. Remember the opened version and list,
+ * and reread refs with waitUntil
  */
 export const tilesetsOf = (store: Store) => {
   const main = openRef(store, "refs/heads/main");

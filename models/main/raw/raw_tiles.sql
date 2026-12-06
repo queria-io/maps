@@ -1,4 +1,4 @@
-{# タイルセットのファイルの記録 (data/tiles.jsonl、main.py が書く)。書いたままの形 #}
+{# Records of tileset files (data/tiles.jsonl, written by main.py). As written #}
 
 select *
 from read_json(
