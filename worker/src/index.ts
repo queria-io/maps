@@ -240,7 +240,11 @@ async function serveEmbed(
   try {
     const style = mapStyle(options.style as Theme, await source.tilesets(waitUntil));
     return new Response(embedHtml(options, style), {
-      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": STYLE_CACHE },
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": STYLE_CACHE,
+        ...CORS,
+      },
     });
   } catch (e) {
     console.error("embed", e);
@@ -406,7 +410,14 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     const search = new URLSearchParams(url.search);
     // 地図の読み込みは、キャッシュに当たっても数える。キャッシュより前に照合する
     if (COUNTED_PATH.test(url.pathname) && url.hostname === MAPS_HOST) {
-      const checked = await checkKey(env.KEYS, "maps", request);
+      let checked;
+      try {
+        checked = await checkKey(env.KEYS, "maps", request);
+      } catch (e) {
+        // 照合の Worker が落ちていても、CORS 付きの JSON で断る (投げると 1101 で CORS も付かない)
+        console.error("keys", e);
+        return errorJson(503, "unavailable", "API キーを照合できない");
+      }
       if (!checked.ok) return errorJson(checked.status, checked.code, checked.message);
     }
     // キーは応答に効かないので鍵から外す
@@ -430,8 +441,9 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
       : hostname === MAPS_HOST
         ? errorResponse(404)
         : await serveTile(pathname, env);
-    // Cache API が受け付けるのは GET の応答だけ。404 と 502 は置かない
-    if (!head && response.status === 200) {
+    // Cache API が受け付けるのは GET の応答だけ。404 と 502 は置かない。静止画は HEAD でも描いて本文があるので置く
+    // (置かないと HEAD のたびにブラウザで描き直す)
+    if ((!head || pathname === "/v1/static") && response.status === 200) {
       ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
     }
     return notModified(request, response) ?? response;

@@ -24,7 +24,9 @@ export type StaticOptions = {
 export const staticOptions = (params: URLSearchParams): StaticOptions | string => {
   const style = params.get("style") ?? "light";
   if (!STYLES.has(style)) return "style は light・dark・photo のどれか";
-  const zoom = Number(params.get("zoom") ?? 14);
+  const zoomText = params.get("zoom") ?? "14";
+  // An empty zoom is not 0: Number("") would be
+  const zoom = zoomText.trim() === "" ? NaN : Number(zoomText);
   if (!(zoom >= 0 && zoom <= 20)) return "zoom は 0〜20";
   const [width, height] = (params.get("size") ?? "600x400").split("x").map(Number);
   if (![width, height].every((n) => Number.isInteger(n) && n >= 50 && n <= MAX_SIZE)) {
