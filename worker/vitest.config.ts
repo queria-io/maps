@@ -18,9 +18,20 @@ export default defineConfig({
     pmtilesFixture,
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
-      // data-gateway はテストに無いので、何も無い応答を返すものに置き換える
+      // data-gateway とキーの照合はテストに無いので置き換える。data-gateway は何も無い応答を返し、
+      // 照合はどの呼び出しも試用として通す (キーの試験は env.KEYS を差し替えて行う)
       miniflare: {
         serviceBindings: { DATA_GATEWAY: () => new Response("Not Found", { status: 404 }) },
+        workers: [
+          {
+            name: "queria-api-keys",
+            modules: true,
+            script: `import { WorkerEntrypoint } from "cloudflare:workers";
+export default class extends WorkerEntrypoint {
+  async check() { return { ok: true, tier: "trial" }; }
+}`,
+          },
+        ],
       },
     }),
   ],

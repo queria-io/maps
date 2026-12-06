@@ -2,21 +2,26 @@ $schema: https://tabledoc.queria.io/schemas/dataset/v1.json
 name: maps
 title: 地図のタイルセット
 description: |-
-  Web 地図に使うベクトルタイルのタイルセット（PMTiles）です。日本の背景地図と、都道府県・市区町村・町丁目を地域コードで塗り分けるための境界のタイルがあります。毎月作り直しています。
+  Web 地図に使うベクトルタイルのタイルセット（PMTiles）です。日本の背景地図と、都道府県・市区町村・町丁目を地域コードで塗り分けるための境界のタイル、地図に重ねる用途地域・地価・250m メッシュの人口のタイルがあります。毎月作り直しています。
 
   maps.queria.io はこのデータセットのタイルを `{z}/{x}/{y}` のタイルとして返します。PMTiles のファイルをそのまま読むこともできます。
 
-  出典：© OpenStreetMap contributors（ODbL 1.0、Protomaps の日次ビルド）、国土数値情報（行政区域）、e-Stat（国勢調査の小地域の境界）。Queria が加工したものです。
+  出典：© OpenStreetMap contributors（ODbL 1.0、Protomaps の日次ビルド）、国土数値情報（行政区域）、e-Stat（国勢調査の小地域の境界）、「都市計画決定GISデータ」（国土交通省）、「不動産情報ライブラリ」（国土交通省）、「国勢調査」（総務省統計局、令和2年）、店舗・施設の数（Queria の poi）。Queria が加工したものです。
+  このサービスは、国土交通省の不動産情報ライブラリのAPI機能を使用していますが、提供情報の最新性、正確性、完全性等が保証されたものではありません。
 topics:
   - 地図
   - GIS
   - ベクトルタイル
   - PMTiles
   - 行政区域
+  - 用途地域
+  - 地価
+  - メッシュ
   - OpenStreetMap
 language: ja
 licenses:
   - ODbL-1.0
+  - JP-PDL-1.0
 
 sources:
   - id: protomaps
@@ -28,6 +33,15 @@ sources:
   - id: e_stat
     title: 国勢調査 小地域の境界（Queria の e_stat データセット）
     url: https://queria.io/datasets/queria/e_stat
+  - id: mlit
+    title: 都市計画決定GISデータ 用途地域（Queria の mlit データセット）
+    url: https://queria.io/datasets/queria/mlit
+  - id: reinfolib
+    title: 不動産情報ライブラリ 地価公示・地価調査（Queria の reinfolib データセット）
+    url: https://queria.io/datasets/queria/reinfolib
+  - id: area_profile
+    title: 250m メッシュの人口・店舗数（Queria の area_profile データセット）
+    url: https://queria.io/datasets/queria/area_profile
 
 contributors:
   - id: osm
@@ -41,4 +55,4 @@ schemas:
   - name: main
     title: タイルセット
 
-synonyms: [背景地図, ベースマップ, 境界タイル, vector tiles, basemap]
+synonyms: [背景地図, ベースマップ, 境界タイル, 用途地域, 地価, 250m メッシュ, vector tiles, basemap]

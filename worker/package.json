@@ -12,12 +12,15 @@
     "fix": "oxlint --fix && oxfmt ."
   },
   "dependencies": {
+    "@cloudflare/puppeteer": "^2.0.1",
+    "@protomaps/basemaps": "5.7.2",
     "@queria-io/fdl-js": "^0.22.0",
     "pmtiles": "^4.5.0"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.23.0",
     "@cloudflare/workers-types": "^5.20261104.1",
+    "@maplibre/maplibre-gl-style-spec": "^27.1.0",
     "oxfmt": "^0.73.0",
     "oxlint": "^1.76.0",
     "typescript": "^5.7.4",
