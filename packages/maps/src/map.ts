@@ -1,0 +1,183 @@
+// A map of Japan in a few lines, in the manner of Google Maps' Map: new Map(element, { center, zoom }).
+// The MapLibre map underneath is `map.maplibre`, for anything this class does not cover.
+import maplibregl, { type IControl, type LngLatBoundsLike, type Map as MapLibreMap, type MapOptions as MapLibreOptions } from "maplibre-gl";
+import { addMapLayers, geometriesBounds, legendElement, linkCss, type AreaLevel, type MapLayer, type Rows } from "./layers.js";
+import { type Palette } from "./palette.js";
+import { lngLat, type Position } from "./position.js";
+import { findIsochrone, findRoute, type Isochrone, type Route, type TravelMode } from "./services.js";
+
+export const MAPS_ORIGIN = "https://maps.queria.io";
+
+/** The styles of maps.queria.io: a light or dark map, or aerial photos with labels on top */
+export type MapStyle = "light" | "dark" | "photo";
+
+export type MapOptions = {
+  /** An API key (qa_…). Without one the map works within the limits for anonymous use. */
+  key?: string;
+  center?: Position;
+  zoom?: number;
+  /** A style of maps.queria.io, or the URL of a style of your own. Light by default. */
+  style?: MapStyle | string;
+  /** Show the zoom buttons. On by default. */
+  controls?: boolean;
+  /** Anything else MapLibre's map takes */
+  maplibre?: Partial<MapLibreOptions>;
+};
+
+/** The URL of a style of maps.queria.io, with the key when there is one */
+export const styleUrl = (style: MapStyle | string = "light", key?: string): string => {
+  const url = /^https?:/.test(style) ? new URL(style) : new URL(`${MAPS_ORIGIN}/v1/styles/${style}.json`);
+  if (key && url.origin === MAPS_ORIGIN) url.searchParams.set("key", key);
+  return url.toString();
+};
+
+export type PaintAreasOptions = {
+  /** The level of the codes: prefecture (2 digits), city (5 or 6 digits) or small_area (KEY_CODE) */
+  level: AreaLevel;
+  /** A value for each area code: numbers are colored on a ramp, other values one color each */
+  values: Readonly<Record<string, number | string | null>>;
+  /** The name shown on the legend and on hover */
+  name?: string;
+  palette?: Palette;
+  scale?: MapLayer["scale"];
+  opacity?: number;
+  /** Draw the legend over a corner of the map. On by default. */
+  legend?: boolean;
+  /** Fit the map to the areas. Off by default. */
+  fit?: boolean;
+};
+
+export type GeoJSONOptions = {
+  /** A property to color the features by */
+  color?: string;
+  name?: string;
+  /** Properties shown on hover */
+  popup?: string[];
+  opacity?: number;
+  legend?: boolean;
+  fit?: boolean;
+};
+
+/** Something drawn on the map, removed with remove() */
+export type Drawn = { remove: () => void };
+
+let drawnCount = 0;
+
+/** [west, south, east, north] of a geometry, or null when it has no positions */
+const boundsOf = (geometry: GeoJSON.Geometry): [number, number, number, number] | null => geometriesBounds([geometry]);
+
+export class Map {
+  readonly maplibre: MapLibreMap;
+  readonly key?: string;
+  readonly #loaded: Promise<void>;
+
+  constructor(container: HTMLElement | string, { key, center = [139.767, 35.681], zoom = 10, style = "light", controls = true, maplibre = {} }: MapOptions = {}) {
+    linkCss(maplibregl.getVersion());
+    this.key = key;
+    this.maplibre = new maplibregl.Map({
+      container,
+      style: styleUrl(style, key),
+      center: lngLat(center),
+      zoom,
+      // The fonts of the style have no CJK glyphs: the browser draws Japanese with its own fonts
+      localIdeographFontFamily: "sans-serif",
+      ...maplibre,
+    });
+    if (controls) this.maplibre.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+    this.#loaded = this.maplibre.loaded() ? Promise.resolve() : new Promise((resolve) => this.maplibre.once("load", () => resolve()));
+  }
+
+  /** Resolves when the style has loaded and layers can be added */
+  ready(): Promise<void> {
+    return this.#loaded;
+  }
+
+  setCenter(center: Position): this {
+    this.maplibre.setCenter(lngLat(center));
+    return this;
+  }
+
+  setZoom(zoom: number): this {
+    this.maplibre.setZoom(zoom);
+    return this;
+  }
+
+  /** Move the map to show the bounds: [west, south, east, north] */
+  fitBounds(bounds: LngLatBoundsLike, padding = 32): this {
+    this.maplibre.fitBounds(bounds, { padding, maxZoom: 15 });
+    return this;
+  }
+
+  addControl(control: IControl, position?: "top-left" | "top-right" | "bottom-left" | "bottom-right"): this {
+    this.maplibre.addControl(control, position);
+    return this;
+  }
+
+  /** Color areas by their code: { "13101": 68000, ... }. Draws a legend unless told not to. */
+  async paintAreas({ level, values, name, palette, scale, opacity, legend = true, fit = false }: PaintAreasOptions): Promise<Drawn> {
+    const rows = Object.entries(values).map(([code, value]) => ({ code, value }));
+    const layer: MapLayer = { area: level, code: "code", color: "value", name: name ?? "value", palette, scale, opacity, popup: [] };
+    return this.#draw(layer, rows, legend, fit);
+  }
+
+  /** Draw GeoJSON: points, lines and shapes, colored by a property if one is named */
+  async addGeoJSON(data: GeoJSON.FeatureCollection | GeoJSON.Feature, { color, name, popup, opacity, legend = true, fit = false }: GeoJSONOptions = {}): Promise<Drawn> {
+    const features = data.type === "FeatureCollection" ? data.features : [data];
+    const rows = features.map((f) => ({ ...f.properties, geometry: f.geometry }));
+    const layer: MapLayer = { geometry: "geometry", color, name, popup, opacity };
+    return this.#draw(layer, rows, legend, fit);
+  }
+
+  /** Draw the route through the points along the roads. Resolves with the route (its minutes and distance_m). */
+  async showRoute(points: readonly Position[], { mode = "walk", color = "#7846be", fit = true }: { mode?: TravelMode; color?: string; fit?: boolean } = {}): Promise<Drawn & { route: Route }> {
+    const route = await findRoute(points, { key: this.key, mode });
+    const drawn = await this.#drawPlain(route, color, fit);
+    return { ...drawn, route };
+  }
+
+  /** Draw the area from which the place can be reached within the minutes */
+  async showIsochrone(center: Position, { minutes, mode = "walk", color = "#7846be", fit = true }: { minutes: number; mode?: TravelMode; color?: string; fit?: boolean }): Promise<Drawn & { isochrone: Isochrone }> {
+    const isochrone = await findIsochrone(center, { key: this.key, minutes, mode });
+    const drawn = await this.#drawPlain(isochrone, color, fit);
+    return { ...drawn, isochrone };
+  }
+
+  /** A feature in one color, with no legend or popups: lines as lines, shapes filled and outlined */
+  async #drawPlain(feature: GeoJSON.Feature, color: string, fit: boolean): Promise<Drawn> {
+    await this.ready();
+    const id = `queria-drawn-${++drawnCount}`;
+    const map = this.maplibre;
+    map.addSource(id, { type: "geojson", data: feature });
+    const line = feature.geometry.type.includes("LineString");
+    const ids = line ? [`${id}-line`] : [`${id}-fill`, `${id}-line`];
+    if (!line) map.addLayer({ id: `${id}-fill`, type: "fill", source: id, paint: { "fill-color": color, "fill-opacity": 0.25 } });
+    map.addLayer({ id: `${id}-line`, type: "line", source: id, paint: { "line-color": color, "line-width": line ? 5 : 2, "line-opacity": 0.9 }, layout: { "line-cap": "round", "line-join": "round" } });
+    const bounds = boundsOf(feature.geometry);
+    if (fit && bounds) this.fitBounds(bounds);
+    return {
+      remove: () => {
+        for (const layer of ids) if (map.getLayer(layer)) map.removeLayer(layer);
+        if (map.getSource(id)) map.removeSource(id);
+      },
+    };
+  }
+
+  async #draw(layer: MapLayer, rows: Rows, legend: boolean, fit: boolean): Promise<Drawn> {
+    await this.ready();
+    const added = await addMapLayers(this.maplibre, [{ layer: { ...layer, legend }, rows }]);
+    const theme = this.maplibre.getStyle().sprite?.toString().endsWith("light") ? "light" : "dark";
+    const box = legend ? legendElement(added.layers, theme) : null;
+    if (box) this.maplibre.getContainer().append(box);
+    if (fit && added.bounds) this.fitBounds(added.bounds);
+    return {
+      remove: () => {
+        added.remove();
+        box?.remove();
+      },
+    };
+  }
+
+  remove(): void {
+    this.maplibre.remove();
+  }
+}

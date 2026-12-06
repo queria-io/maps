@@ -1,0 +1,80 @@
+// HTML elements for a map without writing code, in the manner of Google's <gmp-map>:
+//
+//   <script type="module" src="https://cdn.jsdelivr.net/npm/@queria-io/maps/dist/queria-maps.js"></script>
+//   <queria-map center="139.767,35.681" zoom="14" search>
+//     <queria-marker position="139.767,35.681" title="東京駅">東京駅の丸の内口</queria-marker>
+//   </queria-map>
+//
+// Attributes of queria-map: key, center ("lng,lat"), zoom, map-style (light, dark, photo), search (a search box).
+// A queria-marker's text is opened on click.
+import { Map, type MapStyle } from "./map.js";
+import { Marker } from "./marker.js";
+import { SearchBox } from "./search.js";
+
+const position = (text: string | null): [number, number] | undefined => {
+  const [lng, lat] = (text ?? "").split(",").map(Number);
+  return Number.isFinite(lng) && Number.isFinite(lat) ? [lng, lat] : undefined;
+};
+
+export class QueriaMapElement extends HTMLElement {
+  map?: Map;
+
+  connectedCallback(): void {
+    if (this.map) return;
+    if (!this.style.display) this.style.display = "block";
+    if (!this.style.height) this.style.height = "400px";
+    this.style.position ||= "relative";
+    const container = document.createElement("div");
+    container.style.cssText = "position:absolute;inset:0";
+    this.append(container);
+    const zoom = Number(this.getAttribute("zoom"));
+    this.map = new Map(container, {
+      key: this.getAttribute("key") ?? undefined,
+      center: position(this.getAttribute("center")),
+      zoom: Number.isFinite(zoom) && this.hasAttribute("zoom") ? zoom : undefined,
+      style: (this.getAttribute("map-style") as MapStyle | null) ?? undefined,
+    });
+    if (this.hasAttribute("search")) this.map.addControl(new SearchBox(this.map), "top-left");
+    // Markers defined before the map attach here; the others attach themselves when they connect
+    for (const child of this.querySelectorAll("queria-marker")) if (child instanceof QueriaMarkerElement) child.attach(this.map);
+  }
+
+  disconnectedCallback(): void {
+    this.map?.remove();
+    this.map = undefined;
+  }
+}
+
+export class QueriaMarkerElement extends HTMLElement {
+  marker?: Marker;
+
+  connectedCallback(): void {
+    this.style.display = "none";
+    const map = this.closest("queria-map") as QueriaMapElement | null;
+    if (map?.map) this.attach(map.map);
+  }
+
+  /** Put the marker on the map, once */
+  attach(map: Map): void {
+    const at = position(this.getAttribute("position"));
+    if (this.marker || !at) return;
+    const text = this.textContent?.trim();
+    this.marker = new Marker({
+      position: at,
+      title: this.getAttribute("title") ?? undefined,
+      color: this.getAttribute("color") ?? undefined,
+      info: text || undefined,
+    }).addTo(map);
+  }
+
+  disconnectedCallback(): void {
+    this.marker?.remove();
+    this.marker = undefined;
+  }
+}
+
+/** Define queria-map and queria-marker, unless the page has them already */
+export const defineElements = (): void => {
+  if (!customElements.get("queria-marker")) customElements.define("queria-marker", QueriaMarkerElement);
+  if (!customElements.get("queria-map")) customElements.define("queria-map", QueriaMapElement);
+};

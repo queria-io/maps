@@ -1,0 +1,63 @@
+// Calls to Queria's APIs that the map uses: place search (places.queria.io) and routes (routes.queria.io).
+// Without a key they work within the limits for anonymous use.
+import { lngLat, type Position } from "./position.js";
+
+export const PLACES_ORIGIN = "https://places.queria.io";
+export const ROUTES_ORIGIN = "https://routes.queria.io";
+
+/** A place the search found */
+export type Place = {
+  place_id: string;
+  name: string;
+  address: string | null;
+  kind: string;
+  type_label: string | null;
+  lat: number;
+  lng: number;
+};
+
+export type TravelMode = "walk" | "car";
+
+/** A route: the line along the roads, with its time and length */
+export type Route = GeoJSON.Feature<GeoJSON.LineString, { mode: TravelMode; minutes: number; distance_m: number }>;
+
+/** The area reachable within some minutes */
+export type Isochrone = GeoJSON.Feature<GeoJSON.MultiPolygon, { mode: TravelMode; minutes: number }>;
+
+const withKey = (url: URL, key?: string): URL => {
+  if (key) url.searchParams.set("key", key);
+  return url;
+};
+
+const json = async <T>(res: Response): Promise<T> => {
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+    throw new Error(body?.error?.message ?? `${res.url}: ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+};
+
+/** Places, stations and addresses for words being typed */
+export const searchPlaces = async (q: string, { key, signal }: { key?: string; signal?: AbortSignal } = {}): Promise<Place[]> => {
+  const url = withKey(new URL(`${PLACES_ORIGIN}/v1/autocomplete`), key);
+  url.searchParams.set("q", q);
+  return (await json<{ places: Place[] }>(await fetch(url, { signal }))).places;
+};
+
+/** The route through the points in order (2 to 10) */
+export const findRoute = async (points: readonly Position[], { key, mode = "walk" }: { key?: string; mode?: TravelMode } = {}): Promise<Route> => {
+  const res = await fetch(withKey(new URL(`${ROUTES_ORIGIN}/v1/route`), key), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ points: points.map((p) => ({ lng: lngLat(p)[0], lat: lngLat(p)[1] })), mode }),
+  });
+  return json<Route>(res);
+};
+
+/** The area from which the place can be reached within the minutes */
+export const findIsochrone = async (center: Position, { key, minutes, mode = "walk" }: { key?: string; minutes: number; mode?: TravelMode }): Promise<Isochrone> => {
+  const [lng, lat] = lngLat(center);
+  const url = withKey(new URL(`${ROUTES_ORIGIN}/v1/isochrone`), key);
+  for (const [k, v] of Object.entries({ lng, lat, minutes, mode })) url.searchParams.set(k, String(v));
+  return json<Isochrone>(await fetch(url));
+};
