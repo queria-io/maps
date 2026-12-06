@@ -35,7 +35,7 @@ BOUNDARIES = (
 )
 BOUNDARY_SOURCES = ["https://queria.io/datasets/queria/nlftp", "https://queria.io/datasets/queria/e_stat"]
 BOUNDARY_ATTRIBUTION = (
-    '<a href="https://nlftp.mlit.go.jp/ksj/">国土数値情報</a> '
+    '<a href="https://nlftp.mlit.go.jp/ksj/">National Land Numerical Information (MLIT)</a> '
     '<a href="https://www.e-stat.go.jp/gis">e-Stat</a>'
 )
 TIPPECANOE = [
@@ -79,9 +79,9 @@ OVERLAY_SOURCES = {
     "area_profile": "https://queria.io/datasets/queria/area_profile",
 }
 OVERLAY_ATTRIBUTION = {
-    "zoning": '<a href="https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html">都市計画決定GISデータ（国土交通省）</a>',
-    "land_price": '<a href="https://www.reinfolib.mlit.go.jp/">不動産情報ライブラリ（国土交通省）</a>',
-    "mesh_250m": '<a href="https://www.e-stat.go.jp/gis">令和2年国勢調査（総務省統計局）</a>',
+    "zoning": '<a href="https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html">City Planning GIS Data (MLIT)</a>',
+    "land_price": '<a href="https://www.reinfolib.mlit.go.jp/">Real Estate Information Library (MLIT)</a>',
+    "mesh_250m": '<a href="https://www.e-stat.go.jp/gis">2020 Population Census (Statistics Bureau of Japan)</a>',
 }
 OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "--no-tile-size-limit", "-P", "-q"]
 

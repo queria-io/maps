@@ -29,10 +29,7 @@ const link = (href: string, text: string): string =>
   `<a href="${href}" target="_blank" rel="noreferrer">${text}</a>`;
 const OSM = link("https://www.openstreetmap.org/copyright", "© OpenStreetMap contributors (ODbL)");
 const BOUNDARIES = `Boundaries: ${link("https://nlftp.mlit.go.jp/ksj/", "National Land Numerical Information (MLIT)")}, ${link("https://www.e-stat.go.jp/gis", "e-Stat (Statistics Bureau of Japan)")}`;
-const PHOTO = link(
-  "https://maps.gsi.go.jp/development/ichiran.html",
-  "GSI Tiles (Seamless Photo)",
-);
+const PHOTO = link("https://maps.gsi.go.jp/development/ichiran.html", "GSI Tiles (Seamless Photo)");
 
 const tiles = (name: string, tileset: Tileset): string[] => [
   `${ORIGIN}/v1/tiles/${name}/${tileset.sha256}/{z}/{x}/{y}.mvt`,
@@ -42,8 +39,14 @@ const ZONING = link(
   "https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html",
   "City Planning GIS Data (MLIT)",
 );
-const LAND_PRICE = link("https://www.reinfolib.mlit.go.jp/", "Real Estate Information Library (MLIT)");
-const MESH = link("https://www.e-stat.go.jp/gis", "2020 Population Census (Statistics Bureau of Japan)");
+const LAND_PRICE = link(
+  "https://www.reinfolib.mlit.go.jp/",
+  "Real Estate Information Library (MLIT)",
+);
+const MESH = link(
+  "https://www.e-stat.go.jp/gis",
+  "2020 Population Census (Statistics Bureau of Japan)",
+);
 const FLOOD = link(
   "https://disaportal.gsi.go.jp/hazardmap/copyright/opendata.html",
   "Hazard Map Portal Site (Flood Inundation Areas)",
