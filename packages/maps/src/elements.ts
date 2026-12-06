@@ -5,9 +5,10 @@
 //     <queria-marker position="139.767,35.681" title="東京駅">東京駅の丸の内口</queria-marker>
 //   </queria-map>
 //
-// Attributes of queria-map: key, center ("lng,lat"), zoom, map-style (light, dark, photo), search (a search box).
+// Attributes of queria-map: key, center ("lng,lat"), zoom, map-style (light, dark, photo), layers (public data to lay
+// over, such as "zoning,flood"), search (a search box).
 // A queria-marker's text is opened on click.
-import { Map, type MapStyle } from "./map.js";
+import { isPublicLayer, Map, type MapStyle } from "./map.js";
 import { Marker } from "./marker.js";
 import { SearchBox } from "./search.js";
 
@@ -33,6 +34,7 @@ export class QueriaMapElement extends HTMLElement {
       center: position(this.getAttribute("center")),
       zoom: Number.isFinite(zoom) && this.hasAttribute("zoom") ? zoom : undefined,
       style: (this.getAttribute("map-style") as MapStyle | null) ?? undefined,
+      layers: (this.getAttribute("layers") ?? "").split(",").map((n) => n.trim()).filter(isPublicLayer),
     });
     if (this.hasAttribute("search")) this.map.addControl(new SearchBox(this.map), "top-left");
     // Markers defined before the map attach here; the others attach themselves when they connect

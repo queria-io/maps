@@ -11,6 +11,15 @@ export const MAPS_ORIGIN = "https://maps.queria.io";
 /** The styles of maps.queria.io: a light or dark map, or aerial photos with labels on top */
 export type MapStyle = "light" | "dark" | "photo";
 
+/**
+ * Public data of Japan to lay over the map, under the labels: zoning (用途地域), land_price (地価公示・地価調査),
+ * mesh_250m (population per 250 m mesh) and flood (洪水浸水想定区域)
+ */
+export const PUBLIC_LAYERS = ["zoning", "land_price", "mesh_250m", "flood"] as const;
+export type PublicLayer = (typeof PUBLIC_LAYERS)[number];
+
+export const isPublicLayer = (name: string): name is PublicLayer => (PUBLIC_LAYERS as readonly string[]).includes(name);
+
 export type MapOptions = {
   /** An API key (qa_…). Without one the map works within the limits for anonymous use. */
   key?: string;
@@ -18,15 +27,18 @@ export type MapOptions = {
   zoom?: number;
   /** A style of maps.queria.io, or the URL of a style of your own. Light by default. */
   style?: MapStyle | string;
+  /** Public data to lay over a style of maps.queria.io */
+  layers?: readonly PublicLayer[];
   /** Show the zoom buttons. On by default. */
   controls?: boolean;
   /** Anything else MapLibre's map takes */
   maplibre?: Partial<MapLibreOptions>;
 };
 
-/** The URL of a style of maps.queria.io, with the key when there is one */
-export const styleUrl = (style: MapStyle | string = "light", key?: string): string => {
+/** The URL of a style of maps.queria.io, with the public layers and the key when there are some */
+export const styleUrl = (style: MapStyle | string = "light", key?: string, layers: readonly PublicLayer[] = []): string => {
   const url = /^https?:/.test(style) ? new URL(style) : new URL(`${MAPS_ORIGIN}/v1/styles/${style}.json`);
+  if (url.origin === MAPS_ORIGIN && layers.length > 0) url.searchParams.set("layers", layers.join(","));
   if (key && url.origin === MAPS_ORIGIN) url.searchParams.set("key", key);
   return url.toString();
 };
@@ -71,12 +83,12 @@ export class Map {
   readonly key?: string;
   readonly #loaded: Promise<void>;
 
-  constructor(container: HTMLElement | string, { key, center = [139.767, 35.681], zoom = 10, style = "light", controls = true, maplibre = {} }: MapOptions = {}) {
+  constructor(container: HTMLElement | string, { key, center = [139.767, 35.681], zoom = 10, style = "light", layers = [], controls = true, maplibre = {} }: MapOptions = {}) {
     linkCss(maplibregl.getVersion());
     this.key = key;
     this.maplibre = new maplibregl.Map({
       container,
-      style: styleUrl(style, key),
+      style: styleUrl(style, key, layers),
       center: lngLat(center),
       zoom,
       // The fonts of the style have no CJK glyphs: the browser draws Japanese with its own fonts

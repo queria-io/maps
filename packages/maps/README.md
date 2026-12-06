@@ -12,7 +12,7 @@
 </queria-map>
 ```
 
-- `queria-map` の属性: `center`（経度,緯度）・`zoom`・`map-style`（`light`・`dark`・`photo`）・`search`（検索欄を出す）・`key`
+- `queria-map` の属性: `center`（経度,緯度）・`zoom`・`map-style`（`light`・`dark`・`photo`）・`layers`（重ねる公的データ。例 `zoning,flood`）・`search`（検索欄を出す）・`key`
 - `queria-marker` の属性: `position`・`title`・`color`。中の文字はクリックで吹き出しに出る
 
 ## JavaScript で使う
@@ -50,6 +50,7 @@ await map.showIsochrone([139.767, 35.681], { minutes: 10 });
 
 - 座標は `[経度, 緯度]`（GeoJSON・MapLibre と同じ）。`{ lat, lng }` も受ける
 - スタイルは `light`・`dark`・`photo`（国土地理院の航空写真の上に地名）
+- `layers` で公的データを文字の下に重ねる: `zoning`（用途地域）・`land_price`（地価公示・地価調査）・`mesh_250m`（250m メッシュの人口）・`flood`（洪水浸水想定区域）。例 `new Map(el, { layers: ["zoning"] })`
 - 下にある MapLibre の地図は `map.maplibre`。このライブラリに無い操作はそちらで行う
 - キー（`qa_…`）なしでも使える。そのときは利用の上限が低い。キーは `new Map(el, { key })` に 1 回渡せば、検索と経路にも付く
 
@@ -59,4 +60,4 @@ await map.showIsochrone([139.767, 35.681], { minutes: 10 });
 
 ## 出典
 
-地図は © OpenStreetMap contributors（ODbL）、境界は国土数値情報（国土交通省）と e-Stat（総務省統計局）、航空写真は地理院タイル。地図の右下に出る。
+地図は © OpenStreetMap contributors（ODbL）、境界は国土数値情報（国土交通省）と e-Stat（総務省統計局）、航空写真は地理院タイル。重ねる公的データは都市計画決定GISデータ・不動産情報ライブラリ（国土交通省）、国勢調査（総務省統計局）、ハザードマップポータルサイト。地図の右下に出る。
