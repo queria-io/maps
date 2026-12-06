@@ -95,6 +95,8 @@ export class SearchBox implements IControl {
   }
 
   onRemove(): void {
+    clearTimeout(this.#timer);
+    this.#pending?.abort();
     this.#marker?.remove();
     this.#box?.remove();
   }

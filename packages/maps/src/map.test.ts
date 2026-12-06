@@ -14,6 +14,7 @@ describe("styleUrl", () => {
 
   it("keeps a style of your own as it is, without the key", () => {
     expect(styleUrl("https://example.com/style.json", "qa_x")).toBe("https://example.com/style.json");
+    expect(styleUrl("/styles/mine.json", "qa_x")).toBe("/styles/mine.json");
   });
 });
 

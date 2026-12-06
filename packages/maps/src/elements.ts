@@ -19,6 +19,7 @@ const position = (text: string | null): [number, number] | undefined => {
 
 export class QueriaMapElement extends HTMLElement {
   map?: Map;
+  #container?: HTMLElement;
 
   connectedCallback(): void {
     if (this.map) return;
@@ -28,6 +29,7 @@ export class QueriaMapElement extends HTMLElement {
     const container = document.createElement("div");
     container.style.cssText = "position:absolute;inset:0";
     this.append(container);
+    this.#container = container;
     const zoom = Number(this.getAttribute("zoom"));
     this.map = new Map(container, {
       key: this.getAttribute("key") ?? undefined,
@@ -44,6 +46,9 @@ export class QueriaMapElement extends HTMLElement {
   disconnectedCallback(): void {
     this.map?.remove();
     this.map = undefined;
+    // A map moved in the page is made again in a new container
+    this.#container?.remove();
+    this.#container = undefined;
   }
 }
 

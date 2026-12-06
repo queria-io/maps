@@ -37,6 +37,8 @@ export type MapOptions = {
 
 /** The URL of a style of maps.queria.io, with the public layers and the key when there are some */
 export const styleUrl = (style: MapStyle | string = "light", key?: string, layers: readonly PublicLayer[] = []): string => {
+  // A relative URL of a style of your own is kept as it is; MapLibre reads it from the page's origin
+  if (!/^https?:/.test(style) && /[/.]/.test(style)) return style;
   const url = /^https?:/.test(style) ? new URL(style) : new URL(`${MAPS_ORIGIN}/v1/styles/${style}.json`);
   if (url.origin === MAPS_ORIGIN && layers.length > 0) url.searchParams.set("layers", layers.join(","));
   if (key && url.origin === MAPS_ORIGIN) url.searchParams.set("key", key);
@@ -176,15 +178,30 @@ export class Map {
 
   async #draw(layer: MapLayer, rows: Rows, legend: boolean, fit: boolean): Promise<Drawn> {
     await this.ready();
-    const added = await addMapLayers(this.maplibre, [{ layer: { ...layer, legend }, rows }]);
+    // Each call adds layers of its own, so that drawing twice does not reuse the ids of the first
+    const added = await addMapLayers(this.maplibre, [{ layer: { ...layer, legend }, rows, id: `queria-drawn-${++drawnCount}` }]);
+    const error = added.layers.find((l) => l.error !== null)?.error;
+    if (error) {
+      added.remove();
+      throw new Error(error);
+    }
     const theme = this.maplibre.getStyle().sprite?.toString().endsWith("light") ? "light" : "dark";
-    const box = legend ? legendElement(added.layers, theme) : null;
-    if (box) this.maplibre.getContainer().append(box);
+    const box = legend ? legendElement(added.layers, theme, { corner: "bottom-left" }) : null;
+    // The legend is a control at the bottom left: legends of several calls stack, and stay clear of a search box at the top left
+    const control: IControl | null = box && {
+      onAdd: () => {
+        Object.assign(box.style, { position: "relative", top: "", bottom: "", left: "", maxWidth: "240px" });
+        box.classList.add("maplibregl-ctrl");
+        return box;
+      },
+      onRemove: () => box.remove(),
+    };
+    if (control) this.maplibre.addControl(control, "bottom-left");
     if (fit && added.bounds) this.fitBounds(added.bounds);
     return {
       remove: () => {
         added.remove();
-        box?.remove();
+        if (control && this.maplibre.hasControl(control)) this.maplibre.removeControl(control);
       },
     };
   }

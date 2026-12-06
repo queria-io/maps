@@ -26,7 +26,11 @@ export class InfoWindow {
 
   /** Open over a marker, or at the position given when it was made */
   open(map: Map, anchor?: Marker): this {
-    if (anchor) anchor.marker.setPopup(this.popup).togglePopup();
+    if (anchor) {
+      // togglePopup would close a popup that is open already
+      anchor.marker.setPopup(this.popup);
+      if (!this.popup.isOpen()) anchor.marker.togglePopup();
+    }
     else this.popup.addTo(map.maplibre);
     return this;
   }
