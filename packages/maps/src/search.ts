@@ -1,5 +1,6 @@
 // A search box over the map, in the manner of Google's Places Autocomplete: candidates while typing, and the map
 // moves to the one chosen and drops a marker.
+import { PlacesError } from "@queria-io/client/places";
 import type { IControl } from "maplibre-gl";
 import type { Map } from "./map.js";
 import { Marker } from "./marker.js";
@@ -13,7 +14,22 @@ export type SearchBoxOptions = {
   marker?: boolean;
   /** The zoom the map moves to. 16 by default. */
   zoom?: number;
+  /** Called when a search fails, after the box has shown why. The error is a `PlacesError` when the API refused. */
+  onError?: (error: unknown) => void;
 };
+
+const REFUSED: Readonly<Record<string, string>> = {
+  rate_limited: "検索の回数の上限に達しました。しばらく待ってからお試しください",
+  invalid_key: "API キーが使えません",
+  key_suspended: "API キーが止められています",
+  origin_not_allowed: "このページのドメインは API キーに登録されていません",
+};
+
+/** What the search box says when a search fails */
+export const searchErrorMessage = (error: unknown): string =>
+  error instanceof PlacesError
+    ? (REFUSED[error.code] ?? "検索できませんでした。しばらく待ってからお試しください")
+    : "検索できませんでした。通信を確認してください";
 
 const css = (el: HTMLElement, style: string): HTMLElement => {
   el.style.cssText = style;
@@ -43,6 +59,12 @@ export class SearchBox implements IControl {
     css(input, "box-sizing:border-box;width:100%;padding:8px 10px;border:0;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3);font:inherit");
     const list = css(document.createElement("ul"), "display:none;position:absolute;left:0;right:0;margin:4px 0 0;padding:4px 0;list-style:none;background:#fff;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3);max-height:300px;overflow:auto");
     list.setAttribute("role", "listbox");
+    const note = (text: string): void => {
+      const item = css(document.createElement("li"), "padding:6px 10px;color:#666");
+      item.textContent = text;
+      list.replaceChildren(item);
+      list.style.display = "block";
+    };
     const show = (places: Place[]): void => {
       list.replaceChildren(
         ...places.map((p) => {
@@ -74,9 +96,11 @@ export class SearchBox implements IControl {
         const pending = new AbortController();
         this.#pending = pending;
         searchPlaces(q, { key: this.#map.key, signal: pending.signal, near: this.#map.maplibre.getCenter().toArray() })
-          .then(show)
+          .then((places) => (places.length ? show(places) : note("見つかりませんでした")))
           .catch((e: unknown) => {
-            if (!pending.signal.aborted) console.error(e);
+            if (pending.signal.aborted) return;
+            note(searchErrorMessage(e));
+            this.#options.onError?.(e);
           });
       }, 200);
     });
