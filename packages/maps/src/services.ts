@@ -1,20 +1,14 @@
 // Calls to Queria's APIs that the map uses: place search (places.queria.io) and routes (routes.queria.io).
 // Without a key they work within the limits for anonymous use.
+import { places, type Suggestion } from "@queria-io/client/places";
+
 import { lngLat, type Position } from "./position.js";
 
 export const PLACES_ORIGIN = "https://places.queria.io";
 export const ROUTES_ORIGIN = "https://routes.queria.io";
 
-/** A place the search found */
-export type Place = {
-  place_id: string;
-  name: string;
-  address: string | null;
-  kind: string;
-  type_label: string | null;
-  lat: number;
-  lng: number;
-};
+/** A place the search found (a suggestion of places.queria.io) */
+export type Place = Suggestion;
 
 export type TravelMode = "walk" | "car";
 
@@ -37,11 +31,14 @@ const json = async <T>(res: Response): Promise<T> => {
   return res.json() as Promise<T>;
 };
 
-/** Places, stations and addresses for words being typed */
-export const searchPlaces = async (q: string, { key, signal }: { key?: string; signal?: AbortSignal } = {}): Promise<Place[]> => {
-  const url = withKey(new URL(`${PLACES_ORIGIN}/v1/autocomplete`), key);
-  url.searchParams.set("q", q);
-  return (await json<{ places: Place[] }>(await fetch(url, { signal }))).places;
+/** Places, stations and addresses for words being typed, nearer ones first when `near` is given */
+export const searchPlaces = async (
+  q: string,
+  { key, signal, near }: { key?: string; signal?: AbortSignal; near?: Position } = {},
+): Promise<Place[]> => {
+  const at = near ? lngLat(near) : undefined;
+  const query = at ? { q, lng: at[0], lat: at[1] } : { q };
+  return (await places({ key, api: PLACES_ORIGIN }).autocomplete(query, { signal })).places;
 };
 
 /** The route through the points in order (2 to 10) */

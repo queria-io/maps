@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@queria-io/client':
+        specifier: ^0.4.1
+        version: 0.4.1
       '@types/geojson':
         specifier: ^7946.0.16
         version: 7946.0.16
@@ -218,6 +221,9 @@ packages:
 
   '@oxc-project/types@0.160.0':
     resolution: {integrity: sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==}
+
+  '@queria-io/client@0.4.1':
+    resolution: {integrity: sha512-Ij6rFCdo7pYZafxPjqIRpGv+CkBW0GNVYioG3PqWlQ4diNeR2ZzrM1vmUjJNYTz167LEt0GrQd3CvRLAOmYWOQ==}
 
   '@rolldown/binding-android-arm-eabi@1.3.4':
     resolution: {integrity: sha512-xCW8CkL/ualx/SbYqeG9iK87lJCZGDQ0soE+kaORJ0Bd+pHALyE4qK7BStmEAyYWLEzZ3/biSIpA6/7GDFvzIg==}
@@ -800,6 +806,8 @@ snapshots:
       pbf: 5.2.1
 
   '@oxc-project/types@0.160.0': {}
+
+  '@queria-io/client@0.4.1': {}
 
   '@rolldown/binding-android-arm-eabi@1.3.4':
     optional: true
