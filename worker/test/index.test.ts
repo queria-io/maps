@@ -1,7 +1,9 @@
+import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import worker from "../src/index";
+import worker, { makeHandler } from "../src/index";
+import { NotFoundError } from "@queria-io/fdl-js";
 
 // 本番の地図から z0〜1 だけを切り出したもの (`pmtiles extract … --maxzoom=1`)。
 // タイルの実体があるのは 0/0/0 と、日本を含む 1/1/0 の 2 枚
@@ -189,5 +191,49 @@ describe("maps.queria.io", () => {
     expect(response.status).toBe(502);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+});
+
+describe("データセットのアセットのタイル", () => {
+  const SHA = "a".repeat(64);
+  const store = {
+    text: async () => null,
+    size: async () => null,
+    range: async (key: string, offset: number, length: number) => {
+      if (key !== `assets/${SHA}`) throw new NotFoundError(key);
+      return fixture.slice(offset, offset + length);
+    },
+  };
+  const handler = makeHandler(() => ({
+    store,
+    tilesets: async () => new Map([["basemap", { name: "basemap", sha256: SHA }]]),
+  }));
+  const fetchMaps = (path: string) =>
+    handler.fetch(new Request(`https://maps.queria.io${path}`), env, createExecutionContext());
+
+  it("sha256 のアセットからタイルを返す", async () => {
+    const response = await fetchMaps(`/v1/tiles/basemap/${SHA}/1/1/0.mvt`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toContain("immutable");
+    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+  });
+
+  it("無いアセットは 404", async () => {
+    const response = await fetchMaps(`/v1/tiles/basemap/${"b".repeat(64)}/1/1/0.mvt`);
+    expect(response.status).toBe(404);
+  });
+
+  it("TileJSON は今のアセットのタイル URL とズームを返す", async () => {
+    const response = await fetchMaps("/v1/tilesets/basemap.json");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { tiles: string[]; minzoom: number; maxzoom: number };
+    expect(body.tiles).toEqual([`https://maps.queria.io/v1/tiles/basemap/${SHA}/{z}/{x}/{y}.mvt`]);
+    expect(body.minzoom).toBe(0);
+    expect(body.maxzoom).toBe(1);
+  });
+
+  it("無いタイルセットは 404", async () => {
+    const response = await fetchMaps("/v1/tilesets/zoning.json");
+    expect(response.status).toBe(404);
   });
 });

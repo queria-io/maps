@@ -16,6 +16,15 @@
     { "pattern": "assets.queria.io/boundaries/tiles/*", "zone_name": "queria.io" },
     { "pattern": "maps.queria.io", "custom_domain": true },
   ],
+  "vars": {
+    // タイルセットのデータセット。data.queria.io/datasets/queria/maps/ の refs/heads/main が指すバージョンを読む (src/dataset.ts)
+    "DATASET": "queria/maps",
+  },
+  // data.queria.io は同じゾーンの Worker route なので、fetch ではなくサービスバインディングで呼ぶ。
+  // entrypoint の Internal は Queria の API の Worker 用の入口で、トークンなしで公開データを読める
+  "services": [
+    { "binding": "DATA_GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
+  ],
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "queria-assets" }],
   "observability": { "enabled": true, "issues": { "enabled": true } },
 }

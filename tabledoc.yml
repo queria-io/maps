@@ -1,0 +1,44 @@
+$schema: https://tabledoc.queria.io/schemas/dataset/v1.json
+name: maps
+title: 地図のタイルセット
+description: |-
+  Web 地図に使うベクトルタイルのタイルセット（PMTiles）です。日本の背景地図と、都道府県・市区町村・町丁目を地域コードで塗り分けるための境界のタイルがあります。毎月作り直しています。
+
+  maps.queria.io はこのデータセットのタイルを `{z}/{x}/{y}` のタイルとして返します。PMTiles のファイルをそのまま読むこともできます。
+
+  出典：© OpenStreetMap contributors（ODbL 1.0、Protomaps の日次ビルド）、国土数値情報（行政区域）、e-Stat（国勢調査の小地域の境界）。Queria が加工したものです。
+topics:
+  - 地図
+  - GIS
+  - ベクトルタイル
+  - PMTiles
+  - 行政区域
+  - OpenStreetMap
+language: ja
+licenses:
+  - ODbL-1.0
+
+sources:
+  - id: protomaps
+    title: Protomaps の日次ビルド（OpenStreetMap）
+    url: https://maps.protomaps.com/builds/
+  - id: nlftp
+    title: 国土数値情報 行政区域（Queria の nlftp データセット）
+    url: https://queria.io/datasets/queria/nlftp
+  - id: e_stat
+    title: 国勢調査 小地域の境界（Queria の e_stat データセット）
+    url: https://queria.io/datasets/queria/e_stat
+
+contributors:
+  - id: osm
+    title: OpenStreetMap contributors
+    url: https://www.openstreetmap.org/copyright
+    roles: [rightsHolder]
+
+spatial_coverage: [JP]
+update_frequency: monthly
+schemas:
+  - name: main
+    title: タイルセット
+
+synonyms: [背景地図, ベースマップ, 境界タイル, vector tiles, basemap]

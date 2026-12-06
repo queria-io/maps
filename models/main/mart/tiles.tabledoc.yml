@@ -1,0 +1,31 @@
+$schema: https://tabledoc.queria.io/schemas/table/v1.json
+title: タイルセット
+description: |-
+  地図のタイルセット（PMTiles）の一覧です。1 行が 1 つのタイルセットで、ファイルはこのデータセットのアセットとして保存しています。
+
+  - `basemap` は日本の背景地図です。Protomaps の日次ビルドから日本の範囲（東経 122.5〜154.1 度、北緯 20.2〜45.7 度）をズーム 14 まで切り出しています。レイヤーは Protomaps の basemap の形式です
+  - `boundaries` は地域コードで塗り分けるための境界です。レイヤーは `prefecture`（ズーム 0〜10、code は都道府県コード 2 桁）、`city`（4〜12、地方公共団体コード 6 桁）、`small_area`（10〜13、小地域の KEY_CODE）で、属性は `code` だけです。塗り分けに使うので、地物は間引いていません
+  - ファイルは `https://data.queria.io/datasets/queria/maps/assets/<sha256>` から取得できます。タイルは `https://maps.queria.io/v1/tilesets/<name>.json`（TileJSON）が指す URL から取得できます
+primary_key: [name]
+sources:
+  - id: protomaps
+  - id: nlftp
+  - id: e_stat
+columns:
+  - name: name
+    title: タイルセット名
+    description: basemap・boundaries のどれか
+  - name: sha256
+    title: ファイル
+    description: PMTiles の SHA-256。ファイルはアセットとして保存している
+    asset: true
+  - name: bytes
+    title: バイト数
+  - name: media_type
+    title: メディアタイプ
+  - name: source_date
+    title: 元データの日付
+    description: basemap は Protomaps の日次ビルドの日付、boundaries は境界を書き出した日
+  - name: source_urls
+    title: 出典 URL
+    description: 元にしたファイルまたはデータセット
