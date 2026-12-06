@@ -24,6 +24,8 @@
   // entrypoint の Internal は Queria の API の Worker 用の入口で、トークンなしで公開データを読める
   "services": [
     { "binding": "DATA_GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
+    // API キーの照合 (src/keys.ts)。キーなしは IP ごとの試用の上限で数える
+    { "binding": "KEYS", "service": "queria-api-keys" },
   ],
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "queria-assets" }],
   "observability": { "enabled": true, "issues": { "enabled": true } },

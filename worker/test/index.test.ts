@@ -273,34 +273,72 @@ describe("データセットのアセットのタイル", () => {
     );
     expect(response.status).toBe(502);
   });
-});
 
-describe("埋め込みの地図", () => {
-  const MAPS = "https://maps.queria.io/v1";
-
-  it("地点の名前で地図のページを返す", async () => {
-    const response = await exports.default.fetch(
-      `${MAPS}/embed?q=${encodeURIComponent("東京駅")}&style=photo`,
-    );
+  it("埋め込みのページはスタイルを書き込んで返す", async () => {
+    const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("東京駅")}&style=photo`);
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toContain("text/html");
     const html = await response.text();
-    expect(html).toContain("https://maps.queria.io/v1/styles/photo.json");
+    expect(html).toContain("cyberjapandata.gsi.go.jp");
     expect(html).toContain('"q":"東京駅"');
   });
 
-  it("文字は script の中で閉じタグにならない", async () => {
-    const response = await exports.default.fetch(
-      `${MAPS}/embed?q=${encodeURIComponent("</script><b>")}`,
-    );
+  it("埋め込みの文字は script の中で閉じタグにならない", async () => {
+    const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("</script><b>")}`);
     expect(await response.text()).not.toContain("</script><b>");
   });
 
   it.each(["style=other", "zoom=30", "center=abc", "marker=1"])(
-    "読めない引数 %s は 400",
+    "埋め込みの読めない引数 %s は 400",
     async (query) => {
-      const response = await exports.default.fetch(`${MAPS}/embed?${query}`);
+      const response = await fetchMaps(`/v1/embed?${query}`);
       expect(response.status).toBe(400);
     },
   );
+
+  describe("キー", () => {
+    const calls: { api: string; key: string | null }[] = [];
+    const keys = {
+      check: async ({ api, key }: { api: string; key: string | null }) => {
+        calls.push({ api, key });
+        return key === "qa_bad"
+          ? {
+              ok: false as const,
+              status: 401 as const,
+              code: "invalid_key" as const,
+              message: "invalid",
+            }
+          : { ok: true as const, tier: key ? ("free" as const) : ("trial" as const) };
+      },
+    };
+    const fetchWithKeys = (path: string) =>
+      handler.fetch(
+        new Request(`https://maps.queria.io${path}`),
+        { ...env, KEYS: keys },
+        createExecutionContext(),
+      );
+
+    it("スタイルの読み込みを数え、無効なキーは 401", async () => {
+      calls.length = 0;
+      expect((await fetchWithKeys("/v1/styles/light.json?key=qa_ok")).status).toBe(200);
+      expect(calls).toEqual([{ api: "maps", key: "qa_ok" }]);
+      const bad = await fetchWithKeys("/v1/styles/light.json?key=qa_bad");
+      expect(bad.status).toBe(401);
+      expect(((await bad.json()) as { error: { code: string } }).error.code).toBe("invalid_key");
+    });
+
+    it("キーなしは試用として数える", async () => {
+      calls.length = 0;
+      expect((await fetchWithKeys("/v1/embed")).status).toBe(200);
+      expect(calls).toEqual([{ api: "maps", key: null }]);
+    });
+
+    it("タイルは数えない", async () => {
+      calls.length = 0;
+      expect((await fetchWithKeys(`/v1/tiles/basemap/${SHA}/1/1/0.mvt?key=qa_bad`)).status).toBe(
+        200,
+      );
+      expect(calls).toEqual([]);
+    });
+  });
 });

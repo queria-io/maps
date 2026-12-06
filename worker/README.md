@@ -26,6 +26,7 @@ R2 に置いた日付入りの PMTiles のタイルは `/v1/tiles/{basemap,bound
 - タイルの実体が無い場所 (海・範囲外) は本文の空な 200
 - 無いアーカイブ、`/v1/` の外の道は 404 (`Cache-Control: no-store`)
 - アーカイブが読めないときは 502 (`Cache-Control: no-store`)
+- 地図の読み込み（スタイル・TileJSON・埋め込み）は 1 回ごとに API キーを照合して数える（`key` の問い合わせか `Authorization: Bearer`）。キーなしは IP アドレスごとの試用の上限（1 分 10 回・1 日 100 回）で使える。断るときは 401・403・429 と `{"error":{"code","message"}}`。タイル・フォント・スプライトは数えない
 - どの応答にも `Access-Control-Allow-Origin: *` を付ける
 
 ## 開発とデプロイ

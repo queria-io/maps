@@ -3,7 +3,8 @@
 //   <iframe src="https://maps.queria.io/v1/embed?q=東京駅" width="600" height="450"></iframe>
 //
 // Parameters: q (a place to search for and mark), center (lng,lat), zoom, marker (lng,lat), style (light, dark,
-// photo), key. The page draws the map with MapLibre in the browser; the Worker only writes the page.
+// photo), key. The style is written into the page, so a view of the page is one map load. The page draws the map
+// with MapLibre in the browser.
 const MAPLIBRE = "https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist";
 const STYLES = new Set(["light", "dark", "photo"]);
 
@@ -43,11 +44,9 @@ export const embedOptions = (params: URLSearchParams): EmbedOptions | string => 
 const scriptJson = (value: unknown): string => JSON.stringify(value).replace(/</g, "\\u003c");
 
 /** The page of the map */
-export const embedHtml = (o: EmbedOptions): string => {
-  const styleUrl = new URL(`https://maps.queria.io/v1/styles/${o.style}.json`);
-  if (o.key) styleUrl.searchParams.set("key", o.key);
+export const embedHtml = (o: EmbedOptions, style: object): string => {
   const config = {
-    style: styleUrl.toString(),
+    style,
     center: o.center ?? o.marker ?? [139.767, 35.681],
     zoom: o.zoom ?? (o.marker || o.q ? 15 : 12),
     marker: o.marker,

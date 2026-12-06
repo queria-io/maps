@@ -28,6 +28,7 @@ import {
 import type { Store } from "@queria-io/fdl-js";
 import { mapStyle, type Theme } from "./style";
 import { embedHtml, embedOptions } from "./embed";
+import { checkKey, type KeyService } from "./keys";
 
 export interface Env {
   BUCKET: R2Bucket;
@@ -35,6 +36,8 @@ export interface Env {
   DATASET?: string;
   /** data.queria.io を読む data-gateway (entrypoint Internal)。無ければ公開の URL を fetch で読む */
   DATA_GATEWAY?: Fetcher;
+  /** API キーの照合 (queria-api-keys)。無いとき (手元・試験) は照合しない */
+  KEYS?: KeyService;
 }
 
 /** データセットの読み方。テストでは手元の Store を渡す */
@@ -61,6 +64,8 @@ const MAPS_FILE_PATH = /^\/v1\/(fonts|sprites)\/(.+)$/;
 const STYLE_CACHE = "public, max-age=300";
 const FILE_CACHE = "public, max-age=86400";
 const MAPS_HOST = "maps.queria.io";
+/** キーを照合して数える道: 地図の読み込み (スタイル・TileJSON・埋め込み) 1 回。タイル・フォント・スプライトは数えない */
+const COUNTED_PATH = /^\/v1\/(styles\/[a-z]+\.json|tilesets\/[a-z0-9_]+\.json|embed)$/;
 /** フォントとスプライトの名前の長さの上限 (バイト)。R2 の鍵の上限から置き場の名前の分を引いたもの */
 const MAX_FILE_NAME = 900;
 const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -213,21 +218,33 @@ async function serveTileset(
   }
 }
 
-/** iframe に入れる地図のページ。引数が読めなければ 400 */
-function serveEmbed(search: URLSearchParams): Response {
+/**
+ * iframe に入れる地図のページ。スタイルはページに書き込み、ページの読み込み 1 回だけを数える。
+ * 引数が読めなければ 400
+ */
+async function serveEmbed(
+  search: URLSearchParams,
+  source: Datasource,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<Response> {
   const options = embedOptions(search);
-  if (typeof options === "string") {
-    return new Response(options, {
-      status: 400,
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-store",
-        ...CORS,
-      },
+  if (typeof options === "string") return errorJson(400, "invalid_request", options);
+  try {
+    const style = mapStyle(options.style as Theme, await source.tilesets(waitUntil));
+    return new Response(embedHtml(options, style), {
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": STYLE_CACHE },
     });
+  } catch (e) {
+    console.error("embed", e);
+    return errorResponse(502);
   }
-  return new Response(embedHtml(options), {
-    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": STYLE_CACHE },
+}
+
+/** 断った理由を JSON で返す。ほかの API と同じ形 */
+function errorJson(status: number, code: string, message: string): Response {
+  return new Response(JSON.stringify({ error: { code, message } }), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...CORS },
   });
 }
 
@@ -290,7 +307,7 @@ async function serveMaps(
   if (tileset) return serveTileset(tileset[1], source(), waitUntil);
   const tile = MAPS_TILE_PATH.exec(pathname);
   if (tile) return serveTile(`/${tile[1]}/tiles/${tile[2]}`, env);
-  if (pathname === "/v1/embed") return serveEmbed(search);
+  if (pathname === "/v1/embed") return serveEmbed(search, source(), waitUntil);
   const style = MAPS_STYLE_PATH.exec(pathname);
   if (style) return serveStyle(style[1] as Theme, source(), waitUntil);
   const file = MAPS_FILE_PATH.exec(pathname);
@@ -355,7 +372,14 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     // クエリ文字列は埋め込みのページのほかは応答に効かないので、キャッシュの鍵から外す。付けるたびに別の項目が
     // できると、同じタイルで R2 を読み直すことになる
     const url = new URL(request.url);
-    const search = url.searchParams;
+    const search = new URLSearchParams(url.search);
+    // 地図の読み込みは、キャッシュに当たっても数える。キャッシュより前に照合する
+    if (COUNTED_PATH.test(url.pathname) && url.hostname === MAPS_HOST) {
+      const checked = await checkKey(env.KEYS, "maps", request);
+      if (!checked.ok) return errorJson(checked.status, checked.code, checked.message);
+    }
+    // キーは応答に効かないので鍵から外す
+    url.searchParams.delete("key");
     if (url.pathname !== "/v1/embed") url.search = "";
     const cacheKey = new Request(url, { method: "GET" });
     const cached = await caches.default.match(cacheKey);
