@@ -1,0 +1,218 @@
+// assets.queria.io/basemap/tiles/ と /boundaries/tiles/ の Worker。R2 に置いた PMTiles を {z}/{x}/{y} のタイルで返す。
+// maps.queria.io では、地図に要るもの (スタイル・タイル・フォント・スプライト) を /v1/ の下にまとめて返す。
+//
+// PMTiles はブラウザが Range Request で直接読める形式だが、読むには pmtiles:// プロトコルを
+// 地図ライブラリに登録する必要がある。公開している地図スタイルを読む
+// 利用者の地図ライブラリはその登録をしていないので、普通のタイル URL で配る口をここに置く。
+//
+// URL にアーカイブのファイル名 (日付入り) を含めるので、同じ URL の中身は変わらない。
+// 地図の更新は別名で置いて向け替える運用なので、
+// 応答はブラウザにも Cloudflare のキャッシュにも長く持たせてよい
+import {
+  EtagMismatch,
+  PMTiles,
+  type RangeResponse,
+  ResolvedValueCache,
+  type Source,
+} from "pmtiles";
+
+export interface Env {
+  BUCKET: R2Bucket;
+}
+
+// 背景地図 (basemap/) と、地域コードで塗る境界 (boundaries/)
+const TILE_PATH =
+  /^\/(basemap|boundaries)\/tiles\/([a-z0-9][a-z0-9-]*)\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.mvt$/;
+const MAX_ZOOM = 22;
+// maps.queria.io の道。タイルは assets.queria.io の道に読み替えて同じ処理で返す
+const MAPS_TILE_PATH = /^\/v1\/tiles\/(basemap|boundaries)\/(.+)$/;
+const MAPS_STYLE_PATH = /^\/v1\/styles\/(light|dark)\.json$/;
+const MAPS_FILE_PATH = /^\/v1\/(fonts|sprites)\/(.+)$/;
+// スタイルは main へのマージで置き直すので短く持たせる。フォントとスプライトは
+// @protomaps/basemaps のバージョンを上げたときだけ変わる
+const STYLE_CACHE = "public, max-age=300";
+const FILE_CACHE = "public, max-age=86400";
+const MAPS_HOST = "maps.queria.io";
+/** フォントとスプライトの名前の長さの上限 (バイト)。R2 の鍵の上限から置き場の名前の分を引いたもの */
+const MAX_FILE_NAME = 900;
+const IMMUTABLE = "public, max-age=31536000, immutable";
+
+/** R2 のオブジェクトを PMTiles の Source として読む。読むのは指定された範囲だけ */
+class R2Source implements Source {
+  constructor(
+    private readonly bucket: R2Bucket,
+    private readonly key: string,
+  ) {}
+
+  getKey(): string {
+    return this.key;
+  }
+
+  async getBytes(offset: number, length: number, _signal?: AbortSignal, etag?: string) {
+    const object = await this.bucket.get(this.key, {
+      range: { offset, length },
+      onlyIf: etag ? { etagMatches: etag } : undefined,
+    });
+    if (!object) throw new ArchiveNotFound(this.key);
+    // onlyIf が外れると本文の無い R2Object が返る。途中で置き換わったので読み直させる
+    if (!("body" in object)) throw new EtagMismatch();
+    return { data: await object.arrayBuffer(), etag: object.etag } satisfies RangeResponse;
+  }
+}
+
+class ArchiveNotFound extends Error {}
+
+// ディレクトリの読み込みを isolate の中で使い回す。タイル 1 枚ごとにヘッダと
+// ディレクトリを R2 から読み直すと、1 枚あたりの往復が 3 回になる
+const cache = new ResolvedValueCache(25, undefined);
+const archives = new Map<string, PMTiles>();
+
+function archive(env: Env, key: string): PMTiles {
+  let found = archives.get(key);
+  if (!found) {
+    found = new PMTiles(new R2Source(env.BUCKET, key), cache);
+    archives.set(key, found);
+  }
+  return found;
+}
+
+// 地図は queria.io のページから fetch される。エラーの応答にも付ける。付けないと
+// ブラウザには状態コードが見えず、CORS エラーとしか出ない
+const CORS = { "Access-Control-Allow-Origin": "*" };
+
+function tileResponse(body: ArrayBuffer): Response {
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/vnd.mapbox-vector-tile",
+      "Cache-Control": IMMUTABLE,
+      ...CORS,
+    },
+  });
+}
+
+/** 404 と 502 はキャッシュさせない。置く前のファイル名を叩かれたときに 404 を長く持たせない */
+function errorResponse(status: 404 | 502): Response {
+  return new Response(status === 404 ? "Not Found" : "Bad Gateway", {
+    status,
+    headers: { "Cache-Control": "no-store", ...CORS },
+  });
+}
+
+async function serveTile(pathname: string, env: Env): Promise<Response> {
+  const match = TILE_PATH.exec(pathname);
+  if (!match) return errorResponse(404);
+  const [, dir, name, zs, xs, ys] = match;
+  const [z, x, y] = [Number(zs), Number(xs), Number(ys)];
+  if (z > MAX_ZOOM || x >= 2 ** z || y >= 2 ** z) return errorResponse(404);
+
+  const key = `${dir}/${name}.pmtiles`;
+  try {
+    const tile = await archive(env, key).getZxy(z, x, y);
+    // 海や範囲外はタイルの実体が無い。maplibre は本文の空な 200 を空のタイルとして扱う。
+    // 204 は Cache API に置けず、範囲外を開くたびに Worker が起動するので 200 で返す
+    return tileResponse(tile?.data ?? new ArrayBuffer(0));
+  } catch (e) {
+    if (e instanceof ArchiveNotFound) {
+      // 名前は外から自由に選べるので、無かったものは覚えておかない
+      archives.delete(key);
+      return errorResponse(404);
+    }
+    // R2 の一時的な失敗や壊れたアーカイブ。投げると CORS ヘッダの無いエラーページになる
+    console.error(`${dir}: ${name}/${z}/${x}/${y}`, e);
+    return errorResponse(502);
+  }
+}
+
+/** R2 のファイルをそのまま返す。無ければ 404。HEAD は本文を読まない */
+async function serveFile(
+  env: Env,
+  key: string,
+  cacheControl: string,
+  head: boolean,
+): Promise<Response> {
+  let object: R2Object | null;
+  try {
+    object = head ? await env.BUCKET.head(key) : await env.BUCKET.get(key);
+  } catch (e) {
+    // 投げると CORS ヘッダの無いエラーページになる
+    console.error(`file: ${key}`, e);
+    return errorResponse(502);
+  }
+  if (!object) return errorResponse(404);
+  const headers = new Headers(CORS);
+  object.writeHttpMetadata(headers);
+  headers.set("Cache-Control", cacheControl);
+  headers.set("ETag", object.httpEtag);
+  return new Response("body" in object ? (object as R2ObjectBody).body : null, {
+    status: 200,
+    headers,
+  });
+}
+
+/** maps.queria.io の /v1/ の道。当てはまらなければ undefined */
+async function serveMaps(pathname: string, env: Env, head: boolean): Promise<Response | undefined> {
+  const tile = MAPS_TILE_PATH.exec(pathname);
+  if (tile) return serveTile(`/${tile[1]}/tiles/${tile[2]}`, env);
+  const style = MAPS_STYLE_PATH.exec(pathname);
+  if (style) return serveFile(env, `maps/v1/${style[1]}.json`, STYLE_CACHE, head);
+  const file = MAPS_FILE_PATH.exec(pathname);
+  if (file) {
+    let rest: string;
+    try {
+      rest = decodeURIComponent(file[2]);
+    } catch {
+      return errorResponse(404);
+    }
+    // 置き場の外を指させない。R2 の鍵の上限 (1,024 バイト) を超える名前と制御文字も、R2 に聞かずに 404 にする
+    if (
+      new TextEncoder().encode(rest).length > MAX_FILE_NAME ||
+      Array.from({ length: rest.length }, (_, i) => rest.charCodeAt(i)).some(
+        (c) => c < 0x20 || c === 0x7f,
+      ) ||
+      rest.split("/").some((segment) => segment === "" || segment === "." || segment === "..")
+    ) {
+      return errorResponse(404);
+    }
+    return serveFile(env, `basemap/assets/${file[1]}/${rest}`, FILE_CACHE, head);
+  }
+  return undefined;
+}
+
+/** If-None-Match が応答の ETag と同じなら、本文なしの 304 */
+function notModified(request: Request, response: Response): Response | undefined {
+  const etag = response.headers.get("ETag");
+  if (!etag || request.headers.get("If-None-Match") !== etag) return undefined;
+  return new Response(null, { status: 304, headers: response.headers });
+}
+
+export default {
+  async fetch(request, env, ctx): Promise<Response> {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response("Method Not Allowed", {
+        status: 405,
+        headers: { Allow: "GET, HEAD", ...CORS },
+      });
+    }
+    // クエリ文字列は応答に効かないので、キャッシュの鍵から外す。付けるたびに別の項目が
+    // できると、同じタイルで R2 を読み直すことになる
+    const url = new URL(request.url);
+    url.search = "";
+    const cacheKey = new Request(url, { method: "GET" });
+    const cached = await caches.default.match(cacheKey);
+    if (cached) return notModified(request, cached) ?? cached;
+    const { hostname, pathname } = new URL(request.url);
+    const head = request.method === "HEAD";
+    // maps.queria.io は /v1/ の下だけを出す。assets.queria.io の道は assets.queria.io で受ける
+    const response = pathname.startsWith("/v1/")
+      ? ((await serveMaps(pathname, env, head)) ?? errorResponse(404))
+      : hostname === MAPS_HOST
+        ? errorResponse(404)
+        : await serveTile(pathname, env);
+    // Cache API が受け付けるのは GET の応答だけ。404 と 502 は置かない
+    if (!head && response.status === 200) {
+      ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
+    }
+    return notModified(request, response) ?? response;
+  },
+} satisfies ExportedHandler<Env>;

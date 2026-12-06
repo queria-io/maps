@@ -1,0 +1,21 @@
+// assets.queria.io/basemap/tiles/ と /boundaries/tiles/ の Worker。R2 (queria-assets) の PMTiles をタイルで返す (README.md)。
+//
+// assets.queria.io は R2 のカスタムドメインで、このパスだけを Worker に通す。それ以外の
+// ファイル (PMTiles 本体など) は R2 が直接返す。
+// maps.queria.io はこの Worker のカスタムドメインで、地図のスタイル・タイル・フォント・スプライトを /v1/ の下で返す
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "queria-basemap",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-12-01",
+  "account_id": "57c6a116efc637fc3f21d0affea15508",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "assets.queria.io/basemap/tiles/*", "zone_name": "queria.io" },
+    { "pattern": "assets.queria.io/boundaries/tiles/*", "zone_name": "queria.io" },
+    { "pattern": "maps.queria.io", "custom_domain": true },
+  ],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "queria-assets" }],
+  "observability": { "enabled": true, "issues": { "enabled": true } },
+}

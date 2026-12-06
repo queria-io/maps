@@ -1,0 +1,183 @@
+import { env, exports } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vitest";
+
+import worker from "../src/index";
+
+// 本番の地図から z0〜1 だけを切り出したもの (`pmtiles extract … --maxzoom=1`)。
+// タイルの実体があるのは 0/0/0 と、日本を含む 1/1/0 の 2 枚
+import fixture from "./fixture.pmtiles";
+
+const BASE = "https://assets.queria.io/basemap/tiles";
+
+beforeAll(async () => {
+  await env.BUCKET.put("basemap/japan-test.pmtiles", fixture);
+  await env.BUCKET.put("boundaries/boundaries-test.pmtiles", fixture);
+});
+
+describe("境界のタイル", () => {
+  it("boundaries/ のアーカイブから返す", async () => {
+    const response = await exports.default.fetch(
+      "https://assets.queria.io/boundaries/tiles/boundaries-test/1/1/0.mvt",
+    );
+    expect(response.status).toBe(200);
+    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+  });
+
+  it("ほかの置き場は読まない", async () => {
+    await env.BUCKET.put("duckdb-wasm/japan-test.pmtiles", fixture);
+    const response = await exports.default.fetch(
+      "https://assets.queria.io/duckdb-wasm/tiles/japan-test/1/1/0.mvt",
+    );
+    expect(response.status).toBe(404);
+  });
+});
+
+describe("タイル", () => {
+  it("実体のあるタイルを展開して返す", async () => {
+    const response = await exports.default.fetch(`${BASE}/japan-test/1/1/0.mvt`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/vnd.mapbox-vector-tile");
+    expect(response.headers.get("Cache-Control")).toContain("immutable");
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect(bytes.byteLength).toBeGreaterThan(0);
+    // gzip のまま返すと maplibre が読めない
+    expect([bytes[0], bytes[1]]).not.toEqual([0x1f, 0x8b]);
+  });
+
+  it("範囲外のタイルは本文の空な 200 を返す", async () => {
+    const response = await exports.default.fetch(`${BASE}/japan-test/1/0/1.mvt`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toContain("immutable");
+    expect((await response.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  it("アーカイブが読めないときは CORS ヘッダ付きの 502 を返す", async () => {
+    await env.BUCKET.put("basemap/japan-broken.pmtiles", new Uint8Array(200));
+    const response = await exports.default.fetch(`${BASE}/japan-broken/0/0/0.mvt`);
+    expect(response.status).toBe(502);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+
+  it("無いアーカイブは 404 をキャッシュさせない", async () => {
+    const response = await exports.default.fetch(`${BASE}/japan-missing/0/0/0.mvt`);
+    expect(response.status).toBe(404);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+
+  it.each([
+    "/japan-test/0/1/0.mvt", // z0 に x=1 は無い
+    "/japan-test/23/0/0.mvt",
+    "/../secret/0/0/0.mvt",
+    "/Japan/0/0/0.mvt",
+    "/japan-test/0/0/0.pbf",
+  ])("形の違うパス %s は 404", async (path) => {
+    const response = await exports.default.fetch(`${BASE}${path}`);
+    expect(response.status).toBe(404);
+  });
+
+  it("GET と HEAD 以外は受け付けない", async () => {
+    const response = await exports.default.fetch(`${BASE}/japan-test/0/0/0.mvt`, {
+      method: "POST",
+    });
+    expect(response.status).toBe(405);
+  });
+});
+
+describe("maps.queria.io", () => {
+  const MAPS = "https://maps.queria.io/v1";
+
+  beforeAll(async () => {
+    await env.BUCKET.put("maps/v1/light.json", '{"version":8}', {
+      httpMetadata: { contentType: "application/json" },
+    });
+    await env.BUCKET.put("basemap/assets/fonts/Noto Sans Regular/0-255.pbf", "glyphs");
+    await env.BUCKET.put("basemap/assets/sprites/light.json", "{}");
+    // R2 は鍵の .. を解決しないので、検査を通り抜けたかはこの鍵に置いて確かめる
+    await env.BUCKET.put("basemap/assets/fonts/../../maps/v1/light.json", "leak");
+  });
+
+  it("スタイルを返す", async () => {
+    const response = await exports.default.fetch(`${MAPS}/styles/light.json`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/json");
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(await response.text()).toBe('{"version":8}');
+  });
+
+  it("タイルは assets.queria.io と同じものを返す", async () => {
+    const response = await exports.default.fetch(`${MAPS}/tiles/basemap/japan-test/1/1/0.mvt`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/vnd.mapbox-vector-tile");
+    const boundaries = await exports.default.fetch(
+      `${MAPS}/tiles/boundaries/boundaries-test/1/1/0.mvt`,
+    );
+    expect(boundaries.status).toBe(200);
+  });
+
+  it("フォントとスプライトを返す", async () => {
+    const font = await exports.default.fetch(`${MAPS}/fonts/Noto%20Sans%20Regular/0-255.pbf`);
+    expect(font.status).toBe(200);
+    expect(await font.text()).toBe("glyphs");
+    const sprite = await exports.default.fetch(`${MAPS}/sprites/light.json`);
+    expect(sprite.status).toBe(200);
+  });
+
+  it.each([
+    "/styles/other.json",
+    "/fonts/..%2F..%2Fmaps/v1/light.json",
+    "/sprites/missing.json",
+    "/tiles/duckdb-wasm/japan-test/1/1/0.mvt",
+    "/other",
+    `/fonts/${"a".repeat(1000)}/0-255.pbf`,
+    "/fonts/a%00b/0-255.pbf",
+  ])("ほかの道 %s は 404", async (path) => {
+    const response = await exports.default.fetch(`${MAPS}${path}`);
+    expect(response.status).toBe(404);
+  });
+
+  it("/v1/ の外の道は 404", async () => {
+    const response = await exports.default.fetch(
+      "https://maps.queria.io/basemap/tiles/japan-test/1/1/0.mvt",
+    );
+    expect(response.status).toBe(404);
+  });
+
+  it("ETag が同じなら 304 を返す", async () => {
+    const first = await exports.default.fetch(`${MAPS}/styles/light.json`);
+    const etag = first.headers.get("ETag") ?? "";
+    expect(etag).not.toBe("");
+    await first.arrayBuffer();
+    const second = await exports.default.fetch(`${MAPS}/styles/light.json`, {
+      headers: { "If-None-Match": etag },
+    });
+    expect(second.status).toBe(304);
+  });
+
+  it("HEAD は本文を返さない", async () => {
+    const response = await exports.default.fetch(`${MAPS}/sprites/light.json`, { method: "HEAD" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("ETag")).toBeTruthy();
+  });
+
+  it("R2 が読めないときは CORS 付きの 502 を返す", async () => {
+    const broken = {
+      get: () => Promise.reject(new Error("unavailable")),
+      head: () => Promise.reject(new Error("unavailable")),
+    } as unknown as R2Bucket;
+    const ctx = {
+      waitUntil: () => {},
+      passThroughOnException: () => {},
+    } as unknown as ExecutionContext;
+    const response = await worker.fetch(
+      new Request(`${MAPS}/styles/dark.json`),
+      { BUCKET: broken },
+      ctx,
+    );
+    expect(response.status).toBe(502);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+});
