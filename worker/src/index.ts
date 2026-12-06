@@ -27,6 +27,7 @@ import {
 } from "./dataset";
 import type { Store } from "@queria-io/fdl-js";
 import { mapStyle, type Theme } from "./style";
+import { embedHtml, embedOptions } from "./embed";
 
 export interface Env {
   BUCKET: R2Bucket;
@@ -212,6 +213,24 @@ async function serveTileset(
   }
 }
 
+/** iframe に入れる地図のページ。引数が読めなければ 400 */
+function serveEmbed(search: URLSearchParams): Response {
+  const options = embedOptions(search);
+  if (typeof options === "string") {
+    return new Response(options, {
+      status: 400,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+        ...CORS,
+      },
+    });
+  }
+  return new Response(embedHtml(options), {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": STYLE_CACHE },
+  });
+}
+
 /** テーマのスタイル。タイルの URL は今の main のタイルセットを指す */
 async function serveStyle(
   theme: Theme,
@@ -258,6 +277,7 @@ async function serveFile(
 /** maps.queria.io の /v1/ の道。当てはまらなければ undefined */
 async function serveMaps(
   pathname: string,
+  search: URLSearchParams,
   env: Env,
   head: boolean,
   source: () => Datasource,
@@ -270,6 +290,7 @@ async function serveMaps(
   if (tileset) return serveTileset(tileset[1], source(), waitUntil);
   const tile = MAPS_TILE_PATH.exec(pathname);
   if (tile) return serveTile(`/${tile[1]}/tiles/${tile[2]}`, env);
+  if (pathname === "/v1/embed") return serveEmbed(search);
   const style = MAPS_STYLE_PATH.exec(pathname);
   if (style) return serveStyle(style[1] as Theme, source(), waitUntil);
   const file = MAPS_FILE_PATH.exec(pathname);
@@ -331,10 +352,11 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
         headers: { Allow: "GET, HEAD", ...CORS },
       });
     }
-    // クエリ文字列は応答に効かないので、キャッシュの鍵から外す。付けるたびに別の項目が
+    // クエリ文字列は埋め込みのページのほかは応答に効かないので、キャッシュの鍵から外す。付けるたびに別の項目が
     // できると、同じタイルで R2 を読み直すことになる
     const url = new URL(request.url);
-    url.search = "";
+    const search = url.searchParams;
+    if (url.pathname !== "/v1/embed") url.search = "";
     const cacheKey = new Request(url, { method: "GET" });
     const cached = await caches.default.match(cacheKey);
     if (cached) return notModified(request, cached) ?? cached;
@@ -344,6 +366,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     const response = pathname.startsWith("/v1/")
       ? ((await serveMaps(
           pathname,
+          search,
           env,
           head,
           () => sourceOf(env),

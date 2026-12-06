@@ -274,3 +274,33 @@ describe("データセットのアセットのタイル", () => {
     expect(response.status).toBe(502);
   });
 });
+
+describe("埋め込みの地図", () => {
+  const MAPS = "https://maps.queria.io/v1";
+
+  it("地点の名前で地図のページを返す", async () => {
+    const response = await exports.default.fetch(
+      `${MAPS}/embed?q=${encodeURIComponent("東京駅")}&style=photo`,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toContain("text/html");
+    const html = await response.text();
+    expect(html).toContain("https://maps.queria.io/v1/styles/photo.json");
+    expect(html).toContain('"q":"東京駅"');
+  });
+
+  it("文字は script の中で閉じタグにならない", async () => {
+    const response = await exports.default.fetch(
+      `${MAPS}/embed?q=${encodeURIComponent("</script><b>")}`,
+    );
+    expect(await response.text()).not.toContain("</script><b>");
+  });
+
+  it.each(["style=other", "zoom=30", "center=abc", "marker=1"])(
+    "読めない引数 %s は 400",
+    async (query) => {
+      const response = await exports.default.fetch(`${MAPS}/embed?${query}`);
+      expect(response.status).toBe(400);
+    },
+  );
+});
