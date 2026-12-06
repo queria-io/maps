@@ -304,7 +304,10 @@ describe("データセットのアセットのタイル", () => {
     expect(response.headers.get("Content-Type")).toContain("text/html");
     const html = await response.text();
     expect(html).toContain("cyberjapandata.gsi.go.jp");
-    expect(html).toContain('"q":"東京駅"');
+    // q は Worker が places で引き、ページには場所を書き込む
+    expect(html).toContain('"marker":[139.767,35.681]');
+    expect(html).toContain('"label":"東京駅 東京都千代田区丸の内一丁目"');
+    expect(html).not.toContain("places.queria.io");
   });
 
   it("埋め込みの文字は script の中で閉じタグにならない", async () => {

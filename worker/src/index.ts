@@ -27,7 +27,7 @@ import {
 } from "./dataset";
 import type { Store } from "@queria-io/fdl-js";
 import { mapStyle, parseOverlays, type Theme } from "./style";
-import { embedHtml, embedOptions } from "./embed";
+import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
 import { checkKey, type KeyService } from "./keys";
 import { renderPng, staticHtml, staticOptions } from "./static";
 import type { BrowserWorker } from "@cloudflare/puppeteer";
@@ -42,6 +42,8 @@ export interface Env {
   KEYS?: KeyService;
   /** 静止画を描くブラウザ (Cloudflare の Browser Rendering)。無ければ /v1/static は 503 */
   BROWSER?: BrowserWorker;
+  /** queria-places。embed の q を引く。無ければピンを立てない */
+  PLACES?: Fetcher;
 }
 
 /** データセットの読み方。テストでは手元の Store を渡す */
@@ -232,18 +234,20 @@ async function serveTileset(
  */
 async function serveEmbed(
   search: URLSearchParams,
+  request: Request,
+  env: Env,
   source: Datasource,
   waitUntil: (p: Promise<unknown>) => void,
 ): Promise<Response> {
   const options = embedOptions(search);
   if (typeof options === "string") return errorJson(400, "invalid_request", options);
   try {
-    const style = mapStyle(
-      options.style as Theme,
-      await source.tilesets(waitUntil),
-      options.layers,
-    );
-    return new Response(embedHtml(options, style), {
+    const [tilesets, place] = await Promise.all([
+      source.tilesets(waitUntil),
+      options.q && !options.marker ? findPlace(env.PLACES, request, options.q) : null,
+    ]);
+    const style = mapStyle(options.style as Theme, tilesets, options.layers);
+    return new Response(embedHtml(options, style, place), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": STYLE_CACHE,
@@ -253,6 +257,41 @@ async function serveEmbed(
   } catch (e) {
     console.error("embed", e);
     return errorResponse(502);
+  }
+}
+
+/**
+ * embed の q を places で引いて、最初の場所を返す。iframe のページから呼ぶと Origin が maps.queria.io になり、
+ * 利用者のサイトに限ったキーが通らないので、ここで利用者の要求のキーと IP を付けて呼ぶ。見つからなければ null
+ */
+async function findPlace(
+  places: Fetcher | undefined,
+  request: Request,
+  q: string,
+): Promise<EmbedPlace | null> {
+  if (!places) return null;
+  const url = new URL("https://places.queria.io/v1/autocomplete");
+  url.searchParams.set("q", q);
+  url.searchParams.set("limit", "1");
+  const key = new URL(request.url).searchParams.get("key");
+  if (key) url.searchParams.set("key", key);
+  const headers = new Headers();
+  for (const name of ["authorization", "origin", "cf-connecting-ip"]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  try {
+    const response = await places.fetch(url, { headers });
+    if (!response.ok) return null;
+    const body: { places?: { name: string; address?: string; lng: number; lat: number }[] } =
+      await response.json();
+    const p = body.places?.[0];
+    return p
+      ? { lngLat: [p.lng, p.lat], label: [p.name, p.address].filter(Boolean).join(" ") }
+      : null;
+  } catch (e) {
+    console.error("embed: places", e);
+    return null;
   }
 }
 
@@ -343,6 +382,7 @@ async function serveFile(
 async function serveMaps(
   pathname: string,
   search: URLSearchParams,
+  request: Request,
   env: Env,
   head: boolean,
   source: () => Datasource,
@@ -355,7 +395,7 @@ async function serveMaps(
   if (tileset) return serveTileset(tileset[1], source(), waitUntil);
   const tile = MAPS_TILE_PATH.exec(pathname);
   if (tile) return serveTile(`/${tile[1]}/tiles/${tile[2]}`, env);
-  if (pathname === "/v1/embed") return serveEmbed(search, source(), waitUntil);
+  if (pathname === "/v1/embed") return serveEmbed(search, request, env, source(), waitUntil);
   if (pathname === "/v1/static") return serveStatic(search, env, source(), waitUntil);
   const style = MAPS_STYLE_PATH.exec(pathname);
   if (style) return serveStyle(style[1] as Theme, search, source(), waitUntil);
@@ -452,6 +492,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
       ? ((await serveMaps(
           pathname,
           search,
+          request,
           env,
           head,
           () => sourceOf(env),

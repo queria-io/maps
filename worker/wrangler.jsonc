@@ -26,6 +26,8 @@
     { "binding": "DATA_GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
     // API キーの照合 (src/keys.ts)。キーなしは IP ごとの試用の上限で数える
     { "binding": "KEYS", "service": "queria-api-keys" },
+    // embed の q を引く (src/index.ts の findPlace)
+    { "binding": "PLACES", "service": "queria-places" },
   ],
   // /v1/static の静止画を描くブラウザ (Browser Rendering)
   "browser": { "binding": "BROWSER" },
