@@ -35,7 +35,8 @@ export const embedOptions = (params: URLSearchParams): EmbedOptions | string => 
   const layers = parseOverlays(params.get("layers"));
   if (typeof layers === "string") return layers;
   const zoomText = params.get("zoom");
-  const zoom = zoomText === null ? null : Number(zoomText);
+  // An empty zoom is not 0: Number("") would be
+  const zoom = zoomText === null ? null : zoomText.trim() === "" ? NaN : Number(zoomText);
   if (zoom !== null && !(zoom >= 0 && zoom <= 22)) return "zoom は 0〜22";
   const center = position(params.get("center"));
   if (params.has("center") && !center) return "center は 経度,緯度";
@@ -57,7 +58,6 @@ export const embedHtml = (o: EmbedOptions, style: object): string => {
     zoom: o.zoom ?? (o.marker || o.q ? 15 : 12),
     marker: o.marker,
     q: o.q,
-    key: o.key,
   };
   return `<!doctype html>
 <html lang="ja">
@@ -83,12 +83,14 @@ if (c.marker) pin(c.marker, c.q);
 else if (c.q) {
   const url = new URL("https://places.queria.io/v1/autocomplete");
   url.searchParams.set("q", c.q);
-  if (c.key) url.searchParams.set("key", c.key);
+  // The key is read from the page's own URL, not written into the page: the cache keeps one page for every key
+  const key = new URLSearchParams(location.search).get("key");
+  if (key) url.searchParams.set("key", key);
   fetch(url).then((r) => r.json()).then(({ places }) => {
     const p = places && places[0];
     if (!p) return;
     map.jumpTo({ center: [p.lng, p.lat], zoom: c.zoom });
-    pin([p.lng, p.lat], [p.name, p.address].filter(Boolean).join("\\n"));
+    pin([p.lng, p.lat], [p.name, p.address].filter(Boolean).join(" "));
   }).catch(console.error);
 }
 </script>
