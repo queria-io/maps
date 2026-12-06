@@ -5,7 +5,7 @@ maps.queria.io の Worker。Queria の maps データセット（このリポジ
 ## URL
 
 ```
-https://maps.queria.io/v1/styles/{light,dark}.json
+https://maps.queria.io/v1/styles/{light,dark,photo}.json
 https://maps.queria.io/v1/tilesets/<タイルセット名>.json
 https://maps.queria.io/v1/tiles/<タイルセット名>/<sha256>/<z>/<x>/<y>.mvt
 https://maps.queria.io/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt
@@ -13,6 +13,7 @@ https://maps.queria.io/v1/fonts/<fontstack>/<range>.pbf
 https://maps.queria.io/v1/sprites/<名前>
 ```
 
+- スタイルは Worker が作る。背景地図と境界のタイルは今の main のタイルセットを指す。`photo` は国土地理院の航空写真（シームレス空中写真）を地理院のサーバーから読み、その上に地名・道路名などの文字だけを重ねる
 - `/v1/tilesets/<タイルセット名>.json` は TileJSON 3.0.0。`tiles` は今のファイルの `<sha256>` 入りの URL を指す。データセットの main が進めば、デプロイなしで新しいファイルを指す
 - `<sha256>` はデータセットのアセット（`https://data.queria.io/datasets/queria/maps/assets/<sha256>`）。PMTiles を Range で読み、読んだ範囲は拠点のキャッシュに置く
 

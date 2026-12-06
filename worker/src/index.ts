@@ -26,6 +26,7 @@ import {
   tilesetsOf,
 } from "./dataset";
 import type { Store } from "@queria-io/fdl-js";
+import { mapStyle, type Theme } from "./style";
 
 export interface Env {
   BUCKET: R2Bucket;
@@ -52,7 +53,7 @@ const MAPS_TILE_PATH = /^\/v1\/tiles\/(basemap|boundaries)\/(.+)$/;
 const ASSET_TILE_PATH =
   /^\/v1\/tiles\/([a-z0-9_]+)\/([0-9a-f]{64})\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.mvt$/;
 const TILESET_PATH = /^\/v1\/tilesets\/([a-z0-9_]+)\.json$/;
-const MAPS_STYLE_PATH = /^\/v1\/styles\/(light|dark)\.json$/;
+const MAPS_STYLE_PATH = /^\/v1\/styles\/(light|dark|photo)\.json$/;
 const MAPS_FILE_PATH = /^\/v1\/(fonts|sprites)\/(.+)$/;
 // スタイルは main へのマージで置き直すので短く持たせる。フォントとスプライトは
 // @protomaps/basemaps のバージョンを上げたときだけ変わる
@@ -211,6 +212,23 @@ async function serveTileset(
   }
 }
 
+/** テーマのスタイル。タイルの URL は今の main のタイルセットを指す */
+async function serveStyle(
+  theme: Theme,
+  source: Datasource,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<Response> {
+  try {
+    const style = mapStyle(theme, await source.tilesets(waitUntil));
+    return new Response(JSON.stringify(style), {
+      headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
+    });
+  } catch (e) {
+    console.error(`style: ${theme}`, e);
+    return errorResponse(502);
+  }
+}
+
 /** R2 のファイルをそのまま返す。無ければ 404。HEAD は本文を読まない */
 async function serveFile(
   env: Env,
@@ -253,7 +271,7 @@ async function serveMaps(
   const tile = MAPS_TILE_PATH.exec(pathname);
   if (tile) return serveTile(`/${tile[1]}/tiles/${tile[2]}`, env);
   const style = MAPS_STYLE_PATH.exec(pathname);
-  if (style) return serveFile(env, `maps/v1/${style[1]}.json`, STYLE_CACHE, head);
+  if (style) return serveStyle(style[1] as Theme, source(), waitUntil);
   const file = MAPS_FILE_PATH.exec(pathname);
   if (file) {
     let rest: string;
