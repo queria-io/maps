@@ -1,0 +1,9 @@
+{# タイルセットのファイルの記録を型付けする #}
+
+select
+    name,
+    sha256,
+    bytes,
+    cast(source_date as date) as source_date,
+    source_urls
+from {{ ref('raw_tiles') }}

@@ -12,6 +12,7 @@
     "fix": "oxlint --fix && oxfmt ."
   },
   "dependencies": {
+    "@queria-io/fdl-js": "^0.22.0",
     "pmtiles": "^4.5.0"
   },
   "devDependencies": {

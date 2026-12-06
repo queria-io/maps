@@ -18,6 +18,10 @@ export default defineConfig({
     pmtilesFixture,
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
+      // data-gateway はテストに無いので、何も無い応答を返すものに置き換える
+      miniflare: {
+        serviceBindings: { DATA_GATEWAY: () => new Response("Not Found", { status: 404 }) },
+      },
     }),
   ],
 });

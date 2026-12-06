@@ -16,9 +16,31 @@ import {
   type Source,
 } from "pmtiles";
 
+import {
+  type RangeCache,
+  type Tileset,
+  NotFoundError,
+  assetSource,
+  httpOptionsOf,
+  storeOf,
+  tilesetsOf,
+} from "./dataset";
+import type { Store } from "@queria-io/fdl-js";
+
 export interface Env {
   BUCKET: R2Bucket;
+  /** タイルセットのデータセット (handle/name)。main.tiles に名前とアセットの sha256 を持つ */
+  DATASET?: string;
+  /** data.queria.io を読む data-gateway (entrypoint Internal)。無ければ公開の URL を fetch で読む */
+  DATA_GATEWAY?: Fetcher;
 }
+
+/** データセットの読み方。テストでは手元の Store を渡す */
+export type Datasource = {
+  store: Store;
+  tilesets: (waitUntil?: (p: Promise<unknown>) => void) => Promise<Map<string, Tileset>>;
+  cache?: RangeCache;
+};
 
 // 背景地図 (basemap/) と、地域コードで塗る境界 (boundaries/)
 const TILE_PATH =
@@ -26,6 +48,10 @@ const TILE_PATH =
 const MAX_ZOOM = 22;
 // maps.queria.io の道。タイルは assets.queria.io の道に読み替えて同じ処理で返す
 const MAPS_TILE_PATH = /^\/v1\/tiles\/(basemap|boundaries)\/(.+)$/;
+// データセットのアセットのタイル。sha256 が URL に入るので、同じ URL の中身は変わらない
+const ASSET_TILE_PATH =
+  /^\/v1\/tiles\/([a-z0-9_]+)\/([0-9a-f]{64})\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.mvt$/;
+const TILESET_PATH = /^\/v1\/tilesets\/([a-z0-9_]+)\.json$/;
 const MAPS_STYLE_PATH = /^\/v1\/styles\/(light|dark)\.json$/;
 const MAPS_FILE_PATH = /^\/v1\/(fonts|sprites)\/(.+)$/;
 // スタイルは main へのマージで置き直すので短く持たせる。フォントとスプライトは
@@ -124,6 +150,67 @@ async function serveTile(pathname: string, env: Env): Promise<Response> {
   }
 }
 
+// アセットの PMTiles を isolate の中で使い回す。sha256 が同じなら中身も同じ
+const assetArchives = new Map<string, PMTiles>();
+
+const assetArchive = (source: Datasource, sha256: string): PMTiles => {
+  const found =
+    assetArchives.get(sha256) ??
+    new PMTiles(assetSource(source.store, sha256, source.cache), cache);
+  assetArchives.set(sha256, found);
+  return found;
+};
+
+/** データセットのアセットからタイルを返す。sha256 のアセットが無ければ 404 */
+async function serveAssetTile(match: RegExpExecArray, source: Datasource): Promise<Response> {
+  const [, name, sha256, zs, xs, ys] = match;
+  const [z, x, y] = [Number(zs), Number(xs), Number(ys)];
+  if (z > MAX_ZOOM || x >= 2 ** z || y >= 2 ** z) return errorResponse(404);
+  try {
+    const tile = await assetArchive(source, sha256).getZxy(z, x, y);
+    return tileResponse(tile?.data ?? new ArrayBuffer(0));
+  } catch (e) {
+    if (e instanceof NotFoundError) {
+      assetArchives.delete(sha256);
+      return errorResponse(404);
+    }
+    console.error(`${name}: ${sha256}/${z}/${x}/${y}`, e);
+    return errorResponse(502);
+  }
+}
+
+/** タイルセットの TileJSON。今の main のアセットのタイル URL と、PMTiles のズーム・範囲・レイヤーを返す */
+async function serveTileset(
+  name: string,
+  source: Datasource,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<Response> {
+  try {
+    const tileset = (await source.tilesets(waitUntil)).get(name);
+    if (!tileset) return errorResponse(404);
+    const archive = assetArchive(source, tileset.sha256);
+    const [header, metadata] = await Promise.all([archive.getHeader(), archive.getMetadata()]);
+    const meta = (metadata ?? {}) as { vector_layers?: unknown; attribution?: string };
+    const body = {
+      tilejson: "3.0.0",
+      name,
+      tiles: [`https://${MAPS_HOST}/v1/tiles/${name}/${tileset.sha256}/{z}/{x}/{y}.mvt`],
+      minzoom: header.minZoom,
+      maxzoom: header.maxZoom,
+      bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat],
+      center: [header.centerLon, header.centerLat, header.centerZoom],
+      vector_layers: meta.vector_layers ?? [],
+      ...(meta.attribution ? { attribution: meta.attribution } : {}),
+    };
+    return new Response(JSON.stringify(body), {
+      headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
+    });
+  } catch (e) {
+    console.error(`tileset: ${name}`, e);
+    return errorResponse(502);
+  }
+}
+
 /** R2 のファイルをそのまま返す。無ければ 404。HEAD は本文を読まない */
 async function serveFile(
   env: Env,
@@ -151,7 +238,18 @@ async function serveFile(
 }
 
 /** maps.queria.io の /v1/ の道。当てはまらなければ undefined */
-async function serveMaps(pathname: string, env: Env, head: boolean): Promise<Response | undefined> {
+async function serveMaps(
+  pathname: string,
+  env: Env,
+  head: boolean,
+  source: () => Datasource,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<Response | undefined> {
+  // アセットの道を先に見る。sha256 は旧来のアーカイブ名の形にも当てはまる
+  const asset = ASSET_TILE_PATH.exec(pathname);
+  if (asset) return serveAssetTile(asset, source());
+  const tileset = TILESET_PATH.exec(pathname);
+  if (tileset) return serveTileset(tileset[1], source(), waitUntil);
   const tile = MAPS_TILE_PATH.exec(pathname);
   if (tile) return serveTile(`/${tile[1]}/tiles/${tile[2]}`, env);
   const style = MAPS_STYLE_PATH.exec(pathname);
@@ -192,8 +290,23 @@ function notModified(request: Request, response: Response): Response | undefined
   return new Response(null, { status: 304, headers: response.headers });
 }
 
-export default {
-  async fetch(request, env, ctx): Promise<Response> {
+const DEFAULT_DATASET = "queria/maps";
+
+/** env からデータセットの読み方を作る。isolate の中で使い回す */
+const opened = new Map<string, Datasource>();
+const datasourceOf = (env: Env): Datasource => {
+  const dataset = env.DATASET ?? DEFAULT_DATASET;
+  const found = opened.get(dataset);
+  if (found) return found;
+  const store = storeOf(dataset, httpOptionsOf(env.DATA_GATEWAY));
+  const source = { store, tilesets: tilesetsOf(store), cache: caches.default };
+  opened.set(dataset, source);
+  return source;
+};
+
+/** Worker の入口。テストではデータセットの読み方を差し替える */
+export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) => ({
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method Not Allowed", {
         status: 405,
@@ -211,7 +324,13 @@ export default {
     const head = request.method === "HEAD";
     // maps.queria.io は /v1/ の下だけを出す。assets.queria.io の道は assets.queria.io で受ける
     const response = pathname.startsWith("/v1/")
-      ? ((await serveMaps(pathname, env, head)) ?? errorResponse(404))
+      ? ((await serveMaps(
+          pathname,
+          env,
+          head,
+          () => sourceOf(env),
+          (p) => ctx.waitUntil(p),
+        )) ?? errorResponse(404))
       : hostname === MAPS_HOST
         ? errorResponse(404)
         : await serveTile(pathname, env);
@@ -221,4 +340,6 @@ export default {
     }
     return notModified(request, response) ?? response;
   },
-} satisfies ExportedHandler<Env>;
+});
+
+export default makeHandler() satisfies ExportedHandler<Env>;

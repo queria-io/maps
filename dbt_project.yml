@@ -1,0 +1,22 @@
+name: "maps"
+version: "1.0.0"
+
+profile: "maps"
+
+model-paths: ["models"]
+macro-paths: ["shared/macros"]
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+models:
+  maps:
+    +database: maps
+    main:
+      raw:
+        +materialized: ephemeral
+      stg:
+        +materialized: ephemeral
+      mart:
+        +materialized: table
