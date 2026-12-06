@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# pmtiles CLI と tippecanoe が無ければ入れる。手元では brew install pmtiles tippecanoe で入れておく
-set -euo pipefail
+# pmtiles CLI と tippecanoe が無ければ入れ、置き場を PATH に足す。scripts/build.sh が source で読む。
+# 手元では brew install pmtiles tippecanoe で入れておく
 PMTILES_VERSION=1.31.2
 PMTILES_SHA256=3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
 TIPPECANOE_VERSION=2.79.0
 bin="${RUNNER_TEMP:-$HOME/.local}/bin"
 mkdir -p "$bin"
 export PATH="$bin:$PATH"
-[ -n "${GITHUB_PATH:-}" ] && echo "$bin" >>"$GITHUB_PATH"
 
 if ! command -v pmtiles >/dev/null; then
   tarball="$(mktemp)"
