@@ -28,10 +28,10 @@ const BOUNDARY_BBOX_URL = "https://assets.queria.io/boundaries/boundaries-202611
 const link = (href: string, text: string): string =>
   `<a href="${href}" target="_blank" rel="noreferrer">${text}</a>`;
 const OSM = link("https://www.openstreetmap.org/copyright", "© OpenStreetMap contributors (ODbL)");
-const BOUNDARIES = `境界: ${link("https://nlftp.mlit.go.jp/ksj/", "国土数値情報（国土交通省）")}、${link("https://www.e-stat.go.jp/gis", "e-Stat（総務省統計局）")}`;
+const BOUNDARIES = `Boundaries: ${link("https://nlftp.mlit.go.jp/ksj/", "National Land Numerical Information (MLIT)")}, ${link("https://www.e-stat.go.jp/gis", "e-Stat (Statistics Bureau of Japan)")}`;
 const PHOTO = link(
   "https://maps.gsi.go.jp/development/ichiran.html",
-  "地理院タイル（シームレス空中写真）",
+  "GSI Tiles (Seamless Photo)",
 );
 
 const tiles = (name: string, tileset: Tileset): string[] => [
@@ -40,13 +40,13 @@ const tiles = (name: string, tileset: Tileset): string[] => [
 
 const ZONING = link(
   "https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html",
-  "都市計画決定GISデータ（国土交通省）",
+  "City Planning GIS Data (MLIT)",
 );
-const LAND_PRICE = link("https://www.reinfolib.mlit.go.jp/", "不動産情報ライブラリ（国土交通省）");
-const MESH = link("https://www.e-stat.go.jp/gis", "令和2年国勢調査（総務省統計局）");
+const LAND_PRICE = link("https://www.reinfolib.mlit.go.jp/", "Real Estate Information Library (MLIT)");
+const MESH = link("https://www.e-stat.go.jp/gis", "2020 Population Census (Statistics Bureau of Japan)");
 const FLOOD = link(
   "https://disaportal.gsi.go.jp/hazardmap/copyright/opendata.html",
-  "ハザードマップポータルサイト（洪水浸水想定区域）",
+  "Hazard Map Portal Site (Flood Inundation Areas)",
 );
 
 /** 背景地図に重ねる公的データ。?layers= に並べた順に下から重ねる */
@@ -58,7 +58,7 @@ export const parseOverlays = (value: string | null): Overlay[] | string => {
   const names = (value ?? "").split(",").filter((n) => n !== "");
   const unknown = names.find((n) => !(OVERLAYS as readonly string[]).includes(n));
   if (unknown !== undefined)
-    return `layers は ${OVERLAYS.join("・")} から選ぶ（${unknown} は無い）`;
+    return `unknown layer: ${unknown} (choose from ${OVERLAYS.join(", ")})`;
   return [...new Set(names as Overlay[])];
 };
 

@@ -323,7 +323,7 @@ async function serveStatic(
 ): Promise<Response> {
   const options = staticOptions(search);
   if (typeof options === "string") return errorJson(400, "invalid_request", options);
-  if (!env.BROWSER) return errorJson(503, "unavailable", "静止画はこの環境では描けない");
+  if (!env.BROWSER) return errorJson(503, "unavailable", "Static maps are not available here");
   try {
     const style = mapStyle(
       options.style as Theme,
@@ -489,7 +489,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
       } catch (e) {
         // 照合の Worker が落ちていても、CORS 付きの JSON で断る (投げると 1101 で CORS も付かない)
         console.error("keys", e);
-        return errorJson(503, "unavailable", "API キーを照合できない");
+        return errorJson(503, "unavailable", "Could not check the API key");
       }
       if (!checked.ok) return errorJson(checked.status, checked.code, checked.message);
     }
