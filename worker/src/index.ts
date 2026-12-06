@@ -26,7 +26,7 @@ import {
   tilesetsOf,
 } from "./dataset";
 import type { Store } from "@queria-io/fdl-js";
-import { mapStyle, type Theme } from "./style";
+import { mapStyle, parseOverlays, type Theme } from "./style";
 import { embedHtml, embedOptions } from "./embed";
 import { checkKey, type KeyService } from "./keys";
 import { renderPng, staticHtml, staticOptions } from "./static";
@@ -238,7 +238,11 @@ async function serveEmbed(
   const options = embedOptions(search);
   if (typeof options === "string") return errorJson(400, "invalid_request", options);
   try {
-    const style = mapStyle(options.style as Theme, await source.tilesets(waitUntil));
+    const style = mapStyle(
+      options.style as Theme,
+      await source.tilesets(waitUntil),
+      options.layers,
+    );
     return new Response(embedHtml(options, style), {
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": STYLE_CACHE },
     });
@@ -259,7 +263,11 @@ async function serveStatic(
   if (typeof options === "string") return errorJson(400, "invalid_request", options);
   if (!env.BROWSER) return errorJson(503, "unavailable", "静止画はこの環境では描けない");
   try {
-    const style = mapStyle(options.style as Theme, await source.tilesets(waitUntil));
+    const style = mapStyle(
+      options.style as Theme,
+      await source.tilesets(waitUntil),
+      options.layers,
+    );
     const png = await renderPng(env.BROWSER, staticHtml(options, style), options);
     return new Response(png, {
       headers: { "Content-Type": "image/png", "Cache-Control": STATIC_CACHE, ...CORS },
@@ -278,14 +286,20 @@ function errorJson(status: number, code: string, message: string): Response {
   });
 }
 
-/** テーマのスタイル。タイルの URL は今の main のタイルセットを指す */
+/**
+ * テーマのスタイル。タイルの URL は今の main のタイルセットを指す。
+ * layers に重ねる公的データを並べる。知らない名前なら 400
+ */
 async function serveStyle(
   theme: Theme,
+  search: URLSearchParams,
   source: Datasource,
   waitUntil: (p: Promise<unknown>) => void,
 ): Promise<Response> {
+  const overlays = parseOverlays(search.get("layers"));
+  if (typeof overlays === "string") return errorJson(400, "invalid_request", overlays);
   try {
-    const style = mapStyle(theme, await source.tilesets(waitUntil));
+    const style = mapStyle(theme, await source.tilesets(waitUntil), overlays);
     return new Response(JSON.stringify(style), {
       headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
     });
@@ -340,7 +354,7 @@ async function serveMaps(
   if (pathname === "/v1/embed") return serveEmbed(search, source(), waitUntil);
   if (pathname === "/v1/static") return serveStatic(search, env, source(), waitUntil);
   const style = MAPS_STYLE_PATH.exec(pathname);
-  if (style) return serveStyle(style[1] as Theme, source(), waitUntil);
+  if (style) return serveStyle(style[1] as Theme, search, source(), waitUntil);
   const file = MAPS_FILE_PATH.exec(pathname);
   if (file) {
     let rest: string;
@@ -400,7 +414,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
         headers: { Allow: "GET, HEAD", ...CORS },
       });
     }
-    // クエリ文字列は埋め込みのページのほかは応答に効かないので、キャッシュの鍵から外す。付けるたびに別の項目が
+    // クエリ文字列は埋め込み・静止画・スタイルの layers のほかは応答に効かないので、キャッシュの鍵から外す。付けるたびに別の項目が
     // できると、同じタイルで R2 を読み直すことになる
     const url = new URL(request.url);
     const search = new URLSearchParams(url.search);
@@ -411,7 +425,12 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     }
     // キーは応答に効かないので鍵から外す
     url.searchParams.delete("key");
-    if (!QUERY_PATHS.has(url.pathname)) url.search = "";
+    // スタイルは layers だけが応答に効く
+    if (MAPS_STYLE_PATH.test(url.pathname)) {
+      url.search = search.has("layers")
+        ? `?layers=${encodeURIComponent(search.get("layers") ?? "")}`
+        : "";
+    } else if (!QUERY_PATHS.has(url.pathname)) url.search = "";
     const cacheKey = new Request(url, { method: "GET" });
     const cached = await caches.default.match(cacheKey);
     if (cached) return notModified(request, cached) ?? cached;

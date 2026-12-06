@@ -202,6 +202,7 @@ describe("データセットのアセットのタイル", () => {
       new Map([
         ["basemap", { name: "basemap", sha256: SHA }],
         ["boundaries", { name: "boundaries", sha256: "c".repeat(64) }],
+        ["zoning", { name: "zoning", sha256: "d".repeat(64) }],
       ]),
   }));
   const fetchMaps = (path: string) =>
@@ -229,7 +230,7 @@ describe("データセットのアセットのタイル", () => {
   });
 
   it("無いタイルセットは 404", async () => {
-    const response = await fetchMaps("/v1/tilesets/zoning.json");
+    const response = await fetchMaps("/v1/tilesets/nothing.json");
     expect(response.status).toBe(404);
   });
 
@@ -259,6 +260,29 @@ describe("データセットのアセットのタイル", () => {
     expect(style.sources.photo.type).toBe("raster");
     expect(style.layers[0]).toMatchObject({ id: "photo", type: "raster" });
     expect(style.layers.slice(1).every((l) => l.type === "symbol")).toBe(true);
+  });
+
+  it("layers の公的データは道路や建物の上・文字の下に重ねる", async () => {
+    const response = await fetchMaps("/v1/styles/light.json?layers=zoning,flood");
+    expect(response.status).toBe(200);
+    const style = (await response.json()) as {
+      sources: Record<string, { type: string; tiles?: string[] }>;
+      layers: { id: string; type: string }[];
+    };
+    expect(style.sources["queria-zoning"].tiles).toEqual([
+      `https://maps.queria.io/v1/tiles/zoning/${"d".repeat(64)}/{z}/{x}/{y}.mvt`,
+    ]);
+    expect(style.sources["queria-flood"].type).toBe("raster");
+    const ids = style.layers.map((l) => l.id);
+    const firstSymbol = style.layers.findIndex((l) => l.type === "symbol");
+    expect(ids.indexOf("queria-zoning")).toBeLessThan(ids.indexOf("queria-flood"));
+    expect(ids.indexOf("queria-flood")).toBe(firstSymbol - 1);
+  });
+
+  it("知らない layers は 400、タイルセットの無い layers は 502", async () => {
+    expect((await fetchMaps("/v1/styles/light.json?layers=nothing")).status).toBe(400);
+    expect((await fetchMaps("/v1/styles/light.json?layers=land_price")).status).toBe(502);
+    expect((await fetchMaps("/v1/embed?layers=nothing")).status).toBe(400);
   });
 
   it("タイルセットが読めないときスタイルは 502", async () => {

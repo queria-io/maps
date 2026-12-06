@@ -3,8 +3,10 @@
 //   <iframe src="https://maps.queria.io/v1/embed?q=東京駅" width="600" height="450"></iframe>
 //
 // Parameters: q (a place to search for and mark), center (lng,lat), zoom, marker (lng,lat), style (light, dark,
-// photo), key. The style is written into the page, so a view of the page is one map load. The page draws the map
+// photo), layers (public data to lay over the map, as in /v1/styles), key. The style is written into the page, so a view of the page is one map load. The page draws the map
 // with MapLibre in the browser.
+import { type Overlay, parseOverlays } from "./style";
+
 export const MAPLIBRE = "https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist";
 const STYLES = new Set(["light", "dark", "photo"]);
 
@@ -14,6 +16,7 @@ export type EmbedOptions = {
   zoom: number | null;
   marker: [number, number] | null;
   style: string;
+  layers: Overlay[];
   key: string | null;
 };
 
@@ -29,6 +32,8 @@ export const position = (text: string | null): [number, number] | null => {
 export const embedOptions = (params: URLSearchParams): EmbedOptions | string => {
   const style = params.get("style") ?? "light";
   if (!STYLES.has(style)) return "style は light・dark・photo のどれか";
+  const layers = parseOverlays(params.get("layers"));
+  if (typeof layers === "string") return layers;
   const zoomText = params.get("zoom");
   const zoom = zoomText === null ? null : Number(zoomText);
   if (zoom !== null && !(zoom >= 0 && zoom <= 22)) return "zoom は 0〜22";
@@ -37,7 +42,7 @@ export const embedOptions = (params: URLSearchParams): EmbedOptions | string => 
   const marker = position(params.get("marker"));
   if (params.has("marker") && !marker) return "marker は 経度,緯度";
   const q = params.get("q")?.trim().slice(0, 100) || null;
-  return { q, center, zoom, marker, style, key: params.get("key") };
+  return { q, center, zoom, marker, style, layers, key: params.get("key") };
 };
 
 /** JSON that is safe inside a <script> element */

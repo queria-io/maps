@@ -5,6 +5,7 @@
 import puppeteer, { type BrowserWorker } from "@cloudflare/puppeteer";
 
 import { MAPLIBRE, position, scriptJson } from "./embed";
+import { type Overlay, parseOverlays } from "./style";
 
 const STYLES = new Set(["light", "dark", "photo"]);
 const MAX_SIZE = 1280;
@@ -17,6 +18,7 @@ export type StaticOptions = {
   height: number;
   scale: 1 | 2;
   style: string;
+  layers: Overlay[];
   markers: [number, number][];
 };
 
@@ -24,6 +26,8 @@ export type StaticOptions = {
 export const staticOptions = (params: URLSearchParams): StaticOptions | string => {
   const style = params.get("style") ?? "light";
   if (!STYLES.has(style)) return "style は light・dark・photo のどれか";
+  const layers = parseOverlays(params.get("layers"));
+  if (typeof layers === "string") return layers;
   const zoom = Number(params.get("zoom") ?? 14);
   if (!(zoom >= 0 && zoom <= 20)) return "zoom は 0〜20";
   const [width, height] = (params.get("size") ?? "600x400").split("x").map(Number);
@@ -34,12 +38,12 @@ export const staticOptions = (params: URLSearchParams): StaticOptions | string =
   if (scale !== 1 && scale !== 2) return "scale は 1 か 2";
   const markerTexts = (params.get("markers") ?? "").split("|").filter(Boolean);
   if (markerTexts.length > MAX_MARKERS) return `markers は ${MAX_MARKERS} 個まで`;
-  const markers = markerTexts.map(position);
-  if (markers.some((m) => m === null)) return "markers は 経度,緯度 を | でつなぐ";
+  const markers = markerTexts.map(position).filter((m): m is [number, number] => m !== null);
+  if (markers.length !== markerTexts.length) return "markers は 経度,緯度 を | でつなぐ";
   const center = position(params.get("center"));
   if (params.has("center") && !center) return "center は 経度,緯度";
   if (!center && markers.length === 0) return "center か markers が要る";
-  return { center, zoom, width, height, scale, style, markers: markers as [number, number][] };
+  return { center, zoom, width, height, scale, style, layers, markers };
 };
 
 /** The page the browser draws: the map without controls, and `window.done` once every tile is drawn */
