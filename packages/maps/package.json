@@ -1,0 +1,51 @@
+{
+  "name": "@queria-io/maps",
+  "version": "0.0.0-semantic-release",
+  "description": "Queria's map styles and data layers for MapLibre: color areas by code, draw points and GeoJSON, with legends",
+  "keywords": [
+    "maplibre",
+    "map",
+    "choropleth",
+    "japan"
+  ],
+  "homepage": "https://github.com/queria-io/maps#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/queria-io/maps.git",
+    "directory": "packages/maps"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "pnpm build && cp ../../LICENSE .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "maplibre-gl": ">=4"
+  },
+  "devDependencies": {
+    "maplibre-gl": "^5.24.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0"
+  },
+  "packageManager": "pnpm@10.28.0",
+  "dependencies": {
+    "@types/geojson": "^7946.0.16"
+  }
+}
