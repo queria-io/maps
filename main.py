@@ -3,7 +3,8 @@
 1. basemap: Protomaps の全球の日次ビルドから日本の範囲を切り出す (pmtiles extract)
 2. boundaries: Queria の nlftp・e_stat の境界を書き出し、tippecanoe で地域コードで塗るためのタイルにする。
    あわせて都道府県・市区町村の範囲を data/extents.csv に書く
-3. タイルセットを data/assets/<sha256> に置き、data/tiles.jsonl に一覧を書いて dbt で表にする
+3. zoning・land_price・mesh_250m: Queria の mlit・reinfolib・area_profile から、地図に重ねる公的データのタイルにする
+4. タイルセットを data/assets/<sha256> に置き、data/tiles.jsonl に一覧を書いて dbt で表にする
 
 pmtiles・tippecanoe・tile-join が要る (scripts/build.sh が無ければ入れる)。
 """
@@ -41,6 +42,48 @@ TIPPECANOE = [
     "--force", "--no-feature-limit", "--no-tile-size-limit", "--detect-shared-borders",
     "--no-tiny-polygon-reduction", "-y", "code", "-P", "-q",
 ]  # fmt: skip
+
+# 重ねるレイヤー: 名前・読むデータセット・SQL・最小と最大のズーム・tippecanoe の追加の引数
+OVERLAYS = (
+    (
+        "zoning", ["mlit"],
+        """SELECT type_code AS type, translate(type_name, '１２', '12') AS name,
+            CAST(building_coverage_ratio AS INTEGER) AS bcr, CAST(floor_area_ratio AS INTEGER) AS far,
+            city_code, geometry
+        FROM mlit.city_planning.use_districts WHERE type_code IS NOT NULL AND geometry IS NOT NULL
+        ORDER BY city_code, type_code""",
+        8, 14, ["--detect-shared-borders", "--no-tiny-polygon-reduction"],
+    ),
+    (
+        "land_price", ["reinfolib"],
+        """SELECT point_id AS id, land_price_type_name AS kind, year, current_price AS price, change_rate,
+            use_category AS use, location AS address, ST_Point(longitude, latitude) AS geometry
+        FROM reinfolib.main.mart_land_prices
+        QUALIFY year = max(year) OVER (PARTITION BY land_price_type)
+        ORDER BY id, kind""",
+        8, 14, ["-r1"],
+    ),
+    (
+        "mesh_250m", ["area_profile"],
+        # 4 分の 1 地域メッシュは緯度 7.5 秒・経度 11.25 秒の四角。中心から形を作る
+        """SELECT mesh_code AS code, census_population AS population, census_households AS households,
+            census_aged_65_over_rate AS aged_65_over_rate, facility_count,
+            ST_MakeEnvelope(longitude - 1 / 640, latitude - 1 / 960, longitude + 1 / 640, latitude + 1 / 960) AS geometry
+        FROM area_profile.profile.mesh_250m ORDER BY code""",
+        9, 13, ["--no-tiny-polygon-reduction", "--no-simplification"],
+    ),
+)  # fmt: skip
+OVERLAY_SOURCES = {
+    "mlit": "https://queria.io/datasets/queria/mlit",
+    "reinfolib": "https://queria.io/datasets/queria/reinfolib",
+    "area_profile": "https://queria.io/datasets/queria/area_profile",
+}
+OVERLAY_ATTRIBUTION = {
+    "zoning": '<a href="https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html">都市計画決定GISデータ（国土交通省）</a>',
+    "land_price": '<a href="https://www.reinfolib.mlit.go.jp/">不動産情報ライブラリ（国土交通省）</a>',
+    "mesh_250m": '<a href="https://www.e-stat.go.jp/gis">令和2年国勢調査（総務省統計局）</a>',
+}
+OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "--no-tile-size-limit", "-P", "-q"]
 
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 logger = logging.getLogger("maps")
@@ -114,6 +157,28 @@ def boundaries() -> tuple[Path, dict]:
     return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": BOUNDARY_SOURCES}
 
 
+def overlay(name: str, datasets: list[str], sql: str, minzoom: int, maxzoom: int, args: list[str]):
+    """Queria のデータセットの表を、地図に重ねるタイルセットにする"""
+
+    def make() -> tuple[Path, dict]:
+        con = duckdb.connect()
+        con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+        for dataset in datasets:
+            con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
+        logger.info("%s: %s", name, ", ".join(datasets))
+        lines, out = DATA / f"{name}.geojsonl", DATA / f"{name}.pmtiles"
+        con.sql(f"COPY ({sql}) TO '{lines}' (FORMAT GDAL, DRIVER 'GeoJSONSeq')")
+        run(
+            "tippecanoe", *OVERLAY_TIPPECANOE, *args, "-o", str(out), "-l", name, "-n", name,
+            "-A", OVERLAY_ATTRIBUTION[name], f"-Z{minzoom}", f"-z{maxzoom}", str(lines),
+        )  # fmt: skip
+        lines.unlink()
+        sources = [OVERLAY_SOURCES[d] for d in datasets]
+        return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": sources}
+
+    return make
+
+
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -140,7 +205,8 @@ def dbt_build() -> None:
 
 def main() -> None:
     (DATA / "assets").mkdir(parents=True, exist_ok=True)
-    rows = [store(name, *make()) for name, make in (("basemap", basemap), ("boundaries", boundaries))]
+    makers = [("basemap", basemap), ("boundaries", boundaries), *((o[0], overlay(*o)) for o in OVERLAYS)]
+    rows = [store(name, *make()) for name, make in makers]
     (DATA / "tiles.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     dbt_build()
 
