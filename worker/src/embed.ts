@@ -46,18 +46,28 @@ export const embedOptions = (params: URLSearchParams): EmbedOptions | string => 
   return { q, center, zoom, marker, style, layers, key: params.get("key") };
 };
 
+/** The place found for q: where to pin and the text of its popup */
+export type EmbedPlace = { lngLat: [number, number]; label: string };
+
 /** JSON that is safe inside a <script> element */
 export const scriptJson = (value: unknown): string =>
   JSON.stringify(value).replace(/</g, "\\u003c");
 
 /** The page of the map */
-export const embedHtml = (o: EmbedOptions, style: object): string => {
+export const embedHtml = (
+  o: EmbedOptions,
+  style: object,
+  place: EmbedPlace | null = null,
+): string => {
+  const found = o.marker ? null : place;
+  const marker = o.marker ?? found?.lngLat ?? null;
   const config = {
     style,
-    center: o.center ?? o.marker ?? [139.767, 35.681],
-    zoom: o.zoom ?? (o.marker || o.q ? 15 : 12),
-    marker: o.marker,
-    q: o.q,
+    // A place found for q wins over center, as the page used to jump to it after loading
+    center: found?.lngLat ?? o.center ?? marker ?? [139.767, 35.681],
+    zoom: o.zoom ?? (marker ? 15 : 12),
+    marker,
+    label: found ? found.label : o.q,
   };
   return `<!doctype html>
 <html lang="ja">
@@ -79,20 +89,7 @@ const pin = (lngLat, text) => {
   const m = new maplibregl.Marker({ color: "#7846be" }).setLngLat(lngLat).addTo(map);
   if (text) m.setPopup(new maplibregl.Popup({ offset: 24 }).setText(text));
 };
-if (c.marker) pin(c.marker, c.q);
-else if (c.q) {
-  const url = new URL("https://places.queria.io/v1/autocomplete");
-  url.searchParams.set("q", c.q);
-  // The key is read from the page's own URL, not written into the page: the cache keeps one page for every key
-  const key = new URLSearchParams(location.search).get("key");
-  if (key) url.searchParams.set("key", key);
-  fetch(url).then((r) => r.json()).then(({ places }) => {
-    const p = places && places[0];
-    if (!p) return;
-    map.jumpTo({ center: [p.lng, p.lat], zoom: c.zoom });
-    pin([p.lng, p.lat], [p.name, p.address].filter(Boolean).join(" "));
-  }).catch(console.error);
-}
+if (c.marker) pin(c.marker, c.label);
 </script>
 </body>
 </html>`;

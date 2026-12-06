@@ -27,7 +27,7 @@ import {
 } from "./dataset";
 import type { Store } from "@queria-io/fdl-js";
 import { mapStyle, parseOverlays, type Theme } from "./style";
-import { embedHtml, embedOptions } from "./embed";
+import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
 import { checkKey, type KeyService } from "./keys";
 import { renderPng, staticHtml, staticOptions } from "./static";
 import type { BrowserWorker } from "@cloudflare/puppeteer";
@@ -42,6 +42,8 @@ export interface Env {
   KEYS?: KeyService;
   /** 静止画を描くブラウザ (Cloudflare の Browser Rendering)。無ければ /v1/static は 503 */
   BROWSER?: BrowserWorker;
+  /** queria-places。embed の q を引く。無ければピンを立てない */
+  PLACES?: Fetcher;
 }
 
 /** データセットの読み方。テストでは手元の Store を渡す */
@@ -232,27 +234,83 @@ async function serveTileset(
  */
 async function serveEmbed(
   search: URLSearchParams,
+  request: Request,
+  env: Env,
+  head: boolean,
   source: Datasource,
   waitUntil: (p: Promise<unknown>) => void,
 ): Promise<Response> {
   const options = embedOptions(search);
   if (typeof options === "string") return errorJson(400, "invalid_request", options);
   try {
-    const style = mapStyle(
-      options.style as Theme,
-      await source.tilesets(waitUntil),
-      options.layers,
-    );
-    return new Response(embedHtml(options, style), {
+    // HEAD は本文を捨てるので、places を呼んで利用者の分を数えない
+    const lookup = !head && options.q && !options.marker;
+    const [tilesets, found] = await Promise.all([
+      source.tilesets(waitUntil),
+      lookup ? findPlace(env.PLACES, request, options.q as string) : PLACE_SKIPPED,
+    ]);
+    const style = mapStyle(options.style as Theme, tilesets, options.layers);
+    return new Response(embedHtml(options, style, found.place), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": STYLE_CACHE,
+        // 引けなかった (上限・キーの拒否・places の障害) ページは置かない。キーを外した鍵で置くと、ピンの無いページを全員に返す
+        "Cache-Control": found.ok ? STYLE_CACHE : "no-store",
         ...CORS,
       },
     });
   } catch (e) {
     console.error("embed", e);
     return errorResponse(502);
+  }
+}
+
+/** places の呼び出しを待つ上限 (ミリ秒)。超えたらピンなしのページを返す */
+const PLACES_TIMEOUT_MS = 3000;
+
+/** q を引いた結果。ok は places が答えた (見つからなかったを含む) こと */
+type PlaceLookup = { ok: boolean; place: EmbedPlace | null };
+const PLACE_SKIPPED: PlaceLookup = { ok: true, place: null };
+
+/**
+ * embed の q を places で引いて、最初の場所を返す。iframe のページから呼ぶと Origin が maps.queria.io になり、
+ * 利用者のサイトに限ったキーが通らないので、ここで利用者の要求のキーと IP を付けて呼ぶ。見つからなければ null
+ */
+async function findPlace(
+  places: Fetcher | undefined,
+  request: Request,
+  q: string,
+): Promise<PlaceLookup> {
+  if (!places) return PLACE_SKIPPED;
+  const url = new URL("https://places.queria.io/v1/autocomplete");
+  url.searchParams.set("q", q);
+  url.searchParams.set("limit", "1");
+  const key = new URL(request.url).searchParams.get("key");
+  if (key) url.searchParams.set("key", key);
+  const headers = new Headers();
+  for (const name of ["authorization", "origin", "cf-connecting-ip"]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  try {
+    const response = await places.fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(PLACES_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      console.error(`embed: places ${response.status}`);
+      return { ok: false, place: null };
+    }
+    const body: { places?: { name: string; address?: string; lng: number; lat: number }[] } =
+      await response.json();
+    const p = body.places?.[0];
+    if (!p || !Number.isFinite(p.lng) || !Number.isFinite(p.lat)) return { ok: true, place: null };
+    return {
+      ok: true,
+      place: { lngLat: [p.lng, p.lat], label: [p.name, p.address].filter(Boolean).join(" ") },
+    };
+  } catch (e) {
+    console.error("embed: places", e);
+    return { ok: false, place: null };
   }
 }
 
@@ -343,6 +401,7 @@ async function serveFile(
 async function serveMaps(
   pathname: string,
   search: URLSearchParams,
+  request: Request,
   env: Env,
   head: boolean,
   source: () => Datasource,
@@ -355,7 +414,7 @@ async function serveMaps(
   if (tileset) return serveTileset(tileset[1], source(), waitUntil);
   const tile = MAPS_TILE_PATH.exec(pathname);
   if (tile) return serveTile(`/${tile[1]}/tiles/${tile[2]}`, env);
-  if (pathname === "/v1/embed") return serveEmbed(search, source(), waitUntil);
+  if (pathname === "/v1/embed") return serveEmbed(search, request, env, head, source(), waitUntil);
   if (pathname === "/v1/static") return serveStatic(search, env, source(), waitUntil);
   const style = MAPS_STYLE_PATH.exec(pathname);
   if (style) return serveStyle(style[1] as Theme, search, source(), waitUntil);
@@ -452,6 +511,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
       ? ((await serveMaps(
           pathname,
           search,
+          request,
           env,
           head,
           () => sourceOf(env),
@@ -460,9 +520,13 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
       : hostname === MAPS_HOST
         ? errorResponse(404)
         : await serveTile(pathname, env);
-    // Cache API が受け付けるのは GET の応答だけ。404 と 502 は置かない。静止画は HEAD でも描いて本文があるので置く
+    // Cache API が受け付けるのは GET の応答だけ。404 と 502、no-store の応答は置かない。静止画は HEAD でも描いて本文があるので置く
     // (置かないと HEAD のたびにブラウザで描き直す)
-    if ((!head || pathname === "/v1/static") && response.status === 200) {
+    if (
+      (!head || pathname === "/v1/static") &&
+      response.status === 200 &&
+      !response.headers.get("Cache-Control")?.includes("no-store")
+    ) {
       ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
     }
     return notModified(request, response) ?? response;

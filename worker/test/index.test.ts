@@ -304,7 +304,24 @@ describe("データセットのアセットのタイル", () => {
     expect(response.headers.get("Content-Type")).toContain("text/html");
     const html = await response.text();
     expect(html).toContain("cyberjapandata.gsi.go.jp");
-    expect(html).toContain('"q":"東京駅"');
+    // q は Worker が places で引き、ページには場所を書き込む
+    expect(html).toContain('"marker":[139.767,35.681]');
+    expect(html).toContain('"label":"東京駅 東京都千代田区丸の内一丁目"');
+    expect(html).not.toContain("places.queria.io");
+  });
+
+  it("埋め込みの q で見つけた場所は center より先に寄せる", async () => {
+    const response = await fetchMaps(
+      `/v1/embed?q=${encodeURIComponent("東京駅")}&center=135.5,34.7`,
+    );
+    expect(await response.text()).toContain('"center":[139.767,35.681]');
+  });
+
+  it("places が断った埋め込みのページはピンなしで、キャッシュに置かない", async () => {
+    const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("上限")}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.text()).toContain('"marker":null');
   });
 
   it("埋め込みの文字は script の中で閉じタグにならない", async () => {
