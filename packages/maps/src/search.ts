@@ -19,9 +19,15 @@ export type SearchBoxOptions = {
    * Without it, the reason goes to the console.
    */
   onError?: (error: unknown) => void;
-  /** Shown when nothing is found. "見つかりませんでした" by default; "" shows nothing. */
+  /** Shown when nothing is found. "No results" by default (in Japanese on a Japanese page); "" shows nothing. */
   emptyText?: string;
 };
+
+/** The default words, in Japanese when the page is in Japanese and in English otherwise */
+const words = () =>
+  (document.documentElement.lang || navigator.language).toLowerCase().startsWith("ja")
+    ? { placeholder: "場所・駅・住所を検索", empty: "見つかりませんでした" }
+    : { placeholder: "Search places, stations and addresses", empty: "No results" };
 
 const css = (el: HTMLElement, style: string): HTMLElement => {
   el.style.cssText = style;
@@ -46,7 +52,7 @@ export class SearchBox implements IControl {
     box.className = "maplibregl-ctrl";
     const input = document.createElement("input");
     input.type = "search";
-    input.placeholder = this.#options.placeholder ?? "場所・駅・住所を検索";
+    input.placeholder = this.#options.placeholder ?? words().placeholder;
     input.setAttribute("aria-label", input.placeholder);
     css(input, "box-sizing:border-box;width:100%;padding:8px 10px;border:0;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3);font:inherit");
     const list = css(document.createElement("ul"), "display:none;position:absolute;left:0;right:0;margin:4px 0 0;padding:4px 0;list-style:none;background:#fff;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3);max-height:300px;overflow:auto");
@@ -89,7 +95,7 @@ export class SearchBox implements IControl {
         this.#pending = pending;
         searchPlaces(q, { key: this.#map.key, signal: pending.signal, near: this.#map.maplibre.getCenter().toArray() })
           .then((places) => {
-            const empty = this.#options.emptyText ?? "見つかりませんでした";
+            const empty = this.#options.emptyText ?? words().empty;
             return places.length || !empty ? show(places) : note(empty);
           })
           .catch((e: unknown) => {
