@@ -21,11 +21,12 @@ export default defineConfig({
       // data-gateway・places・キーの照合はテストに無いので置き換える。data-gateway は何も無い応答を返し、
       // 照合はどの呼び出しも試用として通す (キーの試験は env.KEYS を差し替えて行う)
       miniflare: {
-        // places は「東京駅」だけを見つける
+        // places は「東京駅」だけを見つけ、「上限」は上限 (429) で断る
         serviceBindings: {
           DATA_GATEWAY: () => new Response("Not Found", { status: 404 }),
           PLACES: (request) => {
             const q = new URL(request.url).searchParams.get("q");
+            if (q === "上限") return Response.json({ error: "rate_limited" }, { status: 429 });
             const places =
               q === "東京駅"
                 ? [

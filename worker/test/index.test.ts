@@ -310,6 +310,20 @@ describe("データセットのアセットのタイル", () => {
     expect(html).not.toContain("places.queria.io");
   });
 
+  it("埋め込みの q で見つけた場所は center より先に寄せる", async () => {
+    const response = await fetchMaps(
+      `/v1/embed?q=${encodeURIComponent("東京駅")}&center=135.5,34.7`,
+    );
+    expect(await response.text()).toContain('"center":[139.767,35.681]');
+  });
+
+  it("places が断った埋め込みのページはピンなしで、キャッシュに置かない", async () => {
+    const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("上限")}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.text()).toContain('"marker":null');
+  });
+
   it("埋め込みの文字は script の中で閉じタグにならない", async () => {
     const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("</script><b>")}`);
     expect(await response.text()).not.toContain("</script><b>");

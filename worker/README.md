@@ -21,7 +21,7 @@ https://maps.queria.io/v1/sprites/<名前>
   - `land_price`: 地価公示・地価調査の最新の年の地点（ズーム 8〜）。価格（円/㎡）で色を変える
   - `mesh_250m`: 250m メッシュの人口（ズーム 9〜、令和2年国勢調査）
   - `flood`: 洪水浸水想定区域（想定最大規模）。ハザードマップポータルサイトのタイルを国土地理院のサーバーから直接読む
-- `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places の呼び出しは要求のキーと IP で数える。地図はブラウザの MapLibre が描く。引数が読めなければ 400
+- `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places の呼び出しは要求のキーと IP で数える（キャッシュに当たったページは places を呼ばない）。places が断った・答えなかったページはピンなしで返し、キャッシュに置かない。地図はブラウザの MapLibre が描く。引数が読めなければ 400
 - `/v1/static` は地図の PNG。Cloudflare の Browser Rendering で MapLibre に描かせて撮る。大きさは 50〜1280、ピンは 50 個まで。同じ URL は 30 日キャッシュする
 - `/v1/tilesets/<タイルセット名>.json` は TileJSON 3.0.0。`tiles` は今のファイルの `<sha256>` 入りの URL を指す。データセットの main が進めば、デプロイなしで新しいファイルを指す
 - `<sha256>` はデータセットのアセット（`https://data.queria.io/datasets/queria/maps/assets/<sha256>`）。PMTiles を Range で読み、読んだ範囲は拠点のキャッシュに置く

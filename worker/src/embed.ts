@@ -59,13 +59,15 @@ export const embedHtml = (
   style: object,
   place: EmbedPlace | null = null,
 ): string => {
-  const marker = o.marker ?? place?.lngLat ?? null;
+  const found = o.marker ? null : place;
+  const marker = o.marker ?? found?.lngLat ?? null;
   const config = {
     style,
-    center: o.center ?? marker ?? [139.767, 35.681],
+    // A place found for q wins over center, as the page used to jump to it after loading
+    center: found?.lngLat ?? o.center ?? marker ?? [139.767, 35.681],
     zoom: o.zoom ?? (marker ? 15 : 12),
     marker,
-    label: place && !o.marker ? place.label : o.q,
+    label: found ? found.label : o.q,
   };
   return `<!doctype html>
 <html lang="ja">
