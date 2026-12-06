@@ -179,10 +179,16 @@ async function serveMaps(pathname: string, env: Env, head: boolean): Promise<Res
   return undefined;
 }
 
-/** If-None-Match が応答の ETag と同じなら、本文なしの 304 */
+/** 弱い比較のための ETag。Cloudflare が圧縮して返すとブラウザは W/ 付きで送ってくる */
+const weak = (etag: string): string => etag.trim().replace(/^W\//, "");
+
+/** If-None-Match のどれかが応答の ETag と同じなら、本文なしの 304 */
 function notModified(request: Request, response: Response): Response | undefined {
   const etag = response.headers.get("ETag");
-  if (!etag || request.headers.get("If-None-Match") !== etag) return undefined;
+  const sent = request.headers.get("If-None-Match");
+  if (!etag || !sent || !sent.split(",").some((tag) => weak(tag) === weak(etag))) {
+    return undefined;
+  }
   return new Response(null, { status: 304, headers: response.headers });
 }
 

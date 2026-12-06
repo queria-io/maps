@@ -156,6 +156,16 @@ describe("maps.queria.io", () => {
     expect(second.status).toBe(304);
   });
 
+  it("弱い ETag や複数の ETag でも同じものがあれば 304 を返す", async () => {
+    const first = await exports.default.fetch(`${MAPS}/styles/light.json`);
+    const etag = first.headers.get("ETag") ?? "";
+    await first.arrayBuffer();
+    const second = await exports.default.fetch(`${MAPS}/styles/light.json`, {
+      headers: { "If-None-Match": `"other", W/${etag}` },
+    });
+    expect(second.status).toBe(304);
+  });
+
   it("HEAD は本文を返さない", async () => {
     const response = await exports.default.fetch(`${MAPS}/sprites/light.json`, { method: "HEAD" });
     expect(response.status).toBe(200);
