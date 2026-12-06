@@ -27,6 +27,8 @@
     // API キーの照合 (src/keys.ts)。キーなしは IP ごとの試用の上限で数える
     { "binding": "KEYS", "service": "queria-api-keys" },
   ],
+  // /v1/static の静止画を描くブラウザ (Browser Rendering)
+  "browser": { "binding": "BROWSER" },
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "queria-assets" }],
   "observability": { "enabled": true, "issues": { "enabled": true } },
 }

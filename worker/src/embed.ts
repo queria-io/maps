@@ -5,7 +5,7 @@
 // Parameters: q (a place to search for and mark), center (lng,lat), zoom, marker (lng,lat), style (light, dark,
 // photo), key. The style is written into the page, so a view of the page is one map load. The page draws the map
 // with MapLibre in the browser.
-const MAPLIBRE = "https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist";
+export const MAPLIBRE = "https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist";
 const STYLES = new Set(["light", "dark", "photo"]);
 
 export type EmbedOptions = {
@@ -17,7 +17,7 @@ export type EmbedOptions = {
   key: string | null;
 };
 
-const position = (text: string | null): [number, number] | null => {
+export const position = (text: string | null): [number, number] | null => {
   if (!text) return null;
   const [lng, lat] = text.split(",").map(Number);
   return Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lng) <= 180 && Math.abs(lat) <= 90
@@ -41,7 +41,8 @@ export const embedOptions = (params: URLSearchParams): EmbedOptions | string => 
 };
 
 /** JSON that is safe inside a <script> element */
-const scriptJson = (value: unknown): string => JSON.stringify(value).replace(/</g, "\\u003c");
+export const scriptJson = (value: unknown): string =>
+  JSON.stringify(value).replace(/</g, "\\u003c");
 
 /** The page of the map */
 export const embedHtml = (o: EmbedOptions, style: object): string => {

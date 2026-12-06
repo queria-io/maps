@@ -341,4 +341,12 @@ describe("データセットのアセットのタイル", () => {
       expect(calls).toEqual([]);
     });
   });
+
+  it.each(["size=5000x10", "zoom=30", "markers=abc", "", "scale=3&center=139,35"])(
+    "静止画の読めない引数 %s は 400",
+    async (query) => {
+      const response = await fetchMaps(`/v1/static?${query}`);
+      expect(response.status).toBe(400);
+    },
+  );
 });

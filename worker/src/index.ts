@@ -29,6 +29,8 @@ import type { Store } from "@queria-io/fdl-js";
 import { mapStyle, type Theme } from "./style";
 import { embedHtml, embedOptions } from "./embed";
 import { checkKey, type KeyService } from "./keys";
+import { renderPng, staticHtml, staticOptions } from "./static";
+import type { BrowserWorker } from "@cloudflare/puppeteer";
 
 export interface Env {
   BUCKET: R2Bucket;
@@ -38,6 +40,8 @@ export interface Env {
   DATA_GATEWAY?: Fetcher;
   /** API キーの照合 (queria-api-keys)。無いとき (手元・試験) は照合しない */
   KEYS?: KeyService;
+  /** 静止画を描くブラウザ (Cloudflare の Browser Rendering)。無ければ /v1/static は 503 */
+  BROWSER?: BrowserWorker;
 }
 
 /** データセットの読み方。テストでは手元の Store を渡す */
@@ -65,7 +69,11 @@ const STYLE_CACHE = "public, max-age=300";
 const FILE_CACHE = "public, max-age=86400";
 const MAPS_HOST = "maps.queria.io";
 /** キーを照合して数える道: 地図の読み込み (スタイル・TileJSON・埋め込み) 1 回。タイル・フォント・スプライトは数えない */
-const COUNTED_PATH = /^\/v1\/(styles\/[a-z]+\.json|tilesets\/[a-z0-9_]+\.json|embed)$/;
+const COUNTED_PATH = /^\/v1\/(styles\/[a-z]+\.json|tilesets\/[a-z0-9_]+\.json|embed|static)$/;
+/** 問い合わせで中身が変わる道。キャッシュの鍵に問い合わせを残す */
+const QUERY_PATHS = new Set(["/v1/embed", "/v1/static"]);
+/** 静止画は同じ URL を 30 日使い回す */
+const STATIC_CACHE = "public, max-age=2592000";
 /** フォントとスプライトの名前の長さの上限 (バイト)。R2 の鍵の上限から置き場の名前の分を引いたもの */
 const MAX_FILE_NAME = 900;
 const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -240,6 +248,28 @@ async function serveEmbed(
   }
 }
 
+/** 地図の静止画 (PNG)。引数が読めなければ 400、ブラウザが無ければ 503 */
+async function serveStatic(
+  search: URLSearchParams,
+  env: Env,
+  source: Datasource,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<Response> {
+  const options = staticOptions(search);
+  if (typeof options === "string") return errorJson(400, "invalid_request", options);
+  if (!env.BROWSER) return errorJson(503, "unavailable", "静止画はこの環境では描けない");
+  try {
+    const style = mapStyle(options.style as Theme, await source.tilesets(waitUntil));
+    const png = await renderPng(env.BROWSER, staticHtml(options, style), options);
+    return new Response(png, {
+      headers: { "Content-Type": "image/png", "Cache-Control": STATIC_CACHE, ...CORS },
+    });
+  } catch (e) {
+    console.error("static", e);
+    return errorResponse(502);
+  }
+}
+
 /** 断った理由を JSON で返す。ほかの API と同じ形 */
 function errorJson(status: number, code: string, message: string): Response {
   return new Response(JSON.stringify({ error: { code, message } }), {
@@ -308,6 +338,7 @@ async function serveMaps(
   const tile = MAPS_TILE_PATH.exec(pathname);
   if (tile) return serveTile(`/${tile[1]}/tiles/${tile[2]}`, env);
   if (pathname === "/v1/embed") return serveEmbed(search, source(), waitUntil);
+  if (pathname === "/v1/static") return serveStatic(search, env, source(), waitUntil);
   const style = MAPS_STYLE_PATH.exec(pathname);
   if (style) return serveStyle(style[1] as Theme, source(), waitUntil);
   const file = MAPS_FILE_PATH.exec(pathname);
@@ -380,7 +411,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     }
     // キーは応答に効かないので鍵から外す
     url.searchParams.delete("key");
-    if (url.pathname !== "/v1/embed") url.search = "";
+    if (!QUERY_PATHS.has(url.pathname)) url.search = "";
     const cacheKey = new Request(url, { method: "GET" });
     const cached = await caches.default.match(cacheKey);
     if (cached) return notModified(request, cached) ?? cached;
