@@ -1,0 +1,56 @@
+{
+  "name": "@queria-io/maps",
+  "version": "0.0.0-semantic-release",
+  "description": "Maps of Japan in a few lines, in the manner of Google Maps: markers, info windows, search, routes and areas colored by code, on MapLibre and open data",
+  "keywords": [
+    "maplibre",
+    "map",
+    "choropleth",
+    "japan"
+  ],
+  "homepage": "https://github.com/queria-io/maps#readme",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/queria-io/maps.git",
+    "directory": "packages/maps"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "./dist/define.js",
+    "./dist/queria-maps.js"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./define": {
+      "types": "./dist/define.d.ts",
+      "default": "./dist/define.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && esbuild src/define.ts --bundle --format=esm --minify --sourcemap --outfile=dist/queria-maps.js",
+    "prepack": "pnpm build && cp ../../LICENSE .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0"
+  },
+  "packageManager": "pnpm@10.28.0",
+  "dependencies": {
+    "@types/geojson": "^7946.0.16",
+    "maplibre-gl": "^5.24.0"
+  }
+}

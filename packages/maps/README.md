@@ -1,0 +1,63 @@
+# @queria-io/maps
+
+日本の地図を数行で出す JavaScript ライブラリ。Google Maps の JavaScript API と同じ感覚で、地図・ピン・吹き出し・場所の検索・経路・到達圏・地域コードでの塗り分けが使える。地図は [maps.queria.io](https://maps.queria.io/v1/styles/light.json)、検索は places.queria.io、経路は routes.queria.io を使う。どれもオープンデータから作っている。
+
+## HTML だけで使う
+
+```html
+<script type="module" src="https://cdn.jsdelivr.net/npm/@queria-io/maps/dist/queria-maps.js"></script>
+
+<queria-map center="139.767,35.681" zoom="15" search style="height: 400px">
+  <queria-marker position="139.767,35.681" title="東京駅">東京駅の丸の内口</queria-marker>
+</queria-map>
+```
+
+- `queria-map` の属性: `center`（経度,緯度）・`zoom`・`map-style`（`light`・`dark`・`photo`）・`layers`（重ねる公的データ。例 `zoning,flood`）・`search`（検索欄を出す）・`key`
+- `queria-marker` の属性: `position`・`title`・`color`。中の文字はクリックで吹き出しに出る
+
+## JavaScript で使う
+
+```bash
+npm install @queria-io/maps
+```
+
+```ts
+import { InfoWindow, Map, Marker, SearchBox } from "@queria-io/maps";
+
+const map = new Map("map", { center: [139.767, 35.681], zoom: 14 });
+new Marker({ position: { lat: 35.681, lng: 139.767 }, title: "東京駅", info: "東京駅" }).addTo(map);
+map.addControl(new SearchBox(map), "top-left");
+
+// 地域コードで塗り分けて凡例を出す
+await map.paintAreas({ level: "city", name: "人口", values: { "13101": 68000, "13102": 170000 } });
+
+// 経路と到達圏
+const { route } = await map.showRoute([[139.767, 35.681], [139.7528, 35.6852]], { mode: "walk" });
+console.log(route.properties.minutes, route.properties.distance_m);
+await map.showIsochrone([139.767, 35.681], { minutes: 10 });
+```
+
+| Google Maps | @queria-io/maps |
+| --- | --- |
+| `new google.maps.Map(el, { center, zoom })` | `new Map(el, { center, zoom, style })` |
+| `Marker`・`AdvancedMarkerElement` | `Marker` |
+| `InfoWindow` | `InfoWindow` |
+| Places Autocomplete | `SearchBox`・`searchPlaces()` |
+| Directions | `map.showRoute()`・`findRoute()` |
+| 境界のデータで塗る | `map.paintAreas()` |
+| Data layer | `map.addGeoJSON()` |
+| `<gmp-map>` | `<queria-map>` |
+
+- 座標は `[経度, 緯度]`（GeoJSON・MapLibre と同じ）。`{ lat, lng }` も受ける
+- スタイルは `light`・`dark`・`photo`（国土地理院の航空写真の上に地名）
+- `layers` で公的データを文字の下に重ねる: `zoning`（用途地域）・`land_price`（地価公示・地価調査）・`mesh_250m`（250m メッシュの人口）・`flood`（洪水浸水想定区域）。例 `new Map(el, { layers: ["zoning"] })`
+- 下にある MapLibre の地図は `map.maplibre`。このライブラリに無い操作はそちらで行う
+- キー（`qa_…`）なしでも使える。そのときは利用の上限が低い。キーは `new Map(el, { key })` に 1 回渡せば、検索と経路にも付く
+
+## MapLibre の地図に行のデータを重ねる
+
+`addMapLayers`・`colorScale`・`legendElement` は、自分で作った MapLibre の地図に、地域コード・経度緯度・GeoJSON の列を持つ行を色付きで重ねる。
+
+## 出典
+
+地図は © OpenStreetMap contributors（ODbL）、境界は国土数値情報（国土交通省）と e-Stat（総務省統計局）、航空写真は地理院タイル。重ねる公的データは都市計画決定GISデータ・不動産情報ライブラリ（国土交通省）、国勢調査（総務省統計局）、ハザードマップポータルサイト。地図の右下に出る。
