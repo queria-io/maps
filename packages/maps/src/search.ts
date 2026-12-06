@@ -73,7 +73,7 @@ export class SearchBox implements IControl {
       this.#timer = setTimeout(() => {
         const pending = new AbortController();
         this.#pending = pending;
-        searchPlaces(q, { key: this.#map.key, signal: pending.signal })
+        searchPlaces(q, { key: this.#map.key, signal: pending.signal, near: this.#map.maplibre.getCenter().toArray() })
           .then(show)
           .catch((e: unknown) => {
             if (!pending.signal.aborted) console.error(e);
