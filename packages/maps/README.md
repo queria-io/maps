@@ -65,7 +65,7 @@ map.addControl(
 - 座標は `[経度, 緯度]`（GeoJSON・MapLibre と同じ）。`{ lat, lng }` も受ける
 - スタイルは `light`・`dark`・`photo`（国土地理院の航空写真の上に地名）
 - `layers` で公的データを文字の下に重ねる: `zoning`（用途地域）・`land_price`（地価公示・地価調査）・`mesh_250m`（250m メッシュの人口）・`poi`（店と施設。寄るほど増える）・`flood`（洪水浸水想定区域）。例 `new Map(el, { layers: ["zoning"] })`
-- `poi` の店を押すと、名前・種類・住所・営業時間・電話・サイトのカードを開く。`new Map(el, { layers: ["poi"], poi: { groups: ["food"], onClick: (place) => …, card: false } })` で業種を絞り、押したときの動きを変えられる。`card: "panel"` にすると詳細を地図の左の欄（幅 600px 未満の地図では下から出るシート）に出す
+- `poi` の店を押すと、名前・種類・住所・営業時間・電話・サイトのカードを開く。`new Map(el, { layers: ["poi"], poi: { groups: ["food"], onClick: (place) => …, card: false } })` で業種を絞り、押したときの動きを変えられる。`card: "panel"` にすると詳細を地図の左の欄（幅 600px 未満の地図では下から出るシート）に出す。`render` でカードの中身を作り替えられる（例: `render: (place) => { const card = placeCard(place); card.append(myLink(place)); return card; }`）
 - 下にある MapLibre の地図は `map.maplibre`。このライブラリに無い操作はそちらで行う
 - キー（`qa_…`）なしでも使える。そのときは利用の上限が低い。キーは `new Map(el, { key })` に 1 回渡せば、検索と経路にも付く
 

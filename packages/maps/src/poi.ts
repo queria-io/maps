@@ -17,6 +17,8 @@ export type PoiOptions = {
    * of the map, a sheet from the bottom when the map is narrow) or false (nothing; use onClick)
    */
   card?: boolean | "popup" | "panel";
+  /** Build the card's content yourself, e.g. placeCard(place) plus links of your own. Called with the name only first */
+  render?: (place: Pick<Place, "name"> & Partial<Place>) => HTMLElement;
   /** Called with the details of the place clicked */
   onClick?: (place: Place) => void;
   /** Called when the details cannot be read. The card then shows the name only. */
@@ -121,7 +123,7 @@ export class PoiPanel {
 }
 
 /** Make the poi layer of the map clickable */
-export const watchPoi = (map: Map, { card = true, onClick, onError }: PoiOptions = {}): void => {
+export const watchPoi = (map: Map, { card = true, render = placeCard, onClick, onError }: PoiOptions = {}): void => {
   const api = places({ key: map.key, api: PLACES_ORIGIN });
   const m = map.maplibre;
   // The icons and their names are one layer
@@ -137,13 +139,13 @@ export const watchPoi = (map: Map, { card = true, onClick, onError }: PoiOptions
     const name = feature?.properties.name;
     if (typeof id !== "string" || typeof name !== "string") return;
     const click = ++last;
-    const first = placeCard({ name });
+    const first = render({ name });
     const info = panel ? panel.open(first) : card ? new InfoWindow({ content: first, position: [e.lngLat.lng, e.lngLat.lat], offset: 8 }).open(map) : null;
     api.place(id).then(
       ({ place }) => {
         if (click !== last) return;
-        if (info instanceof PoiPanel) info.open(placeCard(place));
-        else info?.setContent(placeCard(place));
+        if (info instanceof PoiPanel) info.open(render(place));
+        else info?.setContent(render(place));
         onClick?.(place);
       },
       (error: unknown) => (onError ? onError(error) : console.warn("poi: the details could not be read", error)),
