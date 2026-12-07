@@ -218,9 +218,20 @@ describe("Tiles of dataset assets", () => {
         ["zoning", { name: "zoning", sha256: "d".repeat(64) }],
         ["poi", { name: "poi", sha256: "e".repeat(64) }],
       ]),
+    extents: async () => ({ "13": [136.0692, 20.4253, 153.9867, 35.8984] }),
   }));
   const fetchMaps = (path: string) =>
     handler.fetch(new Request(`https://maps.queria.io${path}`), env, createExecutionContext());
+
+  it("returns the extents of areas, which the style points to", async () => {
+    const response = await fetchMaps("/v1/extents.json");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ "13": [136.0692, 20.4253, 153.9867, 35.8984] });
+    const style = (await (await fetchMaps("/v1/styles/light.json")).json()) as {
+      metadata: Record<string, string>;
+    };
+    expect(style.metadata["queria:bbox"]).toBe("https://maps.queria.io/v1/extents.json");
+  });
 
   it("returns a tile from a sha256 asset", async () => {
     const response = await fetchMaps(`/v1/tiles/basemap/${SHA}/1/1/0.mvt`);
@@ -357,6 +368,7 @@ describe("Tiles of dataset assets", () => {
     const broken = makeHandler(() => ({
       store,
       tilesets: () => Promise.reject(new Error("unavailable")),
+      extents: () => Promise.reject(new Error("unavailable")),
     }));
     const response = await broken.fetch(
       new Request("https://maps.queria.io/v1/styles/dark.json"),
