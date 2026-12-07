@@ -43,6 +43,28 @@ TIPPECANOE = [
     "--no-tiny-polygon-reduction", "-y", "code", "-P", "-q",
 ]  # fmt: skip
 
+# The groups of places the map colors and filters by, from the first two digits of the industry code (JSIC)
+POI_GROUPS = {
+    "food": ["76", "77"], "grocery": ["58"], "retail": ["56", "57", "59", "60", "61"], "medical": ["83"],
+    "care": ["85"], "education": ["81", "82"], "lodging": ["75"], "beauty": ["78"], "leisure": ["80"],
+    "finance": ["62", "63", "64", "65", "66", "67"], "auto": ["89"], "public": ["97", "98"],
+}  # fmt: skip
+POI_GROUP = (
+    "CASE "
+    + " ".join(f"WHEN left(industry_code, 2) IN ({', '.join(repr(c) for c in codes)}) THEN '{g}'" for g, codes in POI_GROUPS.items())
+    + " WHEN industry_code IS NOT NULL THEN 'services' ELSE 'other' END"
+)
+# Places that show from zoom 10, and from 12 (with the chains). The rest show from 14
+POI_RANK_1 = (
+    "hospital", "college_university", "shopping_mall", "department_store", "museum", "airport",
+    "stadium_arena", "zoo", "amusement_park",
+)  # fmt: skip
+POI_RANK_2 = (
+    "elementary_school", "middle_school", "high_school", "supermarket", "hotel", "government_office",
+    "post_office", "bank_or_credit_union", "gas_station", "library",
+)  # fmt: skip
+# Not shops or facilities: left out of the layer
+POI_SKIP = ("bus_stop", "evacuation_site", "atm", "parking", "lake")
 # Overlay layers: name, source dataset, SQL, min and max zoom, extra tippecanoe arguments
 OVERLAYS = (
     (
@@ -52,7 +74,7 @@ OVERLAYS = (
             city_code, geometry
         FROM mlit.city_planning.use_districts WHERE type_code IS NOT NULL AND geometry IS NOT NULL
         ORDER BY city_code, type_code""",
-        8, 14, ["--detect-shared-borders", "--no-tiny-polygon-reduction"],
+        8, 14, ["--no-tile-size-limit", "--detect-shared-borders", "--no-tiny-polygon-reduction"],
     ),
     (
         "land_price", ["reinfolib"],
@@ -61,7 +83,7 @@ OVERLAYS = (
         FROM reinfolib.main.mart_land_prices
         QUALIFY year = max(year) OVER (PARTITION BY land_price_type)
         ORDER BY id, kind""",
-        8, 14, ["-r1"],
+        8, 14, ["--no-tile-size-limit", "-r1"],
     ),
     (
         "mesh_250m", ["area_profile"],
@@ -70,20 +92,41 @@ OVERLAYS = (
             census_aged_65_over_rate AS aged_65_over_rate, facility_count,
             ST_MakeEnvelope(longitude - 1 / 640, latitude - 1 / 960, longitude + 1 / 640, latitude + 1 / 960) AS geometry
         FROM area_profile.profile.mesh_250m ORDER BY code""",
-        9, 13, ["--no-tiny-polygon-reduction", "--no-simplification"],
+        9, 13, ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
+    ),
+    (
+        "poi", ["places"],
+        # The places of places.queria.io, with its place_id, so a click can ask the API for the details
+        f"""SELECT place_id AS id, name, {POI_GROUP} AS "group", primary_type AS type, brand,
+            CASE
+                WHEN primary_type IN ({", ".join(map(repr, POI_RANK_1))}) THEN 1
+                WHEN brand IS NOT NULL OR primary_type IN ({", ".join(map(repr, POI_RANK_2))}) THEN 2
+                ELSE 3
+            END AS rank,
+            ST_Point(lng, lat) AS geometry
+        FROM places.main.place
+        WHERE kind = 'poi' AND primary_type NOT IN ({", ".join(map(repr, POI_SKIP))}) AND lng IS NOT NULL
+        ORDER BY rank, id""",
+        10, 14,
+        # Keep each rank to its zooms, and drop the densest places where a tile still gets too big
+        ["-r1", "--drop-densest-as-needed", "-j", json.dumps({"poi": [
+            "any", [">=", "$zoom", 14], ["all", [">=", "$zoom", 12], ["<=", "rank", 2]], ["==", "rank", 1],
+        ]})],
     ),
 )  # fmt: skip
 OVERLAY_SOURCES = {
     "mlit": "https://queria.io/datasets/queria/mlit",
     "reinfolib": "https://queria.io/datasets/queria/reinfolib",
     "area_profile": "https://queria.io/datasets/queria/area_profile",
+    "places": "https://queria.io/datasets/queria/places",
 }
 OVERLAY_ATTRIBUTION = {
     "zoning": '<a href="https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html">City Planning GIS Data (MLIT)</a>',
     "land_price": '<a href="https://www.reinfolib.mlit.go.jp/">Real Estate Information Library (MLIT)</a>',
     "mesh_250m": '<a href="https://www.e-stat.go.jp/gis">2020 Population Census (Statistics Bureau of Japan)</a>',
+    "poi": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
 }
-OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "--no-tile-size-limit", "-P", "-q"]
+OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "-P", "-q"]
 
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 logger = logging.getLogger("maps")

@@ -5,7 +5,7 @@ maps.queria.io の Worker。Queria の maps データセット（このリポジ
 ## URL
 
 ```
-https://maps.queria.io/v1/styles/{light,dark,photo}.json?layers=<zoning,land_price,mesh_250m,flood>
+https://maps.queria.io/v1/styles/{light,dark,photo}.json?layers=<zoning,land_price,mesh_250m,poi,flood>&poi=<food,medical,…>
 https://maps.queria.io/v1/tilesets/<タイルセット名>.json
 https://maps.queria.io/v1/tiles/<タイルセット名>/<sha256>/<z>/<x>/<y>.mvt
 https://maps.queria.io/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt
@@ -20,6 +20,7 @@ https://maps.queria.io/v1/sprites/<名前>
   - `zoning`: 用途地域（ズーム 8〜）。用途地域ごとに色を塗る
   - `land_price`: 地価公示・地価調査の最新の年の地点（ズーム 8〜）。価格（円/㎡）で色を変える
   - `mesh_250m`: 250m メッシュの人口（ズーム 9〜、令和2年国勢調査）
+  - `poi`: 店と施設（places.queria.io の場所）。業種ごとの色と絵柄の丸いアイコン（絵柄は [Maki](https://github.com/mapbox/maki)、CC0）で、ズーム 15 から横に同じ色で名前を出す。重なる場所は大きい施設を残して隠す。ズーム 10 から病院・大学・百貨店など、12 からチェーン・学校・スーパーなど、14 から全部。`poi=food,medical` のように業種で絞れる（food・grocery・retail・medical・care・education・public・lodging・leisure・beauty・finance・auto・services・other）。背景地図の OpenStreetMap の店のアイコンは出さない。アイコンの画像は `/v1/sprites/poi` で Worker が返す（`scripts/poi-sprite.mjs` で作る）
   - `flood`: 洪水浸水想定区域（想定最大規模）。ハザードマップポータルサイトのタイルを国土地理院のサーバーから直接読む
 - `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places の呼び出しは要求のキーと IP で数える（キャッシュに当たったページは places を呼ばない）。places が断った・答えなかったページはピンなしで返し、キャッシュに置かない。地図はブラウザの MapLibre が描く。引数が読めなければ 400
 - `/v1/static` は地図の PNG。Cloudflare の Browser Rendering で MapLibre に描かせて撮る。大きさは 50〜1280、ピンは 50 個まで。同じ URL は 30 日キャッシュする

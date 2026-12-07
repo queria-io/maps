@@ -26,7 +26,8 @@ import {
   tilesetsOf,
 } from "./dataset";
 import type { Store } from "@queria-io/fdl-js";
-import { mapStyle, parseOverlays, type Theme } from "./style";
+import { mapStyle, parseOverlays, parsePoiGroups, type Theme } from "./style";
+import { POI_SPRITE } from "./poi-sprite";
 import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
 import { checkKey, type KeyService } from "./keys";
 import { renderPng, staticHtml, staticOptions } from "./static";
@@ -360,8 +361,10 @@ async function serveStyle(
 ): Promise<Response> {
   const overlays = parseOverlays(search.get("layers"));
   if (typeof overlays === "string") return errorJson(400, "invalid_request", overlays);
+  const poiGroups = parsePoiGroups(search.get("poi"));
+  if (typeof poiGroups === "string") return errorJson(400, "invalid_request", poiGroups);
   try {
-    const style = mapStyle(theme, await source.tilesets(waitUntil), overlays);
+    const style = mapStyle(theme, await source.tilesets(waitUntil), overlays, poiGroups);
     return new Response(JSON.stringify(style), {
       headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
     });
@@ -436,9 +439,27 @@ async function serveMaps(
     ) {
       return errorResponse(404);
     }
+    const poi = file[1] === "sprites" ? POI_SPRITE_FILE.exec(rest) : null;
+    if (poi) return servePoiSprite(poi[1] === "@2x" ? "2" : "1", poi[2], head);
     return serveFile(env, `basemap/assets/${file[1]}/${rest}`, FILE_CACHE, head);
   }
   return undefined;
+}
+
+/** The poi layer's sprite is built into the Worker (src/poi-sprite.ts) */
+const POI_SPRITE_FILE = /^poi(@2x)?\.(json|png)$/;
+
+function servePoiSprite(ratio: "1" | "2", ext: string, head: boolean): Response {
+  const sprite = POI_SPRITE[ratio];
+  const body =
+    ext === "json" ? sprite.json : Uint8Array.from(atob(sprite.png), (c) => c.charCodeAt(0));
+  return new Response(head ? null : body, {
+    headers: {
+      "Content-Type": ext === "json" ? "application/json" : "image/png",
+      "Cache-Control": FILE_CACHE,
+      "Access-Control-Allow-Origin": "*",
+    },
+  });
 }
 
 /** ETag for weak comparison. When Cloudflare compresses, the browser sends it with W/ */
@@ -497,9 +518,10 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     url.searchParams.delete("key");
     // For styles only layers affects the response
     if (MAPS_STYLE_PATH.test(url.pathname)) {
-      url.search = search.has("layers")
-        ? `?layers=${encodeURIComponent(search.get("layers") ?? "")}`
-        : "";
+      const kept = new URLSearchParams(
+        ["layers", "poi"].flatMap((k) => (search.has(k) ? [[k, search.get(k) ?? ""]] : [])),
+      ).toString();
+      url.search = kept ? `?${kept}` : "";
     } else if (!QUERY_PATHS.has(url.pathname)) url.search = "";
     const cacheKey = new Request(url, { method: "GET" });
     const cached = await caches.default.match(cacheKey);

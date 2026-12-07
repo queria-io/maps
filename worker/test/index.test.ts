@@ -111,6 +111,19 @@ describe("maps.queria.io", () => {
     expect(boundaries.status).toBe(200);
   });
 
+  it("returns the poi sprite from the Worker", async () => {
+    const index = await exports.default.fetch(`${MAPS}/sprites/poi@2x.json`);
+    expect(index.status).toBe(200);
+    expect(((await index.json()) as Record<string, { pixelRatio: number }>).food.pixelRatio).toBe(
+      2,
+    );
+    const png = await exports.default.fetch(`${MAPS}/sprites/poi.png`);
+    expect(png.headers.get("Content-Type")).toBe("image/png");
+    expect(new Uint8Array(await png.arrayBuffer()).slice(1, 4)).toEqual(
+      new TextEncoder().encode("PNG"),
+    );
+  });
+
   it("returns fonts and sprites", async () => {
     const font = await exports.default.fetch(`${MAPS}/fonts/Noto%20Sans%20Regular/0-255.pbf`);
     expect(font.status).toBe(200);
@@ -203,6 +216,7 @@ describe("Tiles of dataset assets", () => {
         ["basemap", { name: "basemap", sha256: SHA }],
         ["boundaries", { name: "boundaries", sha256: "c".repeat(64) }],
         ["zoning", { name: "zoning", sha256: "d".repeat(64) }],
+        ["poi", { name: "poi", sha256: "e".repeat(64) }],
       ]),
   }));
   const fetchMaps = (path: string) =>
@@ -277,6 +291,46 @@ describe("Tiles of dataset assets", () => {
     const firstSymbol = style.layers.findIndex((l) => l.type === "symbol");
     expect(ids.indexOf("queria-zoning")).toBeLessThan(ids.indexOf("queria-flood"));
     expect(ids.indexOf("queria-flood")).toBe(firstSymbol - 1);
+  });
+
+  it("draws the poi layer by group, in place of the basemap's own points of interest", async () => {
+    const plain = (await (await fetchMaps("/v1/styles/light.json")).json()) as {
+      layers: { id: string; "source-layer"?: string }[];
+    };
+    expect(plain.layers.some((l) => l["source-layer"] === "pois")).toBe(true);
+    const response = await fetchMaps("/v1/styles/light.json?layers=poi&poi=food,medical");
+    expect(response.status).toBe(200);
+    const style = (await response.json()) as {
+      sources: Record<string, { tiles?: string[] }>;
+      layers: { id: string; filter?: unknown; "source-layer"?: string }[];
+      sprite: unknown;
+    };
+    expect(style.sources["queria-poi"].tiles).toEqual([
+      `https://maps.queria.io/v1/tiles/poi/${"e".repeat(64)}/{z}/{x}/{y}.mvt`,
+    ]);
+    expect(style.layers.find((l) => l.id === "queria-poi")?.filter).toEqual([
+      "in",
+      ["get", "group"],
+      ["literal", ["food", "medical"]],
+    ]);
+    expect(style.sprite).toEqual([
+      { id: "default", url: "https://maps.queria.io/v1/sprites/light" },
+      { id: "poi", url: "https://maps.queria.io/v1/sprites/poi" },
+    ]);
+    // The basemap keeps its stations and natural features, and leaves its shops to the poi layer
+    const pois = style.layers.find((l) => l["source-layer"] === "pois");
+    const kept = (pois?.filter as [string, unknown, [string, unknown, [string, string[]]]]).at(
+      -1,
+    ) as [string, unknown, [string, string[]]];
+    expect(kept[2][1]).toContain("station");
+    expect(kept[2][1]).not.toContain("restaurant");
+    expect((await fetchMaps("/v1/styles/light.json?layers=poi&poi=nothing")).status).toBe(400);
+    // A later overlay does not cover the poi names
+    const flood = (await (await fetchMaps("/v1/styles/light.json?layers=poi,flood")).json()) as {
+      layers: { id: string }[];
+    };
+    const ids = flood.layers.map((l) => l.id);
+    expect(ids.indexOf("queria-flood")).toBeLessThan(ids.indexOf("queria-poi"));
   });
 
   it("unknown layers is 400, layers with no tileset is 502", async () => {
