@@ -203,6 +203,7 @@ describe("データセットのアセットのタイル", () => {
         ["basemap", { name: "basemap", sha256: SHA }],
         ["boundaries", { name: "boundaries", sha256: "c".repeat(64) }],
         ["zoning", { name: "zoning", sha256: "d".repeat(64) }],
+        ["poi", { name: "poi", sha256: "e".repeat(64) }],
       ]),
   }));
   const fetchMaps = (path: string) =>
@@ -277,6 +278,30 @@ describe("データセットのアセットのタイル", () => {
     const firstSymbol = style.layers.findIndex((l) => l.type === "symbol");
     expect(ids.indexOf("queria-zoning")).toBeLessThan(ids.indexOf("queria-flood"));
     expect(ids.indexOf("queria-flood")).toBe(firstSymbol - 1);
+  });
+
+  it("draws the poi layer by group, in place of the basemap's own points of interest", async () => {
+    const plain = (await (await fetchMaps("/v1/styles/light.json")).json()) as {
+      layers: { id: string; "source-layer"?: string }[];
+    };
+    expect(plain.layers.some((l) => l["source-layer"] === "pois")).toBe(true);
+    const response = await fetchMaps("/v1/styles/light.json?layers=poi&poi=food,medical");
+    expect(response.status).toBe(200);
+    const style = (await response.json()) as {
+      sources: Record<string, { tiles?: string[] }>;
+      layers: { id: string; filter?: unknown; "source-layer"?: string }[];
+    };
+    expect(style.sources["queria-poi"].tiles).toEqual([
+      `https://maps.queria.io/v1/tiles/poi/${"e".repeat(64)}/{z}/{x}/{y}.mvt`,
+    ]);
+    expect(style.layers.find((l) => l.id === "queria-poi")?.filter).toEqual([
+      "in",
+      ["get", "group"],
+      ["literal", ["food", "medical"]],
+    ]);
+    expect(style.layers.some((l) => l.id === "queria-poi-label")).toBe(true);
+    expect(style.layers.some((l) => l["source-layer"] === "pois")).toBe(false);
+    expect((await fetchMaps("/v1/styles/light.json?layers=poi&poi=nothing")).status).toBe(400);
   });
 
   it("知らない layers は 400、タイルセットの無い layers は 502", async () => {

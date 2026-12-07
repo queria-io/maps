@@ -5,6 +5,7 @@ import { addMapLayers, geometriesBounds, legendElement, linkCss, type AreaLevel,
 import { type Palette } from "./palette.js";
 import { lngLat, type Position } from "./position.js";
 import { findIsochrone, findRoute, type Isochrone, type Route, type TravelMode } from "./services.js";
+import { watchPoi, type PoiGroup, type PoiOptions } from "./poi.js";
 
 export const MAPS_ORIGIN = "https://maps.queria.io";
 
@@ -13,9 +14,10 @@ export type MapStyle = "light" | "dark" | "photo";
 
 /**
  * Public data of Japan to lay over the map, under the labels: zoning (用途地域), land_price (地価公示・地価調査),
- * mesh_250m (population per 250 m mesh) and flood (洪水浸水想定区域)
+ * mesh_250m (population per 250 m mesh), poi (shops and facilities of places.queria.io, more as you zoom in) and
+ * flood (洪水浸水想定区域)
  */
-export const PUBLIC_LAYERS = ["zoning", "land_price", "mesh_250m", "flood"] as const;
+export const PUBLIC_LAYERS = ["zoning", "land_price", "mesh_250m", "poi", "flood"] as const;
 export type PublicLayer = (typeof PUBLIC_LAYERS)[number];
 
 export const isPublicLayer = (name: string): name is PublicLayer => (PUBLIC_LAYERS as readonly string[]).includes(name);
@@ -29,6 +31,8 @@ export type MapOptions = {
   style?: MapStyle | string;
   /** Public data to lay over a style of maps.queria.io */
   layers?: readonly PublicLayer[];
+  /** With the poi layer: show only these groups of places (all by default), and what a click does */
+  poi?: PoiOptions & { groups?: readonly PoiGroup[] };
   /** Show the zoom buttons. On by default. */
   controls?: boolean;
   /** Anything else MapLibre's map takes */
@@ -36,11 +40,12 @@ export type MapOptions = {
 };
 
 /** The URL of a style of maps.queria.io, with the public layers and the key when there are some */
-export const styleUrl = (style: MapStyle | string = "light", key?: string, layers: readonly PublicLayer[] = []): string => {
+export const styleUrl = (style: MapStyle | string = "light", key?: string, layers: readonly PublicLayer[] = [], poiGroups: readonly PoiGroup[] = []): string => {
   // A relative URL of a style of your own is kept as it is; MapLibre reads it from the page's origin
   if (!/^https?:/.test(style) && /[/.]/.test(style)) return style;
   const url = /^https?:/.test(style) ? new URL(style) : new URL(`${MAPS_ORIGIN}/v1/styles/${style}.json`);
   if (url.origin === MAPS_ORIGIN && layers.length > 0) url.searchParams.set("layers", layers.join(","));
+  if (url.origin === MAPS_ORIGIN && layers.includes("poi") && poiGroups.length > 0) url.searchParams.set("poi", poiGroups.join(","));
   if (key && url.origin === MAPS_ORIGIN) url.searchParams.set("key", key);
   return url.toString();
 };
@@ -85,12 +90,12 @@ export class Map {
   readonly key?: string;
   readonly #loaded: Promise<void>;
 
-  constructor(container: HTMLElement | string, { key, center = [139.767, 35.681], zoom = 10, style = "light", layers = [], controls = true, maplibre = {} }: MapOptions = {}) {
+  constructor(container: HTMLElement | string, { key, center = [139.767, 35.681], zoom = 10, style = "light", layers = [], poi = {}, controls = true, maplibre = {} }: MapOptions = {}) {
     linkCss(maplibregl.getVersion());
     this.key = key;
     this.maplibre = new maplibregl.Map({
       container,
-      style: styleUrl(style, key, layers),
+      style: styleUrl(style, key, layers, poi.groups),
       center: lngLat(center),
       zoom,
       // The fonts of the style have no CJK glyphs: the browser draws Japanese with its own fonts
@@ -98,6 +103,7 @@ export class Map {
       ...maplibre,
     });
     if (controls) this.maplibre.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+    if (layers.includes("poi")) watchPoi(this, poi);
     this.#loaded = this.maplibre.loaded() ? Promise.resolve() : new Promise((resolve) => this.maplibre.once("load", () => resolve()));
   }
 

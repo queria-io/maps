@@ -26,7 +26,7 @@ import {
   tilesetsOf,
 } from "./dataset";
 import type { Store } from "@queria-io/fdl-js";
-import { mapStyle, parseOverlays, type Theme } from "./style";
+import { mapStyle, parseOverlays, parsePoiGroups, type Theme } from "./style";
 import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
 import { checkKey, type KeyService } from "./keys";
 import { renderPng, staticHtml, staticOptions } from "./static";
@@ -360,8 +360,10 @@ async function serveStyle(
 ): Promise<Response> {
   const overlays = parseOverlays(search.get("layers"));
   if (typeof overlays === "string") return errorJson(400, "invalid_request", overlays);
+  const poiGroups = parsePoiGroups(search.get("poi"));
+  if (typeof poiGroups === "string") return errorJson(400, "invalid_request", poiGroups);
   try {
-    const style = mapStyle(theme, await source.tilesets(waitUntil), overlays);
+    const style = mapStyle(theme, await source.tilesets(waitUntil), overlays, poiGroups);
     return new Response(JSON.stringify(style), {
       headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
     });
@@ -497,9 +499,10 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     url.searchParams.delete("key");
     // スタイルは layers だけが応答に効く
     if (MAPS_STYLE_PATH.test(url.pathname)) {
-      url.search = search.has("layers")
-        ? `?layers=${encodeURIComponent(search.get("layers") ?? "")}`
-        : "";
+      const kept = new URLSearchParams(
+        ["layers", "poi"].flatMap((k) => (search.has(k) ? [[k, search.get(k) ?? ""]] : [])),
+      ).toString();
+      url.search = kept ? `?${kept}` : "";
     } else if (!QUERY_PATHS.has(url.pathname)) url.search = "";
     const cacheKey = new Request(url, { method: "GET" });
     const cached = await caches.default.match(cacheKey);

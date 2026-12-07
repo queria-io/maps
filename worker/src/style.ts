@@ -43,6 +43,7 @@ const ZONING = link(
   "都市計画決定GISデータ（国土交通省）",
 );
 const LAND_PRICE = link("https://www.reinfolib.mlit.go.jp/", "不動産情報ライブラリ（国土交通省）");
+const POI = link("https://queria.io/datasets/queria/places", "Queria Places");
 const MESH = link("https://www.e-stat.go.jp/gis", "令和2年国勢調査（総務省統計局）");
 const FLOOD = link(
   "https://disaportal.gsi.go.jp/hazardmap/copyright/opendata.html",
@@ -50,7 +51,7 @@ const FLOOD = link(
 );
 
 /** 背景地図に重ねる公的データ。?layers= に並べた順に下から重ねる */
-export const OVERLAYS = ["zoning", "land_price", "mesh_250m", "flood"] as const;
+export const OVERLAYS = ["zoning", "land_price", "mesh_250m", "poi", "flood"] as const;
 export type Overlay = (typeof OVERLAYS)[number];
 
 /** layers の値 (カンマ区切り) を読む。知らない名前があれば理由を返す */
@@ -109,10 +110,106 @@ const vectorSource = (
   attribution,
 });
 
+/** The groups of places in the poi tiles, with their colors */
+export const POI_GROUPS = {
+  food: "#e8590c",
+  grocery: "#f59f00",
+  retail: "#d6336c",
+  medical: "#e03131",
+  care: "#c2255c",
+  education: "#7048e8",
+  public: "#1c7ed6",
+  lodging: "#0c8599",
+  leisure: "#2f9e44",
+  beauty: "#ae3ec9",
+  finance: "#495057",
+  auto: "#5c940d",
+  services: "#868e96",
+  other: "#adb5bd",
+} as const;
+export type PoiGroup = keyof typeof POI_GROUPS;
+
+/** Read the poi value (comma separated groups). Returns why when a name is unknown */
+export const parsePoiGroups = (value: string | null): PoiGroup[] | string => {
+  const names = (value ?? "").split(",").filter((n) => n !== "");
+  const unknown = names.find((n) => !Object.hasOwn(POI_GROUPS, n));
+  if (unknown !== undefined)
+    return `unknown poi group: ${unknown} (choose from ${Object.keys(POI_GROUPS).join(", ")})`;
+  return [...new Set(names)].filter((n): n is PoiGroup => Object.hasOwn(POI_GROUPS, n));
+};
+
+/** The poi layers: a dot colored by group, and the name from zoom 16. `groups` shows only those groups */
+const poiLayers = (id: string, groups: readonly PoiGroup[]): LayerSpecification[] => {
+  const filter: ExpressionSpecification | undefined =
+    groups.length > 0 ? ["in", ["get", "group"], ["literal", [...groups]]] : undefined;
+  const g = POI_GROUPS;
+  const color: ExpressionSpecification = [
+    "match",
+    ["get", "group"],
+    ["food"],
+    g.food,
+    ["grocery"],
+    g.grocery,
+    ["retail"],
+    g.retail,
+    ["medical"],
+    g.medical,
+    ["care"],
+    g.care,
+    ["education"],
+    g.education,
+    ["public"],
+    g.public,
+    ["lodging"],
+    g.lodging,
+    ["leisure"],
+    g.leisure,
+    ["beauty"],
+    g.beauty,
+    ["finance"],
+    g.finance,
+    ["auto"],
+    g.auto,
+    ["services"],
+    g.services,
+    g.other,
+  ];
+  const common = { source: id, "source-layer": "poi", ...(filter ? { filter } : {}) };
+  return [
+    {
+      id,
+      type: "circle",
+      ...common,
+      paint: {
+        "circle-color": color,
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 2.5, 16, 6],
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 10, 0.5, 16, 1.5],
+      },
+    },
+    {
+      id: `${id}-label`,
+      type: "symbol",
+      ...common,
+      minzoom: 16,
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 11,
+        "text-offset": [0, 0.9],
+        "text-anchor": "top",
+        "text-optional": true,
+      },
+      paint: { "text-color": color, "text-halo-color": "#ffffff", "text-halo-width": 1.2 },
+    },
+  ];
+};
+
 /** 重ねるレイヤーのソースとレイヤー。タイルセットが無ければ投げる */
 const overlay = (
   name: Overlay,
   tilesets: ReadonlyMap<string, Tileset>,
+  poiGroups: readonly PoiGroup[],
 ): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
   const id = `queria-${name}`;
   if (name === "flood") {
@@ -134,6 +231,12 @@ const overlay = (
   }
   const tileset = tilesets.get(name);
   if (!tileset) throw new Error(`${name} is missing`);
+  if (name === "poi") {
+    return {
+      sources: { [id]: vectorSource(name, tileset, 10, 14, POI) },
+      layers: poiLayers(id, poiGroups),
+    };
+  }
   if (name === "zoning") {
     return {
       sources: { [id]: vectorSource(name, tileset, 8, 14, ZONING) },
@@ -252,16 +355,20 @@ export const mapStyle = (
   theme: Theme,
   tilesets: ReadonlyMap<string, Tileset>,
   overlays: readonly Overlay[] = [],
+  poiGroups: readonly PoiGroup[] = [],
 ): StyleSpecification => {
   const basemap = tilesets.get("basemap");
   const boundaries = tilesets.get("boundaries");
   if (!basemap || !boundaries) throw new Error("basemap or boundaries is missing");
   const flavor = theme === "photo" ? "dark" : theme;
-  const extra = overlays.map((name) => overlay(name, tilesets));
+  const extra = overlays.map((name) => overlay(name, tilesets, poiGroups));
+  // With the poi layer, the basemap's own points of interest (from OpenStreetMap) would show the same places twice
   const base: LayerSpecification[] = layers("protomaps", namedFlavor(flavor), {
     lang: "ja",
     labelsOnly: theme === "photo",
-  });
+  }).filter(
+    (l) => !(overlays.includes("poi") && "source-layer" in l && l["source-layer"] === "pois"),
+  );
   return {
     version: 8,
     glyphs: `${ORIGIN}/v1/fonts/{fontstack}/{range}.pbf`,
