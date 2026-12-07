@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { styleUrl } from "./map.js";
-import { placeCard } from "./poi.js";
+import { formatHours, placeCard } from "./poi.js";
 
 describe("styleUrl with the poi layer", () => {
   it("asks for the groups only with the poi layer", () => {
@@ -17,5 +17,13 @@ describe("placeCard", () => {
     expect(card.textContent).toContain("コンビニ");
     expect(card.querySelector('a[href^="tel:"]')?.getAttribute("href")).toBe("tel:0312345678");
     expect([...card.querySelectorAll("a")].some((a) => a.getAttribute("href")?.startsWith("javascript:"))).toBe(false);
+  });
+});
+
+describe("formatHours", () => {
+  it("puts the OpenStreetMap format in Japanese words on a Japanese page", () => {
+    expect(formatHours("Mo-Fr 09:00-18:00; Sa,PH off", true)).toBe("月-金 09:00-18:00、土,祝 休み");
+    expect(formatHours("24/7", true)).toBe("24 時間営業");
+    expect(formatHours("24/7", false)).toBe("Open 24 hours");
   });
 });

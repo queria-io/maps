@@ -36,13 +36,33 @@ const link = (href: string, text: string): HTMLElement => {
   return a;
 };
 
-/** The card of a place: name, type, brand, address, phone and website */
+const JA_DAYS: Readonly<Record<string, string>> = { Mo: "月", Tu: "火", We: "水", Th: "木", Fr: "金", Sa: "土", Su: "日", PH: "祝" };
+
+/** Opening hours in the OpenStreetMap format ("Mo-Fr 09:00-18:00; Sa off"), in Japanese words on a Japanese page */
+export const formatHours = (hours: string, ja = (document.documentElement.lang || navigator.language).toLowerCase().startsWith("ja")): string =>
+  ja
+    ? hours
+        .replace("24/7", "24 時間営業")
+        .replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, (d) => JA_DAYS[d] ?? d)
+        .replace(/\boff\b/g, "休み")
+        .replace(/;\s*/g, "、")
+    : hours.replace("24/7", "Open 24 hours");
+
+/** The opening hours the API returns, which the client's type does not list yet */
+const hoursOf = (place: object): string | null => {
+  const value: unknown = Reflect.get(place, "opening_hours");
+  return typeof value === "string" && value !== "" ? value : null;
+};
+
+/** The card of a place: name, type, brand, address, opening hours, phone and website */
 export const placeCard = (place: Pick<Place, "name"> & Partial<Place>): HTMLElement => {
   const card = el("div", "font:13px/1.5 sans-serif;color:#222;min-width:180px");
   card.append(el("div", "font-weight:600;font-size:14px", place.name));
   const kind = [place.type_label, place.brand].filter(Boolean).join(" ・ ");
   if (kind) card.append(el("div", "color:#666;font-size:12px", kind));
   if (place.address) card.append(el("div", "margin-top:4px", place.address));
+  const hours = hoursOf(place);
+  if (hours) card.append(el("div", "", formatHours(hours)));
   if (place.phone) {
     const row = el("div", "");
     row.append(link(`tel:${place.phone.replace(/[^\d+]/g, "")}`, place.phone));
