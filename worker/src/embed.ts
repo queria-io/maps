@@ -91,7 +91,8 @@ const map = new maplibregl.Map({ container: "map", style: c.style, center: c.cen
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
 const pin = (lngLat, text) => {
   const m = new maplibregl.Marker({ color: "#7846be" }).setLngLat(lngLat).addTo(map);
-  if (text) m.setPopup(new maplibregl.Popup({ offset: 24 }).setText(text));
+  // The name shows from the start, so the pin says what it marks
+  if (text) m.setPopup(new maplibregl.Popup({ offset: 32, closeButton: false }).setText(text)).togglePopup();
 };
 if (c.marker) pin(c.marker, c.label);
 // A place of the poi layer shows its name on click. Only with the layer: MapLibre reports an error for each event on a missing one
