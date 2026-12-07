@@ -141,6 +141,7 @@ export const POI_GROUPS = {
   auto: "#5c940d",
   services: "#868e96",
   other: "#adb5bd",
+  facility: "#5f6b7a",
 } as const;
 export type PoiGroup = keyof typeof POI_GROUPS;
 
@@ -153,10 +154,13 @@ export const parsePoiGroups = (value: string | null): PoiGroup[] | string => {
   return [...new Set(names)].filter((n): n is PoiGroup => Object.hasOwn(POI_GROUPS, n));
 };
 
-/** The poi layers: a dot colored by group, and the name from zoom 16. `groups` shows only those groups */
+/** The poi layer: an icon per group with the name from zoom 15. `groups` shows only those groups, and without them all but facility */
 const poiLayers = (id: string, groups: readonly PoiGroup[]): LayerSpecification[] => {
-  const filter: ExpressionSpecification | undefined =
-    groups.length > 0 ? ["in", ["get", "group"], ["literal", [...groups]]] : undefined;
+  // Places with no one there (the facility group) show only when asked for
+  const filter: ExpressionSpecification =
+    groups.length > 0
+      ? ["in", ["get", "group"], ["literal", [...groups]]]
+      : ["!=", ["get", "group"], "facility"];
   const g = POI_GROUPS;
   const color: ExpressionSpecification = [
     "match",
@@ -187,9 +191,11 @@ const poiLayers = (id: string, groups: readonly PoiGroup[]): LayerSpecification[
     g.auto,
     ["services"],
     g.services,
+    ["facility"],
+    g.facility,
     g.other,
   ];
-  const common = { source: id, "source-layer": "poi", ...(filter ? { filter } : {}) };
+  const common = { source: id, "source-layer": "poi", filter };
   // A round icon per group (sprite "poi", see scripts/poi-sprite.mjs) with the name beside it in the same color
   return [
     {

@@ -6,7 +6,7 @@ import { InfoWindow } from "./marker.js";
 import { PLACES_ORIGIN } from "./services.js";
 
 /** The groups of places in the poi layer, to show only some of them */
-export const POI_GROUPS = ["food", "grocery", "retail", "medical", "care", "education", "public", "lodging", "leisure", "beauty", "finance", "auto", "services", "other"] as const;
+export const POI_GROUPS = ["food", "grocery", "retail", "medical", "care", "education", "public", "lodging", "leisure", "beauty", "finance", "auto", "services", "other", "facility"] as const;
 export type PoiGroup = (typeof POI_GROUPS)[number];
 
 export const isPoiGroup = (name: string): name is PoiGroup => (POI_GROUPS as readonly string[]).includes(name);
