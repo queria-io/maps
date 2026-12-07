@@ -12,7 +12,7 @@
 </queria-map>
 ```
 
-- `queria-map` の属性: `center`（経度,緯度）・`zoom`・`map-style`（`light`・`dark`・`photo`）・`layers`（重ねる公的データ。例 `zoning,flood`）・`poi`（店の業種を絞る。例 `food,medical`）・`poi-card`（`panel` で店の詳細を地図の左の欄に出す）・`search`（検索欄を出す）・`key`
+- `queria-map` の属性: `center`（経度,緯度）・`zoom`・`map-style`（`light`・`dark`・`photo`）・`layers`（重ねる公的データ。例 `zoning,flood`）・`poi`（店の業種を絞る。例 `food,medical`。人のいない設備〔ATM・駐車場など〕の `facility` は名指ししたときだけ出る）・`poi-card`（`panel` で店の詳細を地図の左の欄に出す）・`search`（検索欄を出す）・`key`
 - `queria-marker` の属性: `position`・`title`・`color`。中の文字はクリックで吹き出しに出る
 
 ## JavaScript で使う

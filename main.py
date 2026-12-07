@@ -49,8 +49,11 @@ POI_GROUPS = {
     "care": ["85"], "education": ["81", "82"], "lodging": ["75"], "beauty": ["78"], "leisure": ["80"],
     "finance": ["62", "63", "64", "65", "66", "67"], "auto": ["89"], "public": ["97", "98"],
 }  # fmt: skip
+# Places with no one there (ATMs, parking, lockers, vending machines and the like), as places.queria.io types them.
+# They go in the "facility" group, which the map hides unless asked for
+POI_UNATTENDED = ("atm", "parking", "parcel_locker", "rental_kiosk", "photo_booth", "unattended_facility")
 POI_GROUP = (
-    "CASE "
+    f"CASE WHEN primary_type IN ({', '.join(map(repr, POI_UNATTENDED))}) THEN 'facility' "
     + " ".join(f"WHEN left(industry_code, 2) IN ({', '.join(repr(c) for c in codes)}) THEN '{g}'" for g, codes in POI_GROUPS.items())
     + " WHEN industry_code IS NOT NULL THEN 'services' ELSE 'other' END"
 )
@@ -64,7 +67,7 @@ POI_RANK_2 = (
     "post_office", "bank_or_credit_union", "gas_station", "library",
 )  # fmt: skip
 # Not shops or facilities: left out of the layer
-POI_SKIP = ("bus_stop", "evacuation_site", "atm", "parking", "lake")
+POI_SKIP = ("bus_stop", "evacuation_site", "lake")
 # Overlay layers: name, source dataset, SQL, min and max zoom, extra tippecanoe arguments
 OVERLAYS = (
     (

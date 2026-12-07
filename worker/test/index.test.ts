@@ -325,6 +325,15 @@ describe("Tiles of dataset assets", () => {
     expect(kept[2][1]).toContain("station");
     expect(kept[2][1]).not.toContain("restaurant");
     expect((await fetchMaps("/v1/styles/light.json?layers=poi&poi=nothing")).status).toBe(400);
+    // Places with no one there show only when asked for
+    const all = (await (await fetchMaps("/v1/styles/light.json?layers=poi")).json()) as {
+      layers: { id: string; filter?: unknown }[];
+    };
+    expect(all.layers.find((l) => l.id === "queria-poi")?.filter).toEqual([
+      "!=",
+      ["get", "group"],
+      "facility",
+    ]);
     // A later overlay does not cover the poi names
     const flood = (await (await fetchMaps("/v1/styles/light.json?layers=poi,flood")).json()) as {
       layers: { id: string }[];

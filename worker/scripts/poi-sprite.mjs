@@ -23,6 +23,7 @@ const GROUPS = {
   auto: ["#5c940d", "car"],
   services: ["#868e96", "commercial"],
   other: ["#adb5bd", "marker"],
+  facility: ["#5f6b7a", "square"],
 };
 const SIZE = 20;
 
