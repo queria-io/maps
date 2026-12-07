@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { styleUrl } from "./map.js";
-import { formatHours, placeCard } from "./poi.js";
+import { formatHours, placeCard, PoiPanel } from "./poi.js";
 
 describe("styleUrl with the poi layer", () => {
   it("asks for the groups only with the poi layer", () => {
@@ -25,5 +25,26 @@ describe("formatHours", () => {
     expect(formatHours("Mo-Fr 09:00-18:00; Sa,PH off", true)).toBe("月-金 09:00-18:00、土,祝 休み");
     expect(formatHours("24/7", true)).toBe("24 時間営業");
     expect(formatHours("24/7", false)).toBe("Open 24 hours");
+  });
+});
+
+describe("PoiPanel", () => {
+  it("shows one place at a time on the left of a wide map, and closes", () => {
+    const map = document.createElement("div");
+    Object.defineProperty(map, "clientWidth", { value: 900 });
+    const panel = new PoiPanel(map);
+    panel.open(placeCard({ name: "A" }));
+    panel.open(placeCard({ name: "B" }));
+    expect(panel.element.textContent).toContain("B");
+    expect(panel.element.textContent).not.toContain("A");
+    expect(panel.element.style.width).toBe("320px");
+    panel.close();
+    expect(panel.element.style.display).toBe("none");
+  });
+
+  it("is a sheet from the bottom on a narrow map", () => {
+    const map = document.createElement("div");
+    Object.defineProperty(map, "clientWidth", { value: 400 });
+    expect(new PoiPanel(map).open(placeCard({ name: "A" })).element.style.bottom).toBe("0px");
   });
 });

@@ -12,8 +12,11 @@ export type PoiGroup = (typeof POI_GROUPS)[number];
 export const isPoiGroup = (name: string): name is PoiGroup => (POI_GROUPS as readonly string[]).includes(name);
 
 export type PoiOptions = {
-  /** Open a card with the place's details on click. On by default. */
-  card?: boolean;
+  /**
+   * Where a click shows the place's details: "popup" (default, over the place), "panel" (a side panel on the left
+   * of the map, a sheet from the bottom when the map is narrow) or false (nothing; use onClick)
+   */
+  card?: boolean | "popup" | "panel";
   /** Called with the details of the place clicked */
   onClick?: (place: Place) => void;
   /** Called when the details cannot be read. The card then shows the name only. */
@@ -79,12 +82,51 @@ export const placeCard = (place: Pick<Place, "name"> & Partial<Place>): HTMLElem
   return card;
 };
 
+/** Below this width (px) the map shows the panel as a sheet from the bottom */
+const NARROW = 600;
+
+/** A panel over the map: on the left on a wide map, at the bottom on a narrow one. Shows one place at a time */
+export class PoiPanel {
+  readonly element: HTMLElement;
+  private readonly body: HTMLElement;
+
+  constructor(container: HTMLElement) {
+    this.element = el("div", "position:absolute;z-index:3;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.25);overflow:auto;display:none;box-sizing:border-box;padding:14px 16px");
+    this.element.setAttribute("role", "dialog");
+    const close = el("button", "position:absolute;top:6px;right:8px;border:0;background:none;font-size:20px;line-height:1;cursor:pointer;color:#666", "×");
+    close.setAttribute("aria-label", "Close");
+    close.addEventListener("click", () => this.close());
+    this.body = el("div", "");
+    this.element.append(close, this.body);
+    container.append(this.element);
+  }
+
+  open(content: HTMLElement): this {
+    const narrow = (this.element.parentElement?.clientWidth ?? NARROW) < NARROW;
+    Object.assign(
+      this.element.style,
+      narrow
+        ? { left: "0", right: "0", top: "auto", bottom: "0", width: "auto", maxHeight: "50%", borderRadius: "12px 12px 0 0" }
+        : { left: "10px", right: "auto", top: "10px", bottom: "auto", width: "320px", maxHeight: "calc(100% - 20px)", borderRadius: "8px" },
+      { display: "block" },
+    );
+    content.style.fontSize = "14px";
+    this.body.replaceChildren(content);
+    return this;
+  }
+
+  close(): void {
+    this.element.style.display = "none";
+  }
+}
+
 /** Make the poi layer of the map clickable */
 export const watchPoi = (map: Map, { card = true, onClick, onError }: PoiOptions = {}): void => {
   const api = places({ key: map.key, api: PLACES_ORIGIN });
   const m = map.maplibre;
   // The icons and their names are one layer
   const layers = ["queria-poi"];
+  const panel = card === "panel" ? new PoiPanel(m.getContainer()) : null;
   // Only the last click's details are shown and passed on: an earlier, slower answer is dropped
   let last = 0;
   m.on("mouseenter", layers, () => (m.getCanvas().style.cursor = "pointer"));
@@ -95,11 +137,13 @@ export const watchPoi = (map: Map, { card = true, onClick, onError }: PoiOptions
     const name = feature?.properties.name;
     if (typeof id !== "string" || typeof name !== "string") return;
     const click = ++last;
-    const info = card ? new InfoWindow({ content: placeCard({ name }), position: [e.lngLat.lng, e.lngLat.lat], offset: 8 }).open(map) : null;
+    const first = placeCard({ name });
+    const info = panel ? panel.open(first) : card ? new InfoWindow({ content: first, position: [e.lngLat.lng, e.lngLat.lat], offset: 8 }).open(map) : null;
     api.place(id).then(
       ({ place }) => {
         if (click !== last) return;
-        info?.setContent(placeCard(place));
+        if (info instanceof PoiPanel) info.open(placeCard(place));
+        else info?.setContent(placeCard(place));
         onClick?.(place);
       },
       (error: unknown) => (onError ? onError(error) : console.warn("poi: the details could not be read", error)),

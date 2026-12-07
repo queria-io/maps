@@ -38,7 +38,7 @@ export class QueriaMapElement extends HTMLElement {
       zoom: Number.isFinite(zoom) && this.hasAttribute("zoom") ? zoom : undefined,
       style: (this.getAttribute("map-style") as MapStyle | null) ?? undefined,
       layers: (this.getAttribute("layers") ?? "").split(",").map((n) => n.trim()).filter(isPublicLayer),
-      poi: { groups: (this.getAttribute("poi") ?? "").split(",").map((n) => n.trim()).filter(isPoiGroup) },
+      poi: { groups: (this.getAttribute("poi") ?? "").split(",").map((n) => n.trim()).filter(isPoiGroup), card: this.getAttribute("poi-card") === "panel" ? "panel" : "popup" },
     });
     if (this.hasAttribute("search")) this.map.addControl(new SearchBox(this.map), "top-left");
     // Markers defined before the map attach here; the others attach themselves when they connect
