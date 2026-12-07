@@ -17,11 +17,19 @@ topics:
   - 用途地域
   - 地価
   - メッシュ
+  - 店舗
   - OpenStreetMap
 language: ja
 licenses:
   - ODbL-1.0
   - JP-PDL-1.0
+  - JP-DIGITAL-ADDRESS-BR
+  - JP-MLIT-NLFTP
+  - JP-GOV-STD-2.0
+  - JP-GSI-PDL-1.0
+  - CC-BY-4.0
+  - CDLA-Permissive-2.0
+  - CC0-1.0
 
 sources:
   - id: protomaps
@@ -42,6 +50,9 @@ sources:
   - id: area_profile
     title: 250m メッシュの人口・店舗数（Queria の area_profile データセット）
     url: https://queria.io/datasets/queria/area_profile
+  - id: places
+    title: 店と施設（Queria の places データセット）
+    url: https://queria.io/datasets/queria/places
 
 contributors:
   - id: osm

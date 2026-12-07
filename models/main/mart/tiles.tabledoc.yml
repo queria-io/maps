@@ -8,6 +8,7 @@ description: |-
   - `zoning` は用途地域です。レイヤー `zoning`（ズーム 8〜14）で、属性は `type`（用途地域のコード 1〜13）・`name`（用途地域の名前）・`bcr`（建蔽率 %）・`far`（容積率 %）・`city_code` です
   - `land_price` は地価公示と地価調査の地点です。それぞれ最新の年だけを入れています。レイヤー `land_price`（ズーム 8〜14）で、属性は `id`・`kind`（地価公示か地価調査）・`year`・`price`（円/㎡）・`change_rate`（%）・`use`（住宅地・商業地など）・`address` です。地点は間引いていません
   - `mesh_250m` は 250m メッシュ（4 分の 1 地域メッシュ）です。レイヤー `mesh_250m`（ズーム 9〜13）で、属性は `code`（メッシュコード）・`population`・`households`（令和2年国勢調査）・`aged_65_over_rate`（%）・`facility_count`（Queria の poi の店舗・施設の数）です。形はメッシュコードの範囲の四角です
+  - `poi` は店と施設です。places.queria.io の場所（バス停・避難場所・ATM・駐車場・湖沼を除く）を入れています。レイヤー `poi`（ズーム 10〜14）で、属性は `id`（places の place_id）・`name`・`group`（業種のまとまり。food・grocery・retail・medical・care・education・public・lodging・leisure・beauty・finance・auto・services・other）・`type`（場所の種類）・`brand`・`rank` です。`rank` が 1（病院・大学・百貨店など）はズーム 10 から、2（チェーン・学校・スーパーなど）は 12 から、3 は 14 から入れています。タイルが大きくなりすぎる所では密な点を間引いています
   - ファイルは `https://data.queria.io/datasets/queria/maps/assets/<sha256>` から取得できます。タイルは `https://maps.queria.io/v1/tilesets/<name>.json`（TileJSON）が指す URL から取得できます
 primary_key: [name]
 sources:
@@ -17,10 +18,11 @@ sources:
   - id: mlit
   - id: reinfolib
   - id: area_profile
+  - id: places
 columns:
   - name: name
     title: タイルセット名
-    description: basemap・boundaries・zoning・land_price・mesh_250m のどれか
+    description: basemap・boundaries・zoning・land_price・mesh_250m・poi のどれか
   - name: sha256
     title: ファイル
     description: PMTiles の SHA-256。ファイルはアセットとして保存している
