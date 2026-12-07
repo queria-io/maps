@@ -3,9 +3,9 @@
 //   <iframe src="https://maps.queria.io/v1/embed?q=東京駅" width="600" height="450"></iframe>
 //
 // Parameters: q (a place to search for and mark), center (lng,lat), zoom, marker (lng,lat), style (light, dark,
-// photo), layers (public data to lay over the map, as in /v1/styles), key. The style is written into the page, so a view of the page is one map load. The page draws the map
+// photo), layers (public data to lay over the map, as in /v1/styles), poi (groups of the poi layer, as in /v1/styles), key. The style is written into the page, so a view of the page is one map load. The page draws the map
 // with MapLibre in the browser.
-import { type Overlay, parseOverlays } from "./style";
+import { type Overlay, type PoiGroup, parseOverlays, parsePoiGroups } from "./style";
 
 export const MAPLIBRE = "https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist";
 const STYLES = new Set(["light", "dark", "photo"]);
@@ -17,6 +17,7 @@ export type EmbedOptions = {
   marker: [number, number] | null;
   style: string;
   layers: Overlay[];
+  poi: PoiGroup[];
   key: string | null;
 };
 
@@ -34,6 +35,8 @@ export const embedOptions = (params: URLSearchParams): EmbedOptions | string => 
   if (!STYLES.has(style)) return "style must be light, dark or photo";
   const layers = parseOverlays(params.get("layers"));
   if (typeof layers === "string") return layers;
+  const poi = parsePoiGroups(params.get("poi"));
+  if (typeof poi === "string") return poi;
   const zoomText = params.get("zoom");
   // An empty zoom is not 0: Number("") would be
   const zoom = zoomText === null ? null : zoomText.trim() === "" ? NaN : Number(zoomText);
@@ -43,7 +46,7 @@ export const embedOptions = (params: URLSearchParams): EmbedOptions | string => 
   const marker = position(params.get("marker"));
   if (params.has("marker") && !marker) return "marker must be lng,lat";
   const q = params.get("q")?.trim().slice(0, 100) || null;
-  return { q, center, zoom, marker, style, layers, key: params.get("key") };
+  return { q, center, zoom, marker, style, layers, poi, key: params.get("key") };
 };
 
 /** The place found for q: where to pin and the text of its popup */
@@ -90,6 +93,13 @@ const pin = (lngLat, text) => {
   if (text) m.setPopup(new maplibregl.Popup({ offset: 24 }).setText(text));
 };
 if (c.marker) pin(c.marker, c.label);
+// A place of the poi layer shows its name on click
+map.on("click", "queria-poi", (e) => {
+  const name = e.features?.[0]?.properties?.name;
+  if (name) new maplibregl.Popup({ offset: 8 }).setLngLat(e.lngLat).setText(name).addTo(map);
+});
+map.on("mouseenter", "queria-poi", () => (map.getCanvas().style.cursor = "pointer"));
+map.on("mouseleave", "queria-poi", () => (map.getCanvas().style.cursor = ""));
 </script>
 </body>
 </html>`;

@@ -5,7 +5,7 @@
 import puppeteer, { type BrowserWorker } from "@cloudflare/puppeteer";
 
 import { MAPLIBRE, position, scriptJson } from "./embed";
-import { type Overlay, parseOverlays } from "./style";
+import { type Overlay, type PoiGroup, parseOverlays, parsePoiGroups } from "./style";
 
 const STYLES = new Set(["light", "dark", "photo"]);
 const MAX_SIZE = 1280;
@@ -19,6 +19,7 @@ export type StaticOptions = {
   scale: 1 | 2;
   style: string;
   layers: Overlay[];
+  poi: PoiGroup[];
   markers: [number, number][];
 };
 
@@ -28,6 +29,8 @@ export const staticOptions = (params: URLSearchParams): StaticOptions | string =
   if (!STYLES.has(style)) return "style must be light, dark or photo";
   const layers = parseOverlays(params.get("layers"));
   if (typeof layers === "string") return layers;
+  const poi = parsePoiGroups(params.get("poi"));
+  if (typeof poi === "string") return poi;
   const zoomText = params.get("zoom") ?? "14";
   // An empty zoom is not 0: Number("") would be
   const zoom = zoomText.trim() === "" ? NaN : Number(zoomText);
@@ -45,7 +48,7 @@ export const staticOptions = (params: URLSearchParams): StaticOptions | string =
   const center = position(params.get("center"));
   if (params.has("center") && !center) return "center must be lng,lat";
   if (!center && markers.length === 0) return "center or markers is required";
-  return { center, zoom, width, height, scale, style, layers, markers };
+  return { center, zoom, width, height, scale, style, layers, poi, markers };
 };
 
 /** The page the browser draws: the map without controls, and `window.done` once every tile is drawn */
