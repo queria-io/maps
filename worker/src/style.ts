@@ -154,7 +154,7 @@ export const parsePoiGroups = (value: string | null): PoiGroup[] | string => {
   return [...new Set(names)].filter((n): n is PoiGroup => Object.hasOwn(POI_GROUPS, n));
 };
 
-/** The poi layers: a dot colored by group, and the name from zoom 16. `groups` shows only those groups */
+/** The poi layer: an icon per group with the name from zoom 15. `groups` shows only those groups, and without them all but facility */
 const poiLayers = (id: string, groups: readonly PoiGroup[]): LayerSpecification[] => {
   // Places with no one there (the facility group) show only when asked for
   const filter: ExpressionSpecification =
