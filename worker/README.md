@@ -9,8 +9,8 @@ https://maps.queria.io/v1/styles/{light,dark,photo}.json?layers=<zoning,land_pri
 https://maps.queria.io/v1/tilesets/<タイルセット名>.json
 https://maps.queria.io/v1/tiles/<タイルセット名>/<sha256>/<z>/<x>/<y>.mvt
 https://maps.queria.io/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt
-https://maps.queria.io/v1/embed?q=<場所の名前>&center=<経度,緯度>&zoom=<ズーム>&marker=<経度,緯度>&style=<light|dark|photo>&layers=<…>
-https://maps.queria.io/v1/static?center=<経度,緯度>&zoom=<ズーム>&size=<幅x高さ>&scale=<1|2>&markers=<経度,緯度|…>&style=<light|dark|photo>&layers=<…>
+https://maps.queria.io/v1/embed?q=<場所の名前>&center=<経度,緯度>&zoom=<ズーム>&marker=<経度,緯度>&style=<light|dark|photo>&layers=<…>&poi=<…>
+https://maps.queria.io/v1/static?center=<経度,緯度>&zoom=<ズーム>&size=<幅x高さ>&scale=<1|2>&markers=<経度,緯度|…>&style=<light|dark|photo>&layers=<…>&poi=<…>
 https://maps.queria.io/v1/fonts/<fontstack>/<range>.pbf
 https://maps.queria.io/v1/sprites/<名前>
 ```
@@ -22,7 +22,7 @@ https://maps.queria.io/v1/sprites/<名前>
   - `mesh_250m`: 250m メッシュの人口（ズーム 9〜、令和2年国勢調査）
   - `poi`: 店と施設（places.queria.io の場所）。業種ごとの色と絵柄の丸いアイコン（絵柄は [Maki](https://github.com/mapbox/maki)、CC0）で、ズーム 15 から横に同じ色で名前を出す。重なる場所は大きい施設を残して隠す。ズーム 10 から病院・大学・百貨店など、12 からチェーン・学校・スーパーなど、14 から全部（店の多い都心は 14・15 では間引き、16 で全部）。`poi=food,medical` のように業種で絞れる（food・grocery・retail・medical・care・education・public・lodging・leisure・beauty・finance・auto・services・other・facility）。facility は人のいない設備（ATM・駐車場・宅配ロッカー・自動販売機など）で、`poi=` で名指ししたときだけ出す。背景地図の OpenStreetMap の店のアイコンは出さない。アイコンの画像は `/v1/sprites/poi` で Worker が返す（`scripts/poi-sprite.mjs` で作る）
   - `flood`: 洪水浸水想定区域（想定最大規模）。ハザードマップポータルサイトのタイルを国土地理院のサーバーから直接読む
-- `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places の呼び出しは要求のキーと IP で数える（キャッシュに当たったページは places を呼ばない）。places が断った・答えなかったページはピンなしで返し、キャッシュに置かない。地図はブラウザの MapLibre が描く。引数が読めなければ 400
+- `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places の呼び出しは要求のキーと IP で数える（キャッシュに当たったページは places を呼ばない）。places が断った・答えなかったページはピンなしで返し、キャッシュに置かない。地図はブラウザの MapLibre が描く。`layers=poi` の店は押すと名前を出す。引数が読めなければ 400
 - `/v1/static` は地図の PNG。Cloudflare の Browser Rendering で MapLibre に描かせて撮る。大きさは 50〜1280、ピンは 50 個まで。同じ URL は 30 日キャッシュする
 - `/v1/tilesets/<タイルセット名>.json` は TileJSON 3.0.0。`tiles` は今のファイルの `<sha256>` 入りの URL を指す。データセットの main が進めば、デプロイなしで新しいファイルを指す
 - `<sha256>` はデータセットのアセット（`https://data.queria.io/datasets/queria/maps/assets/<sha256>`）。PMTiles を Range で読み、読んだ範囲は拠点のキャッシュに置く

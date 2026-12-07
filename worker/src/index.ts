@@ -250,7 +250,7 @@ async function serveEmbed(
       source.tilesets(waitUntil),
       lookup ? findPlace(env.PLACES, request, options.q as string) : PLACE_SKIPPED,
     ]);
-    const style = mapStyle(options.style as Theme, tilesets, options.layers);
+    const style = mapStyle(options.style as Theme, tilesets, options.layers, options.poi);
     return new Response(embedHtml(options, style, found.place), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
@@ -330,6 +330,7 @@ async function serveStatic(
       options.style as Theme,
       await source.tilesets(waitUntil),
       options.layers,
+      options.poi,
     );
     const png = await renderPng(env.BROWSER, staticHtml(options, style), options);
     return new Response(png, {

@@ -341,6 +341,10 @@ describe("Tiles of dataset assets", () => {
     };
     const ids = flood.layers.map((l) => l.id);
     expect(ids.indexOf("queria-flood")).toBeLessThan(ids.indexOf("queria-poi"));
+    // The embed page takes the same groups
+    const embed = await (await fetchMaps("/v1/embed?layers=poi&poi=food")).text();
+    expect(embed).toContain('["literal",["food"]]');
+    expect((await fetchMaps("/v1/embed?layers=poi&poi=nothing")).status).toBe(400);
   });
 
   it("unknown layers is 400, layers with no tileset is 502", async () => {
