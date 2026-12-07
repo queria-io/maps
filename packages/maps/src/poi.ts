@@ -83,8 +83,8 @@ export const placeCard = (place: Pick<Place, "name"> & Partial<Place>): HTMLElem
 export const watchPoi = (map: Map, { card = true, onClick, onError }: PoiOptions = {}): void => {
   const api = places({ key: map.key, api: PLACES_ORIGIN });
   const m = map.maplibre;
-  // The dots and, from zoom 16, their names
-  const layers = ["queria-poi", "queria-poi-label"];
+  // The icons and their names are one layer
+  const layers = ["queria-poi"];
   // Only the last click's details are shown and passed on: an earlier, slower answer is dropped
   let last = 0;
   m.on("mouseenter", layers, () => (m.getCanvas().style.cursor = "pointer"));

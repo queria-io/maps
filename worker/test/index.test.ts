@@ -111,6 +111,19 @@ describe("maps.queria.io", () => {
     expect(boundaries.status).toBe(200);
   });
 
+  it("returns the poi sprite from the Worker", async () => {
+    const index = await exports.default.fetch(`${MAPS}/sprites/poi@2x.json`);
+    expect(index.status).toBe(200);
+    expect(((await index.json()) as Record<string, { pixelRatio: number }>).food.pixelRatio).toBe(
+      2,
+    );
+    const png = await exports.default.fetch(`${MAPS}/sprites/poi.png`);
+    expect(png.headers.get("Content-Type")).toBe("image/png");
+    expect(new Uint8Array(await png.arrayBuffer()).slice(1, 4)).toEqual(
+      new TextEncoder().encode("PNG"),
+    );
+  });
+
   it("returns fonts and sprites", async () => {
     const font = await exports.default.fetch(`${MAPS}/fonts/Noto%20Sans%20Regular/0-255.pbf`);
     expect(font.status).toBe(200);
@@ -290,6 +303,7 @@ describe("Tiles of dataset assets", () => {
     const style = (await response.json()) as {
       sources: Record<string, { tiles?: string[] }>;
       layers: { id: string; filter?: unknown; "source-layer"?: string }[];
+      sprite: unknown;
     };
     expect(style.sources["queria-poi"].tiles).toEqual([
       `https://maps.queria.io/v1/tiles/poi/${"e".repeat(64)}/{z}/{x}/{y}.mvt`,
@@ -299,7 +313,10 @@ describe("Tiles of dataset assets", () => {
       ["get", "group"],
       ["literal", ["food", "medical"]],
     ]);
-    expect(style.layers.some((l) => l.id === "queria-poi-label")).toBe(true);
+    expect(style.sprite).toEqual([
+      { id: "default", url: "https://maps.queria.io/v1/sprites/light" },
+      { id: "poi", url: "https://maps.queria.io/v1/sprites/poi" },
+    ]);
     // The basemap keeps its stations and natural features, and leaves its shops to the poi layer
     const pois = style.layers.find((l) => l["source-layer"] === "pois");
     const kept = (pois?.filter as [string, unknown, [string, unknown, [string, string[]]]]).at(
@@ -313,7 +330,7 @@ describe("Tiles of dataset assets", () => {
       layers: { id: string }[];
     };
     const ids = flood.layers.map((l) => l.id);
-    expect(ids.indexOf("queria-flood")).toBeLessThan(ids.indexOf("queria-poi-label"));
+    expect(ids.indexOf("queria-flood")).toBeLessThan(ids.indexOf("queria-poi"));
   });
 
   it("unknown layers is 400, layers with no tileset is 502", async () => {

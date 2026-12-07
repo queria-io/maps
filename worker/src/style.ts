@@ -190,29 +190,24 @@ const poiLayers = (id: string, groups: readonly PoiGroup[]): LayerSpecification[
     g.other,
   ];
   const common = { source: id, "source-layer": "poi", ...(filter ? { filter } : {}) };
+  // A round icon per group (sprite "poi", see scripts/poi-sprite.mjs) with the name beside it in the same color
   return [
     {
       id,
-      type: "circle",
-      ...common,
-      paint: {
-        "circle-color": color,
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 2.5, 16, 6],
-        "circle-stroke-color": "#ffffff",
-        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 10, 0.5, 16, 1.5],
-      },
-    },
-    {
-      id: `${id}-label`,
       type: "symbol",
       ...common,
-      minzoom: 16,
       layout: {
-        "text-field": ["get", "name"],
+        "icon-image": ["concat", "poi:", ["get", "group"]],
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.6, 15, 0.9],
+        // Like Google Maps, a place that would cover another is left out, bigger places (lower rank) first
+        "symbol-sort-key": ["get", "rank"],
+        "icon-padding": 1,
+        "text-field": ["step", ["zoom"], "", 15, ["get", "name"]],
         "text-font": ["Noto Sans Regular"],
         "text-size": 11,
-        "text-offset": [0, 0.9],
-        "text-anchor": "top",
+        "text-anchor": "left",
+        "text-offset": [0.9, 0],
+        "text-max-width": 10,
         "text-optional": true,
       },
       paint: { "text-color": color, "text-halo-color": "#ffffff", "text-halo-width": 1.2 },
@@ -397,7 +392,12 @@ export const mapStyle = (
   return {
     version: 8,
     glyphs: `${ORIGIN}/v1/fonts/{fontstack}/{range}.pbf`,
-    sprite: `${ORIGIN}/v1/sprites/${flavor}`,
+    sprite: overlays.includes("poi")
+      ? [
+          { id: "default", url: `${ORIGIN}/v1/sprites/${flavor}` },
+          { id: "poi", url: `${ORIGIN}/v1/sprites/poi` },
+        ]
+      : `${ORIGIN}/v1/sprites/${flavor}`,
     metadata: { "queria:bbox": BOUNDARY_BBOX_URL },
     sources: {
       protomaps: {

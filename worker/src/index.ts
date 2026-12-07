@@ -27,6 +27,7 @@ import {
 } from "./dataset";
 import type { Store } from "@queria-io/fdl-js";
 import { mapStyle, parseOverlays, parsePoiGroups, type Theme } from "./style";
+import { POI_SPRITE } from "./poi-sprite";
 import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
 import { checkKey, type KeyService } from "./keys";
 import { renderPng, staticHtml, staticOptions } from "./static";
@@ -438,9 +439,27 @@ async function serveMaps(
     ) {
       return errorResponse(404);
     }
+    const poi = file[1] === "sprites" ? POI_SPRITE_FILE.exec(rest) : null;
+    if (poi) return servePoiSprite(poi[1] === "@2x" ? "2" : "1", poi[2], head);
     return serveFile(env, `basemap/assets/${file[1]}/${rest}`, FILE_CACHE, head);
   }
   return undefined;
+}
+
+/** The poi layer's sprite is built into the Worker (src/poi-sprite.ts) */
+const POI_SPRITE_FILE = /^poi(@2x)?\.(json|png)$/;
+
+function servePoiSprite(ratio: "1" | "2", ext: string, head: boolean): Response {
+  const sprite = POI_SPRITE[ratio];
+  const body =
+    ext === "json" ? sprite.json : Uint8Array.from(atob(sprite.png), (c) => c.charCodeAt(0));
+  return new Response(head ? null : body, {
+    headers: {
+      "Content-Type": ext === "json" ? "application/json" : "image/png",
+      "Cache-Control": FILE_CACHE,
+      "Access-Control-Allow-Origin": "*",
+    },
+  });
 }
 
 /** ETag for weak comparison. When Cloudflare compresses, the browser sends it with W/ */
