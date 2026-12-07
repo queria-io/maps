@@ -14,6 +14,10 @@ import {
 import type { Source } from "pmtiles";
 
 export const TILES_TABLE = "main.tiles";
+export const EXTENTS_TABLE = "main.extents";
+
+/** [west, south, east, north] of a prefecture or municipality, by its code */
+export type Extents = Record<string, [number, number, number, number]>;
 
 export { NotFoundError };
 
@@ -52,7 +56,7 @@ export const assetSource = (store: Store, sha256: string, cache?: RangeCache): S
 });
 
 /** Read rows of main.tiles */
-const readTilesets = async (store: Store, version: Parameters<typeof tableFiles>[0]) => {
+const readTilesets = async (store: Store, version: Version) => {
   const files = tableFiles(version, TILES_TABLE);
   if (!files) throw new Error(`${TILES_TABLE} is missing`);
   const rows = await Promise.all(
@@ -63,22 +67,45 @@ const readTilesets = async (store: Store, version: Parameters<typeof tableFiles>
   return new Map(rows.flat().map((r) => [r.name, r]));
 };
 
+type Version = Parameters<typeof tableFiles>[0];
+
+/** Read main.extents into an index by code */
+const readExtents = async (store: Store, version: Version): Promise<Extents> => {
+  const files = tableFiles(version, EXTENTS_TABLE);
+  if (!files) throw new Error(`${EXTENTS_TABLE} is missing`);
+  type Row = { code: string; west: number; south: number; east: number; north: number };
+  const rows = await Promise.all(
+    files.map(async (f) =>
+      readRows<Row>(await openParquet(store, f), {
+        columns: ["code", "west", "south", "east", "north"],
+      }),
+    ),
+  );
+  return Object.fromEntries(rows.flat().map((r) => [r.code, [r.west, r.south, r.east, r.north]]));
+};
+
 /**
- * Make a function that returns the list of the dataset's main tilesets. Remember the opened version and list,
+ * Make a function that returns what `read` makes from the version main points to. Remember it per version,
  * and reread refs with waitUntil
  */
-export const tilesetsOf = (store: Store) => {
+const latestOf = <T>(store: Store, read: (store: Store, version: Version) => Promise<T>) => {
   const main = openRef(store, "refs/heads/main");
-  let last: { id: string; tilesets: Promise<Map<string, Tileset>> } | undefined;
-  return async (waitUntil?: (p: Promise<unknown>) => void): Promise<Map<string, Tileset>> => {
+  let last: { id: string; value: Promise<T> } | undefined;
+  return async (waitUntil?: (p: Promise<unknown>) => void): Promise<T> => {
     const v = await main.current();
     waitUntil?.(main.refresh().catch(console.error));
-    if (last?.id === v.record.id) return last.tilesets;
-    const tilesets = readTilesets(store, v);
-    last = { id: v.record.id, tilesets };
-    tilesets.catch(() => {
-      if (last?.tilesets === tilesets) last = undefined;
+    if (last?.id === v.record.id) return last.value;
+    const value = read(store, v);
+    last = { id: v.record.id, value };
+    value.catch(() => {
+      if (last?.value === value) last = undefined;
     });
-    return tilesets;
+    return value;
   };
 };
+
+/** The dataset's main tilesets */
+export const tilesetsOf = (store: Store) => latestOf(store, readTilesets);
+
+/** The dataset's main extents */
+export const extentsOf = (store: Store) => latestOf(store, readExtents);

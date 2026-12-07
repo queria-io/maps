@@ -23,8 +23,6 @@ const BOUNDARY_ZOOMS = {
   city: [4, 12],
   small_area: [10, 13],
 } as const;
-/** Index of extents [west, south, east, north] by prefecture/municipality code. Used to fit the map */
-const BOUNDARY_BBOX_URL = "https://assets.queria.io/boundaries/boundaries-20261103.bbox.json";
 
 const link = (href: string, text: string): string =>
   `<a href="${href}" target="_blank" rel="noreferrer">${text}</a>`;
@@ -404,7 +402,8 @@ export const mapStyle = (
           { id: "poi", url: `${ORIGIN}/v1/sprites/poi` },
         ]
       : `${ORIGIN}/v1/sprites/${flavor}`,
-    metadata: { "queria:bbox": BOUNDARY_BBOX_URL },
+    // Index of extents [west, south, east, north] by prefecture/municipality code. Used to fit the map
+    metadata: { "queria:bbox": `${ORIGIN}/v1/extents.json` },
     sources: {
       protomaps: {
         type: "vector",

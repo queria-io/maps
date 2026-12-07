@@ -24,6 +24,8 @@ import {
   httpOptionsOf,
   storeOf,
   tilesetsOf,
+  extentsOf,
+  type Extents,
 } from "./dataset";
 import type { Store } from "@queria-io/fdl-js";
 import { mapStyle, parseOverlays, parsePoiGroups, type Theme } from "./style";
@@ -51,6 +53,7 @@ export interface Env {
 export type Datasource = {
   store: Store;
   tilesets: (waitUntil?: (p: Promise<unknown>) => void) => Promise<Map<string, Tileset>>;
+  extents: (waitUntil?: (p: Promise<unknown>) => void) => Promise<Extents>;
   cache?: RangeCache;
 };
 
@@ -417,6 +420,7 @@ async function serveMaps(
   if (tileset) return serveTileset(tileset[1], source(), waitUntil);
   const tile = MAPS_TILE_PATH.exec(pathname);
   if (tile) return serveTile(`/${tile[1]}/tiles/${tile[2]}`, env);
+  if (pathname === "/v1/extents.json") return serveExtents(source(), waitUntil);
   if (pathname === "/v1/embed") return serveEmbed(search, request, env, head, source(), waitUntil);
   if (pathname === "/v1/static") return serveStatic(search, env, source(), waitUntil);
   const style = MAPS_STYLE_PATH.exec(pathname);
@@ -444,6 +448,21 @@ async function serveMaps(
     return serveFile(env, `basemap/assets/${file[1]}/${rest}`, FILE_CACHE, head);
   }
   return undefined;
+}
+
+/** Extents of prefectures and municipalities by code, for fitting the map to an area (the style's queria:bbox) */
+async function serveExtents(
+  source: Datasource,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<Response> {
+  try {
+    return new Response(JSON.stringify(await source.extents(waitUntil)), {
+      headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
+    });
+  } catch (e) {
+    console.error("extents", e);
+    return errorResponse(502);
+  }
 }
 
 /** The poi layer's sprite is built into the Worker (src/poi-sprite.ts) */
@@ -484,7 +503,12 @@ const datasourceOf = (env: Env): Datasource => {
   const found = opened.get(dataset);
   if (found) return found;
   const store = storeOf(dataset, httpOptionsOf(env.DATA_GATEWAY));
-  const source = { store, tilesets: tilesetsOf(store), cache: caches.default };
+  const source = {
+    store,
+    tilesets: tilesetsOf(store),
+    extents: extentsOf(store),
+    cache: caches.default,
+  };
   opened.set(dataset, source);
   return source;
 };
