@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# タイルセット (main.py が作る) は data/assets に置く。fdl push がリポジトリに無いものを assets/<sha256> に上げる
+# The tileset (made by main.py) goes in data/assets. fdl push uploads what the repository lacks to assets/<sha256>
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# 入れたツールの置き場を PATH に足すので、同じシェルで読む
+# Adds the install location to PATH, so source it in the same shell
 source scripts/install-tools.sh
 mkdir -p data/assets
 export FDL_ASSETS="${FDL_ASSETS:-$PWD/data/assets}"

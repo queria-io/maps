@@ -1,4 +1,4 @@
-// cloudflare:test / cloudflare:workers の型に、この Worker のバインディングと export を与える
+// Give this Worker's bindings and exports to the cloudflare:test / cloudflare:workers types
 declare namespace Cloudflare {
   interface Env {
     BUCKET: R2Bucket;

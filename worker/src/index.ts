@@ -1,13 +1,13 @@
-// assets.queria.io/basemap/tiles/ と /boundaries/tiles/ の Worker。R2 に置いた PMTiles を {z}/{x}/{y} のタイルで返す。
-// maps.queria.io では、地図に要るもの (スタイル・タイル・フォント・スプライト) を /v1/ の下にまとめて返す。
+// Worker for assets.queria.io/basemap/tiles/ and /boundaries/tiles/. Serves PMTiles stored in R2 as {z}/{x}/{y} tiles.
+// At maps.queria.io, it serves everything a map needs (style, tiles, fonts, sprites) under /v1/.
 //
-// PMTiles はブラウザが Range Request で直接読める形式だが、読むには pmtiles:// プロトコルを
-// 地図ライブラリに登録する必要がある。公開している地図スタイルを読む
-// 利用者の地図ライブラリはその登録をしていないので、普通のタイル URL で配る口をここに置く。
+// PMTiles can be read directly by browsers with Range Requests, but reading needs the pmtiles:// protocol
+// registered with the map library. The map library of a user reading our public map styles
+// has not registered it, so this offers an endpoint that serves plain tile URLs.
 //
-// URL にアーカイブのファイル名 (日付入り) を含めるので、同じ URL の中身は変わらない。
-// 地図の更新は別名で置いて向け替える運用なので、
-// 応答はブラウザにも Cloudflare のキャッシュにも長く持たせてよい
+// The URL contains the archive file name (with a date), so the content of a URL never changes.
+// Map updates are put under a new name and switched over,
+// so responses may be cached long in browsers and Cloudflare
 import {
   EtagMismatch,
   PMTiles,
@@ -34,53 +34,53 @@ import type { BrowserWorker } from "@cloudflare/puppeteer";
 
 export interface Env {
   BUCKET: R2Bucket;
-  /** タイルセットのデータセット (handle/name)。main.tiles に名前とアセットの sha256 を持つ */
+  /** Tileset dataset (handle/name). main.tiles holds names and asset sha256 */
   DATASET?: string;
-  /** data.queria.io を読む data-gateway (entrypoint Internal)。無ければ公開の URL を fetch で読む */
+  /** data-gateway that reads data.queria.io (entrypoint Internal). Without it, the public URL is read with fetch */
   DATA_GATEWAY?: Fetcher;
-  /** API キーの照合 (queria-api-keys)。無いとき (手元・試験) は照合しない */
+  /** API key check (queria-api-keys). Without it (local, tests) no check is done */
   KEYS?: KeyService;
-  /** 静止画を描くブラウザ (Cloudflare の Browser Rendering)。無ければ /v1/static は 503 */
+  /** Browser that renders static images (Cloudflare Browser Rendering). Without it /v1/static is 503 */
   BROWSER?: BrowserWorker;
-  /** queria-places。embed の q を引く。無ければピンを立てない */
+  /** queria-places. Looks up embed's q. Without it no pin is placed */
   PLACES?: Fetcher;
 }
 
-/** データセットの読み方。テストでは手元の Store を渡す */
+/** How to read the dataset. Tests pass a local Store */
 export type Datasource = {
   store: Store;
   tilesets: (waitUntil?: (p: Promise<unknown>) => void) => Promise<Map<string, Tileset>>;
   cache?: RangeCache;
 };
 
-// 背景地図 (basemap/) と、地域コードで塗る境界 (boundaries/)
+// Basemap (basemap/) and boundaries colored by area code (boundaries/)
 const TILE_PATH =
   /^\/(basemap|boundaries)\/tiles\/([a-z0-9][a-z0-9-]*)\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.mvt$/;
 const MAX_ZOOM = 22;
-// maps.queria.io の道。タイルは assets.queria.io の道に読み替えて同じ処理で返す
+// Routes of maps.queria.io. Tiles are remapped to assets.queria.io routes and handled the same way
 const MAPS_TILE_PATH = /^\/v1\/tiles\/(basemap|boundaries)\/(.+)$/;
-// データセットのアセットのタイル。sha256 が URL に入るので、同じ URL の中身は変わらない
+// Tiles of dataset assets. The sha256 is in the URL, so the content of a URL never changes
 const ASSET_TILE_PATH =
   /^\/v1\/tiles\/([a-z0-9_]+)\/([0-9a-f]{64})\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.mvt$/;
 const TILESET_PATH = /^\/v1\/tilesets\/([a-z0-9_]+)\.json$/;
 const MAPS_STYLE_PATH = /^\/v1\/styles\/(light|dark|photo)\.json$/;
 const MAPS_FILE_PATH = /^\/v1\/(fonts|sprites)\/(.+)$/;
-// スタイルは main へのマージで置き直すので短く持たせる。フォントとスプライトは
-// @protomaps/basemaps のバージョンを上げたときだけ変わる
+// Styles are replaced when merged to main, so cache them briefly. Fonts and sprites change only when
+// the @protomaps/basemaps version is raised
 const STYLE_CACHE = "public, max-age=300";
 const FILE_CACHE = "public, max-age=86400";
 const MAPS_HOST = "maps.queria.io";
-/** キーを照合して数える道: 地図の読み込み (スタイル・TileJSON・埋め込み) 1 回。タイル・フォント・スプライトは数えない */
+/** Routes that check and count the key: one map load (style, TileJSON, embed). Tiles, fonts and sprites are not counted */
 const COUNTED_PATH = /^\/v1\/(styles\/[a-z]+\.json|tilesets\/[a-z0-9_]+\.json|embed|static)$/;
-/** 問い合わせで中身が変わる道。キャッシュの鍵に問い合わせを残す */
+/** Routes whose content varies by query. Keep the query in the cache key */
 const QUERY_PATHS = new Set(["/v1/embed", "/v1/static"]);
-/** 静止画は同じ URL を 30 日使い回す */
+/** Static images are reused for the same URL for 30 days */
 const STATIC_CACHE = "public, max-age=2592000";
-/** フォントとスプライトの名前の長さの上限 (バイト)。R2 の鍵の上限から置き場の名前の分を引いたもの */
+/** Max length of font and sprite names (bytes). The R2 key limit minus the storage prefix */
 const MAX_FILE_NAME = 900;
 const IMMUTABLE = "public, max-age=31536000, immutable";
 
-/** R2 のオブジェクトを PMTiles の Source として読む。読むのは指定された範囲だけ */
+/** Read an R2 object as a PMTiles Source. Only the requested range is read */
 class R2Source implements Source {
   constructor(
     private readonly bucket: R2Bucket,
@@ -97,7 +97,7 @@ class R2Source implements Source {
       onlyIf: etag ? { etagMatches: etag } : undefined,
     });
     if (!object) throw new ArchiveNotFound(this.key);
-    // onlyIf が外れると本文の無い R2Object が返る。途中で置き換わったので読み直させる
+    // When onlyIf fails, an R2Object with no body is returned. It was replaced midway, so make the caller reread
     if (!("body" in object)) throw new EtagMismatch();
     return { data: await object.arrayBuffer(), etag: object.etag } satisfies RangeResponse;
   }
@@ -105,8 +105,8 @@ class R2Source implements Source {
 
 class ArchiveNotFound extends Error {}
 
-// ディレクトリの読み込みを isolate の中で使い回す。タイル 1 枚ごとにヘッダと
-// ディレクトリを R2 から読み直すと、1 枚あたりの往復が 3 回になる
+// Reuse directory reads within an isolate. Rereading the header and
+// directory from R2 for each tile would take 3 round trips per tile
 const cache = new ResolvedValueCache(25, undefined);
 const archives = new Map<string, PMTiles>();
 
@@ -119,8 +119,8 @@ function archive(env: Env, key: string): PMTiles {
   return found;
 }
 
-// 地図は queria.io のページから fetch される。エラーの応答にも付ける。付けないと
-// ブラウザには状態コードが見えず、CORS エラーとしか出ない
+// The map is fetched from queria.io pages. Add this to error responses too. Without it
+// the browser cannot see the status code and shows only a CORS error
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
 function tileResponse(body: ArrayBuffer): Response {
@@ -134,7 +134,7 @@ function tileResponse(body: ArrayBuffer): Response {
   });
 }
 
-/** 404 と 502 はキャッシュさせない。置く前のファイル名を叩かれたときに 404 を長く持たせない */
+/** Do not cache 404 and 502. Avoids caching a 404 long when a file name is requested before it is put */
 function errorResponse(status: 404 | 502): Response {
   return new Response(status === 404 ? "Not Found" : "Bad Gateway", {
     status,
@@ -152,22 +152,22 @@ async function serveTile(pathname: string, env: Env): Promise<Response> {
   const key = `${dir}/${name}.pmtiles`;
   try {
     const tile = await archive(env, key).getZxy(z, x, y);
-    // 海や範囲外はタイルの実体が無い。maplibre は本文の空な 200 を空のタイルとして扱う。
-    // 204 は Cache API に置けず、範囲外を開くたびに Worker が起動するので 200 で返す
+    // Sea and out-of-range areas have no tile content. maplibre treats a 200 with an empty body as an empty tile.
+    // 204 cannot go in the Cache API and every out-of-range open would start the Worker, so return 200
     return tileResponse(tile?.data ?? new ArrayBuffer(0));
   } catch (e) {
     if (e instanceof ArchiveNotFound) {
-      // 名前は外から自由に選べるので、無かったものは覚えておかない
+      // Names are freely chosen from outside, so do not remember what was missing
       archives.delete(key);
       return errorResponse(404);
     }
-    // R2 の一時的な失敗や壊れたアーカイブ。投げると CORS ヘッダの無いエラーページになる
+    // Transient R2 failure or a broken archive. Throwing gives an error page without CORS headers
     console.error(`${dir}: ${name}/${z}/${x}/${y}`, e);
     return errorResponse(502);
   }
 }
 
-// アセットの PMTiles を isolate の中で使い回す。sha256 が同じなら中身も同じ
+// Reuse asset PMTiles within an isolate. Same sha256 means same content
 const assetArchives = new Map<string, PMTiles>();
 
 const assetArchive = (source: Datasource, sha256: string): PMTiles => {
@@ -178,7 +178,7 @@ const assetArchive = (source: Datasource, sha256: string): PMTiles => {
   return found;
 };
 
-/** データセットのアセットからタイルを返す。sha256 のアセットが無ければ 404 */
+/** Return a tile from a dataset asset. 404 if the sha256 asset is missing */
 async function serveAssetTile(match: RegExpExecArray, source: Datasource): Promise<Response> {
   const [, name, sha256, zs, xs, ys] = match;
   const [z, x, y] = [Number(zs), Number(xs), Number(ys)];
@@ -196,7 +196,7 @@ async function serveAssetTile(match: RegExpExecArray, source: Datasource): Promi
   }
 }
 
-/** タイルセットの TileJSON。今の main のアセットのタイル URL と、PMTiles のズーム・範囲・レイヤーを返す */
+/** TileJSON of a tileset. Returns the tile URL of the current main asset and the PMTiles zoom, bounds and layers */
 async function serveTileset(
   name: string,
   source: Datasource,
@@ -229,8 +229,8 @@ async function serveTileset(
 }
 
 /**
- * iframe に入れる地図のページ。スタイルはページに書き込み、ページの読み込み 1 回だけを数える。
- * 引数が読めなければ 400
+ * Map page to put in an iframe. The style is written into the page, and only one page load is counted.
+ * 400 if the arguments cannot be read
  */
 async function serveEmbed(
   search: URLSearchParams,
@@ -243,7 +243,7 @@ async function serveEmbed(
   const options = embedOptions(search);
   if (typeof options === "string") return errorJson(400, "invalid_request", options);
   try {
-    // HEAD は本文を捨てるので、places を呼んで利用者の分を数えない
+    // HEAD discards the body, so do not call places and count it against the user
     const lookup = !head && options.q && !options.marker;
     const [tilesets, found] = await Promise.all([
       source.tilesets(waitUntil),
@@ -253,7 +253,7 @@ async function serveEmbed(
     return new Response(embedHtml(options, style, found.place), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
-        // 引けなかった (上限・キーの拒否・places の障害) ページは置かない。キーを外した鍵で置くと、ピンの無いページを全員に返す
+        // Do not cache a page that could not be looked up (limit, key rejected, places failure). Caching under a key without the key would return a pinless page to everyone
         "Cache-Control": found.ok ? STYLE_CACHE : "no-store",
         ...CORS,
       },
@@ -264,16 +264,16 @@ async function serveEmbed(
   }
 }
 
-/** places の呼び出しを待つ上限 (ミリ秒)。超えたらピンなしのページを返す */
+/** Max wait for the places call (ms). If exceeded, return a page without a pin */
 const PLACES_TIMEOUT_MS = 3000;
 
-/** q を引いた結果。ok は places が答えた (見つからなかったを含む) こと */
+/** Result of looking up q. ok means places answered (including not found) */
 type PlaceLookup = { ok: boolean; place: EmbedPlace | null };
 const PLACE_SKIPPED: PlaceLookup = { ok: true, place: null };
 
 /**
- * embed の q を places で引いて、最初の場所を返す。iframe のページから呼ぶと Origin が maps.queria.io になり、
- * 利用者のサイトに限ったキーが通らないので、ここで利用者の要求のキーと IP を付けて呼ぶ。見つからなければ null
+ * Look up embed's q in places and return the first place. A call from the iframe page has Origin maps.queria.io,
+ * so a key limited to the user's site would not pass; call with the key and IP of the user's request here. null if not found
  */
 async function findPlace(
   places: Fetcher | undefined,
@@ -314,7 +314,7 @@ async function findPlace(
   }
 }
 
-/** 地図の静止画 (PNG)。引数が読めなければ 400、ブラウザが無ければ 503 */
+/** Static map image (PNG). 400 if arguments cannot be read, 503 if there is no browser */
 async function serveStatic(
   search: URLSearchParams,
   env: Env,
@@ -323,7 +323,7 @@ async function serveStatic(
 ): Promise<Response> {
   const options = staticOptions(search);
   if (typeof options === "string") return errorJson(400, "invalid_request", options);
-  if (!env.BROWSER) return errorJson(503, "unavailable", "静止画はこの環境では描けない");
+  if (!env.BROWSER) return errorJson(503, "unavailable", "Static maps are not available here");
   try {
     const style = mapStyle(
       options.style as Theme,
@@ -340,7 +340,7 @@ async function serveStatic(
   }
 }
 
-/** 断った理由を JSON で返す。ほかの API と同じ形 */
+/** Return the reason for rejection as JSON. Same shape as other APIs */
 function errorJson(status: number, code: string, message: string): Response {
   return new Response(JSON.stringify({ error: { code, message } }), {
     status,
@@ -349,8 +349,8 @@ function errorJson(status: number, code: string, message: string): Response {
 }
 
 /**
- * テーマのスタイル。タイルの URL は今の main のタイルセットを指す。
- * layers に重ねる公的データを並べる。知らない名前なら 400
+ * Theme style. Tile URLs point to the current main tileset.
+ * List overlay public data in layers. 400 for an unknown name
  */
 async function serveStyle(
   theme: Theme,
@@ -371,7 +371,7 @@ async function serveStyle(
   }
 }
 
-/** R2 のファイルをそのまま返す。無ければ 404。HEAD は本文を読まない */
+/** Return an R2 file as is. 404 if missing. HEAD does not read the body */
 async function serveFile(
   env: Env,
   key: string,
@@ -382,7 +382,7 @@ async function serveFile(
   try {
     object = head ? await env.BUCKET.head(key) : await env.BUCKET.get(key);
   } catch (e) {
-    // 投げると CORS ヘッダの無いエラーページになる
+    // Throwing gives an error page without CORS headers
     console.error(`file: ${key}`, e);
     return errorResponse(502);
   }
@@ -397,7 +397,7 @@ async function serveFile(
   });
 }
 
-/** maps.queria.io の /v1/ の道。当てはまらなければ undefined */
+/** Routes under /v1/ of maps.queria.io. undefined if none match */
 async function serveMaps(
   pathname: string,
   search: URLSearchParams,
@@ -407,7 +407,7 @@ async function serveMaps(
   source: () => Datasource,
   waitUntil: (p: Promise<unknown>) => void,
 ): Promise<Response | undefined> {
-  // アセットの道を先に見る。sha256 は旧来のアーカイブ名の形にも当てはまる
+  // Check asset routes first. A sha256 also matches the old archive name shape
   const asset = ASSET_TILE_PATH.exec(pathname);
   if (asset) return serveAssetTile(asset, source());
   const tileset = TILESET_PATH.exec(pathname);
@@ -426,7 +426,7 @@ async function serveMaps(
     } catch {
       return errorResponse(404);
     }
-    // 置き場の外を指させない。R2 の鍵の上限 (1,024 バイト) を超える名前と制御文字も、R2 に聞かずに 404 にする
+    // Do not let it point outside the storage. Names over the R2 key limit (1,024 bytes) and control characters also get 404 without asking R2
     if (
       new TextEncoder().encode(rest).length > MAX_FILE_NAME ||
       Array.from({ length: rest.length }, (_, i) => rest.charCodeAt(i)).some(
@@ -441,10 +441,10 @@ async function serveMaps(
   return undefined;
 }
 
-/** 弱い比較のための ETag。Cloudflare が圧縮して返すとブラウザは W/ 付きで送ってくる */
+/** ETag for weak comparison. When Cloudflare compresses, the browser sends it with W/ */
 const weak = (etag: string): string => etag.trim().replace(/^W\//, "");
 
-/** If-None-Match のどれかが応答の ETag と同じなら、本文なしの 304 */
+/** 304 with no body if any If-None-Match equals the response ETag */
 function notModified(request: Request, response: Response): Response | undefined {
   const etag = response.headers.get("ETag");
   const sent = request.headers.get("If-None-Match");
@@ -456,7 +456,7 @@ function notModified(request: Request, response: Response): Response | undefined
 
 const DEFAULT_DATASET = "queria/maps";
 
-/** env からデータセットの読み方を作る。isolate の中で使い回す */
+/** Build the dataset reader from env. Reused within an isolate */
 const opened = new Map<string, Datasource>();
 const datasourceOf = (env: Env): Datasource => {
   const dataset = env.DATASET ?? DEFAULT_DATASET;
@@ -468,7 +468,7 @@ const datasourceOf = (env: Env): Datasource => {
   return source;
 };
 
-/** Worker の入口。テストではデータセットの読み方を差し替える */
+/** Worker entry. Tests replace the dataset reader */
 export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) => ({
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -477,25 +477,25 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
         headers: { Allow: "GET, HEAD", ...CORS },
       });
     }
-    // クエリ文字列は埋め込み・静止画・スタイルの layers のほかは応答に効かないので、キャッシュの鍵から外す。付けるたびに別の項目が
-    // できると、同じタイルで R2 を読み直すことになる
+    // Query strings other than embed, static and style layers do not affect the response, so remove them from the cache key. If every added one
+    // made a new entry, the same tile would reread R2
     const url = new URL(request.url);
     const search = new URLSearchParams(url.search);
-    // 地図の読み込みは、キャッシュに当たっても数える。キャッシュより前に照合する
+    // Count map loads even on cache hit. Check before the cache
     if (COUNTED_PATH.test(url.pathname) && url.hostname === MAPS_HOST) {
       let checked;
       try {
         checked = await checkKey(env.KEYS, "maps", request);
       } catch (e) {
-        // 照合の Worker が落ちていても、CORS 付きの JSON で断る (投げると 1101 で CORS も付かない)
+        // Even if the check Worker is down, reject with JSON with CORS (throwing gives 1101 with no CORS)
         console.error("keys", e);
-        return errorJson(503, "unavailable", "API キーを照合できない");
+        return errorJson(503, "unavailable", "Could not check the API key");
       }
       if (!checked.ok) return errorJson(checked.status, checked.code, checked.message);
     }
-    // キーは応答に効かないので鍵から外す
+    // The key does not affect the response, so remove it from the key
     url.searchParams.delete("key");
-    // スタイルは layers だけが応答に効く
+    // For styles only layers affects the response
     if (MAPS_STYLE_PATH.test(url.pathname)) {
       url.search = search.has("layers")
         ? `?layers=${encodeURIComponent(search.get("layers") ?? "")}`
@@ -506,7 +506,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     if (cached) return notModified(request, cached) ?? cached;
     const { hostname, pathname } = new URL(request.url);
     const head = request.method === "HEAD";
-    // maps.queria.io は /v1/ の下だけを出す。assets.queria.io の道は assets.queria.io で受ける
+    // maps.queria.io serves only under /v1/. assets.queria.io routes are received at assets.queria.io
     const response = pathname.startsWith("/v1/")
       ? ((await serveMaps(
           pathname,
@@ -520,8 +520,8 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
       : hostname === MAPS_HOST
         ? errorResponse(404)
         : await serveTile(pathname, env);
-    // Cache API が受け付けるのは GET の応答だけ。404 と 502、no-store の応答は置かない。静止画は HEAD でも描いて本文があるので置く
-    // (置かないと HEAD のたびにブラウザで描き直す)
+    // The Cache API accepts only GET responses. Do not store 404, 502 or no-store responses. Static images are drawn and have a body even for HEAD, so store them
+    // (otherwise every HEAD redraws in the browser)
     if (
       (!head || pathname === "/v1/static") &&
       response.status === 200 &&

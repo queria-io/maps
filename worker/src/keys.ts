@@ -1,9 +1,9 @@
-// API キーの照合。queria.io の照合の Worker (queria-api-keys) を service binding (KEYS) で呼び、
-// 無効なキー・登録していない Origin・上限は、データを読む前に断る。
-// geocoder・places・company-resolver・profile・maps に同じファイルを置く
+// API key check. Calls the queria.io check Worker (queria-api-keys) by service binding (KEYS), and
+// rejects invalid keys, unregistered Origins and limit overruns before reading data.
+// The same file is kept in geocoder, places, company-resolver, profile and maps
 //
-// キーは `key` の問い合わせか `Authorization: Bearer` で受ける。キーなしの呼び出しは試用として
-// IP ごとに数える。KEYS が無いとき (pnpm dev・試験) は照合しない
+// The key is taken from the `key` query or `Authorization: Bearer`. Calls without a key are counted as trials
+// per IP. When KEYS is absent (pnpm dev, tests) no check is done
 
 export type KeyCheck = {
   api: string;
@@ -21,14 +21,14 @@ export type KeyCheckResult =
       message: string;
     };
 
-/** queria-api-keys の RPC */
+/** RPC of queria-api-keys */
 export interface KeyService {
   check(input: KeyCheck): Promise<KeyCheckResult>;
 }
 
 /**
- * `key` の問い合わせを先に見て、無ければ `Authorization: Bearer` を見る。
- * Bearer でない Authorization はそのまま渡し、照合で無効なキー (401) にする。キーなしの試用には落とさない
+ * Look at the `key` query first, then `Authorization: Bearer`.
+ * An Authorization that is not Bearer is passed as is and becomes an invalid key (401) at the check. It does not fall back to a keyless trial
  */
 export const keyOf = (request: Request): string | null => {
   const query = new URL(request.url).searchParams.get("key");
@@ -44,7 +44,7 @@ export const checkKey = async (
   request: Request,
 ): Promise<KeyCheckResult> => {
   if (!keys) return { ok: true, tier: "trial" };
-  // ここで待って、照合の失敗を呼び手の catch まで同じ Promise で届ける
+  // Wait here so a check failure reaches the caller's catch as the same Promise
   const result = await keys.check({
     api,
     key: keyOf(request),
@@ -54,7 +54,7 @@ export const checkKey = async (
   return result;
 };
 
-/** 応答のキャッシュの鍵から外す問い合わせ。キーごとに同じ答えを別々に持たない */
+/** Queries removed from the response cache key. Avoids keeping the same answer separately per key */
 export const withoutKey = (url: URL): URL => {
   const copy = new URL(url);
   copy.searchParams.delete("key");

@@ -1,4 +1,4 @@
-{# タイルセットのファイルの記録を型付けする #}
+{# Type the tileset file records #}
 
 select
     name,

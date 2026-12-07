@@ -25,26 +25,26 @@ export type StaticOptions = {
 /** The options of the image, or an error message for a parameter that cannot be read */
 export const staticOptions = (params: URLSearchParams): StaticOptions | string => {
   const style = params.get("style") ?? "light";
-  if (!STYLES.has(style)) return "style は light・dark・photo のどれか";
+  if (!STYLES.has(style)) return "style must be light, dark or photo";
   const layers = parseOverlays(params.get("layers"));
   if (typeof layers === "string") return layers;
   const zoomText = params.get("zoom") ?? "14";
   // An empty zoom is not 0: Number("") would be
   const zoom = zoomText.trim() === "" ? NaN : Number(zoomText);
-  if (!(zoom >= 0 && zoom <= 20)) return "zoom は 0〜20";
+  if (!(zoom >= 0 && zoom <= 20)) return "zoom must be 0 to 20";
   const [width, height] = (params.get("size") ?? "600x400").split("x").map(Number);
   if (![width, height].every((n) => Number.isInteger(n) && n >= 50 && n <= MAX_SIZE)) {
-    return `size は 幅x高さ (50〜${MAX_SIZE})`;
+    return `size must be <width>x<height>, each 50 to ${MAX_SIZE}`;
   }
   const scale = Number(params.get("scale") ?? 1);
-  if (scale !== 1 && scale !== 2) return "scale は 1 か 2";
+  if (scale !== 1 && scale !== 2) return "scale must be 1 or 2";
   const markerTexts = (params.get("markers") ?? "").split("|").filter(Boolean);
-  if (markerTexts.length > MAX_MARKERS) return `markers は ${MAX_MARKERS} 個まで`;
+  if (markerTexts.length > MAX_MARKERS) return `at most ${MAX_MARKERS} markers`;
   const markers = markerTexts.map(position).filter((m): m is [number, number] => m !== null);
-  if (markers.length !== markerTexts.length) return "markers は 経度,緯度 を | でつなぐ";
+  if (markers.length !== markerTexts.length) return "markers must be lng,lat joined by |";
   const center = position(params.get("center"));
-  if (params.has("center") && !center) return "center は 経度,緯度";
-  if (!center && markers.length === 0) return "center か markers が要る";
+  if (params.has("center") && !center) return "center must be lng,lat";
+  if (!center && markers.length === 0) return "center or markers is required";
   return { center, zoom, width, height, scale, style, layers, markers };
 };
 
