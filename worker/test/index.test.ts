@@ -301,10 +301,11 @@ describe("Tiles of dataset assets", () => {
     const response = await fetchMaps("/v1/styles/light.json?layers=poi&poi=food,medical");
     expect(response.status).toBe(200);
     const style = (await response.json()) as {
-      sources: Record<string, { tiles?: string[] }>;
+      sources: Record<string, { tiles?: string[]; maxzoom?: number }>;
       layers: { id: string; filter?: unknown; "source-layer"?: string }[];
       sprite: unknown;
     };
+    expect(style.sources["queria-poi"].maxzoom).toBe(16);
     expect(style.sources["queria-poi"].tiles).toEqual([
       `https://maps.queria.io/v1/tiles/poi/${"e".repeat(64)}/{z}/{x}/{y}.mvt`,
     ]);

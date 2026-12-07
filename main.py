@@ -110,7 +110,8 @@ OVERLAYS = (
         FROM places.main.place
         WHERE kind = 'poi' AND primary_type NOT IN ({", ".join(map(repr, POI_SKIP))}) AND lng IS NOT NULL
         ORDER BY rank, id""",
-        10, 14,
+        # Up to zoom 16: at 14, a tile of a dense city center holds twice the places a tile can keep
+        10, 16,
         # Keep each rank to its zooms, and drop the densest places where a tile still gets too big
         ["-r1", "--drop-densest-as-needed", "-j", json.dumps({"poi": [
             "any", [">=", "$zoom", 14], ["all", [">=", "$zoom", 12], ["<=", "rank", 2]], ["==", "rank", 1],

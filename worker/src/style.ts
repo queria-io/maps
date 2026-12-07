@@ -249,7 +249,7 @@ const overlay = (
   if (!tileset) throw new Error(`${name} is missing`);
   if (name === "poi") {
     return {
-      sources: { [id]: vectorSource(name, tileset, 10, 14, POI) },
+      sources: { [id]: vectorSource(name, tileset, 10, 16, POI) },
       layers: poiLayers(id, poiGroups),
     };
   }
