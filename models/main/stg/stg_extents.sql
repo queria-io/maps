@@ -1,4 +1,4 @@
-{# 範囲を小数 4 桁 (約 10m) に丸める #}
+{# Round extents to 4 decimal places (about 10 m) #}
 
 select
     code,

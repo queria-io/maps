@@ -1,4 +1,4 @@
-{# 地図のタイルセット (PMTiles)。1 行が 1 つのタイルセットで、ファイルはアセット #}
+{# Map tilesets (PMTiles). One row per tileset; the file is an asset #}
 
 select
     name,

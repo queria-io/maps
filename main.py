@@ -1,12 +1,12 @@
-"""地図のタイルセットのデータセットを作る。
+"""Build the maps tileset dataset.
 
-1. basemap: Protomaps の全球の日次ビルドから日本の範囲を切り出す (pmtiles extract)
-2. boundaries: Queria の nlftp・e_stat の境界を書き出し、tippecanoe で地域コードで塗るためのタイルにする。
-   あわせて都道府県・市区町村の範囲を data/extents.csv に書く
-3. zoning・land_price・mesh_250m: Queria の mlit・reinfolib・area_profile から、地図に重ねる公的データのタイルにする
-4. タイルセットを data/assets/<sha256> に置き、data/tiles.jsonl に一覧を書いて dbt で表にする
+1. basemap: cut the Japan extent from the Protomaps daily global build (pmtiles extract)
+2. boundaries: write the Queria nlftp and e_stat boundaries and make tiles that tippecanoe can color by area code.
+      Also write prefecture and municipality extents to data/extents.csv
+3. zoning, land_price, mesh_250m: make tiles of public data to overlay on the map, from Queria's mlit, reinfolib and area_profile
+4. Put the tilesets in data/assets/<sha256>, list them in data/tiles.jsonl and make a table with dbt
 
-pmtiles・tippecanoe・tile-join が要る (scripts/build.sh が無ければ入れる)。
+Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missing).
 """
 
 import hashlib
@@ -23,11 +23,11 @@ from dbt.cli.main import dbtRunner
 
 DATA = Path("data")
 PROTOMAPS = "https://build.protomaps.com"
-# 南は沖ノ鳥島、東は南鳥島まで。海のタイルは実体が無いので広く取ってもほとんど増えない
+# South to Okinotorishima, east to Minamitorishima. Sea tiles have no content, so a wide extent adds almost nothing
 BBOX = "122.5,20.2,154.1,45.7"
 BASEMAP_MAXZOOM = 14
 QUERIA = "https://data.queria.io/datasets/queria"
-# レイヤー名・表・地域コードの列・ズームの範囲
+# Layer name, table, area code column, zoom range
 BOUNDARIES = (
     ("prefecture", "nlftp.boundary.prefecture", "prefecture_code", 0, 10),
     ("city", "nlftp.boundary.municipality", "lg_code", 4, 12),
@@ -35,7 +35,7 @@ BOUNDARIES = (
 )
 BOUNDARY_SOURCES = ["https://queria.io/datasets/queria/nlftp", "https://queria.io/datasets/queria/e_stat"]
 BOUNDARY_ATTRIBUTION = (
-    '<a href="https://nlftp.mlit.go.jp/ksj/">国土数値情報</a> '
+    '<a href="https://nlftp.mlit.go.jp/ksj/">National Land Numerical Information (MLIT)</a> '
     '<a href="https://www.e-stat.go.jp/gis">e-Stat</a>'
 )
 TIPPECANOE = [
@@ -65,7 +65,7 @@ POI_RANK_2 = (
 )  # fmt: skip
 # Not shops or facilities: left out of the layer
 POI_SKIP = ("bus_stop", "evacuation_site", "atm", "parking", "lake")
-# Layers to overlay: name, datasets read, SQL, min and max zoom, extra tippecanoe arguments
+# Overlay layers: name, source dataset, SQL, min and max zoom, extra tippecanoe arguments
 OVERLAYS = (
     (
         "zoning", ["mlit"],
@@ -87,7 +87,7 @@ OVERLAYS = (
     ),
     (
         "mesh_250m", ["area_profile"],
-        # 4 分の 1 地域メッシュは緯度 7.5 秒・経度 11.25 秒の四角。中心から形を作る
+        # A quarter-grid (4th-division) mesh cell is 7.5 arcsec of latitude by 11.25 arcsec of longitude. Build the shape from the center
         """SELECT mesh_code AS code, census_population AS population, census_households AS households,
             census_aged_65_over_rate AS aged_65_over_rate, facility_count,
             ST_MakeEnvelope(longitude - 1 / 640, latitude - 1 / 960, longitude + 1 / 640, latitude + 1 / 960) AS geometry
@@ -121,9 +121,9 @@ OVERLAY_SOURCES = {
     "places": "https://queria.io/datasets/queria/places",
 }
 OVERLAY_ATTRIBUTION = {
-    "zoning": '<a href="https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html">都市計画決定GISデータ（国土交通省）</a>',
-    "land_price": '<a href="https://www.reinfolib.mlit.go.jp/">不動産情報ライブラリ（国土交通省）</a>',
-    "mesh_250m": '<a href="https://www.e-stat.go.jp/gis">令和2年国勢調査（総務省統計局）</a>',
+    "zoning": '<a href="https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html">City Planning GIS Data (MLIT)</a>',
+    "land_price": '<a href="https://www.reinfolib.mlit.go.jp/">Real Estate Information Library (MLIT)</a>',
+    "mesh_250m": '<a href="https://www.e-stat.go.jp/gis">2020 Population Census (Statistics Bureau of Japan)</a>',
     "poi": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
 }
 OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "-P", "-q"]
@@ -146,7 +146,7 @@ def exists(url: str) -> bool:
 
 
 def latest_protomaps() -> str:
-    """直近 8 日で一番新しい日次ビルドの日付 (YYYYMMDD)。保持は約 1 週間で、当日分はまだ無いことがある"""
+    """Date (YYYYMMDD) of the newest daily build in the last 8 days. About one week is kept, and today's may not exist yet"""
     today = datetime.now(timezone.utc).date()
     days = (today - timedelta(days=i) for i in range(8))
     found = next((d for d in days if exists(f"{PROTOMAPS}/{d:%Y%m%d}.pmtiles")), None)
@@ -190,7 +190,7 @@ def boundaries() -> tuple[Path, dict]:
         ) TO '{DATA / "extents.csv"}' (HEADER)
     """)
     out = DATA / "boundaries.pmtiles"
-    # レイヤーごとにズームの幅が違うので mismatched maxzooms の警告が出るが、意図どおり
+    # Zoom ranges differ per layer, so a "mismatched maxzooms" warning appears; this is intended
     run(
         "tile-join", "--force", "-q", "--no-tile-size-limit", "-n", "boundaries", "-N", "", "-A", BOUNDARY_ATTRIBUTION,
         "-o", str(out), *layers,
@@ -201,7 +201,7 @@ def boundaries() -> tuple[Path, dict]:
 
 
 def overlay(name: str, datasets: list[str], sql: str, minzoom: int, maxzoom: int, args: list[str]):
-    """Queria のデータセットの表を、地図に重ねるタイルセットにする"""
+    """Make a tileset to overlay on the map from a table of a Queria dataset"""
 
     def make() -> tuple[Path, dict]:
         con = duckdb.connect()
@@ -231,7 +231,7 @@ def sha256(path: Path) -> str:
 
 
 def store(name: str, path: Path, info: dict) -> dict:
-    """タイルセットをアセットに置き、main.tiles の 1 行を返す"""
+    """Put the tileset in assets and return one main.tiles row"""
     run("pmtiles", "verify", str(path))
     digest = sha256(path)
     target = DATA / "assets" / digest

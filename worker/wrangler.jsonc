@@ -1,14 +1,14 @@
-// assets.queria.io/basemap/tiles/ と /boundaries/tiles/ の Worker。R2 (queria-assets) の PMTiles をタイルで返す (README.md)。
+// Worker for assets.queria.io/basemap/tiles/ and /boundaries/tiles/. Serves PMTiles in R2 (queria-assets) as tiles (README.md).
 //
-// assets.queria.io は R2 のカスタムドメインで、このパスだけを Worker に通す。それ以外の
-// ファイル (PMTiles 本体など) は R2 が直接返す。
-// maps.queria.io はこの Worker のカスタムドメインで、地図のスタイル・タイル・フォント・スプライトを /v1/ の下で返す
+// assets.queria.io is an R2 custom domain; only this path goes through the Worker. Other
+// files (such as the PMTiles themselves) are returned by R2 directly.
+// maps.queria.io is the custom domain of this Worker and serves map styles, tiles, fonts and sprites under /v1/
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "queria-basemap",
   "main": "src/index.ts",
   "compatibility_date": "2025-12-01",
-  // /v1/static の @cloudflare/puppeteer が node:fs などを読む
+  // @cloudflare/puppeteer in /v1/static reads node:fs etc.
   "compatibility_flags": ["nodejs_compat"],
   "account_id": "57c6a116efc637fc3f21d0affea15508",
   "workers_dev": false,
@@ -19,19 +19,19 @@
     { "pattern": "maps.queria.io", "custom_domain": true },
   ],
   "vars": {
-    // タイルセットのデータセット。data.queria.io/datasets/queria/maps/ の refs/heads/main が指すバージョンを読む (src/dataset.ts)
+    // Tileset dataset. Reads the version that refs/heads/main of data.queria.io/datasets/queria/maps/ points to (src/dataset.ts)
     "DATASET": "queria/maps",
   },
-  // data.queria.io は同じゾーンの Worker route なので、fetch ではなくサービスバインディングで呼ぶ。
-  // entrypoint の Internal は Queria の API の Worker 用の入口で、トークンなしで公開データを読める
+  // data.queria.io is a Worker route in the same zone, so call it by service binding, not fetch.
+  // The Internal entrypoint is for Queria API Workers; it reads public data without a token
   "services": [
     { "binding": "DATA_GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
-    // API キーの照合 (src/keys.ts)。キーなしは IP ごとの試用の上限で数える
+    // API key check (src/keys.ts). Calls without a key are counted against a per-IP trial limit
     { "binding": "KEYS", "service": "queria-api-keys" },
-    // embed の q を引く (src/index.ts の findPlace)
+    // Look up embed's q (findPlace in src/index.ts)
     { "binding": "PLACES", "service": "queria-places" },
   ],
-  // /v1/static の静止画を描くブラウザ (Browser Rendering)
+  // Browser that renders /v1/static images (Browser Rendering)
   "browser": { "binding": "BROWSER" },
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "queria-assets" }],
   "observability": { "enabled": true, "issues": { "enabled": true } },

@@ -37,6 +37,20 @@ console.log(route.properties.minutes, route.properties.distance_m);
 await map.showIsochrone([139.767, 35.681], { minutes: 10 });
 ```
 
+検索欄は失敗しても画面に何も出さず、理由をコンソールに出します。見せ方はページごとに決めてください。
+
+```ts
+import { PlacesError, SearchBox } from "@queria-io/maps";
+
+map.addControl(
+  new SearchBox(map, {
+    onError: (e) => {
+      if (e instanceof PlacesError && e.code === "rate_limited") showToast("混み合っています");
+    },
+  }),
+);
+```
+
 | Google Maps | @queria-io/maps |
 | --- | --- |
 | `new google.maps.Map(el, { center, zoom })` | `new Map(el, { center, zoom, style })` |

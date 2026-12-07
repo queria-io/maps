@@ -11,22 +11,22 @@ maps:
         - httpfs
         - ducklake
         - sqlite
-      # ビルドが公開ストレージを読むときの名乗り。shared/scripts/build-fdl.sh が
-      # queria-build として渡す。無いと data.queria.io の利用統計に
-      # 自分のビルドが利用者として混ざる。
-      # settings: ではなく config_options: — custom_user_agent は接続を開く
-      # ときにしか決められず、SET では変えられない
+      # The name the build uses when reading public storage. shared/scripts/build-fdl.sh
+      # passes it as queria-build. Without it, the build shows up as a user in the
+      # data.queria.io usage statistics.
+      # Use config_options: rather than settings: — custom_user_agent can only be set
+      # when the connection opens, and SET cannot change it
       config_options:
         custom_user_agent: "{{ env_var('QUERIA_USER_AGENT', '') }}"
-      # incremental のモデルが公開中のデータファイルを読むときに、リポジトリのトークンを付ける。
-      # 非公開のデータセットはトークンが無いと 404 になる (shared/scripts/fdl_read.py)
+      # When an incremental model reads the published data files, attach the repository token.
+      # Private datasets return 404 without the token (shared/scripts/fdl_read.py)
       module_paths:
         - shared/scripts
       plugins:
         - module: fdl_read
-      # fdl clone が作った作業場のカタログ (SQLite) に書く。新しいデータファイルは
-      # FDL_DATA_PATH (data.queria.io から取り出したときは手元のフォルダ) に書き、
-      # fdl commit が上げる (shared/scripts/build-fdl.sh)
+      # Write to the catalog (SQLite) of the workspace made by fdl clone. New data files are
+      # written to FDL_DATA_PATH (a local folder when extracted from data.queria.io),
+      # and fdl commit uploads them (shared/scripts/build-fdl.sh)
       attach:
         - path: "ducklake:{{ env_var('FDL_WORKING') }}"
           alias: maps
@@ -35,6 +35,6 @@ maps:
             DATA_PATH: "{{ env_var('FDL_DATA_PATH') }}"
             OVERRIDE_DATA_PATH: true
             META_TYPE: "'sqlite'"
-            # 既定のままだと小さいテーブルがカタログの中に収まり parquet が
-            # 1 つも生成されない。fdl commit はインライン化された行を断るので、常に切る
+            # By default small tables fit inside the catalog and no parquet file is
+            # generated. fdl commit rejects inlined rows, so always flush them out
             DATA_INLINING_ROW_LIMIT: 0

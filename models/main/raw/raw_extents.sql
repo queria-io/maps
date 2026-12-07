@@ -1,4 +1,4 @@
-{# 都道府県・市区町村の範囲 (data/extents.csv、main.py が書く)。書いたままの形 #}
+{# Extents of prefectures and municipalities (data/extents.csv, written by main.py). As written #}
 
 select *
 from read_csv(

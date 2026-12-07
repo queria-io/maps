@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { cloudflareTest } from "@cloudflare/vitest-pool-workers";
 import { defineConfig, type Plugin } from "vitest/config";
 
-/** テストの PMTiles (test/fixture.pmtiles) を ArrayBuffer として import できるようにする */
+/** Lets the test PMTiles (test/fixture.pmtiles) be imported as an ArrayBuffer */
 const pmtilesFixture: Plugin = {
   name: "pmtiles-fixture",
   load(id) {
@@ -18,10 +18,10 @@ export default defineConfig({
     pmtilesFixture,
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
-      // data-gateway・places・キーの照合はテストに無いので置き換える。data-gateway は何も無い応答を返し、
-      // 照合はどの呼び出しも試用として通す (キーの試験は env.KEYS を差し替えて行う)
+      // data-gateway, places and key checks are not in the tests, so replace them. data-gateway returns an empty response,
+      // and the key check passes every call as a trial (key tests swap env.KEYS)
       miniflare: {
-        // places は「東京駅」だけを見つけ、「上限」は上限 (429) で断る
+        // places finds only "東京駅" and rejects "上限" with a limit (429)
         serviceBindings: {
           DATA_GATEWAY: () => new Response("Not Found", { status: 404 }),
           PLACES: (request) => {

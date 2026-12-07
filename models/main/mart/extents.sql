@@ -1,4 +1,4 @@
-{# 都道府県・市区町村の範囲。地域コードから地図の表示範囲を決めるのに使う #}
+{# Extents of prefectures and municipalities. Used to set the map view from an area code #}
 
 select code, west, south, east, north
 from {{ ref('stg_extents') }}

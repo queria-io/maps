@@ -39,5 +39,6 @@ export {
 export { BASE, DIVERGING, LAYER_COLORS, LINE_RAMP, mix, OTHER, PALETTES, RAMP, SERIES, type Palette } from "./palette.js";
 export { placeCard, POI_GROUPS, type PoiGroup, type PoiOptions } from "./poi.js";
 export { SearchBox, type SearchBoxOptions } from "./search.js";
+export { PlacesError } from "@queria-io/client/places";
 export { findIsochrone, findRoute, searchPlaces, PLACES_ORIGIN, ROUTES_ORIGIN, type Isochrone, type Place, type Route, type TravelMode } from "./services.js";
 export { defineElements, QueriaMapElement, QueriaMarkerElement } from "./elements.js";
