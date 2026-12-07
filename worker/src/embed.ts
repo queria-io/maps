@@ -71,6 +71,7 @@ export const embedHtml = (
     zoom: o.zoom ?? (marker ? 15 : 12),
     marker,
     label: found ? found.label : o.q,
+    poi: o.layers.includes("poi"),
   };
   return `<!doctype html>
 <html lang="ja">
@@ -93,13 +94,15 @@ const pin = (lngLat, text) => {
   if (text) m.setPopup(new maplibregl.Popup({ offset: 24 }).setText(text));
 };
 if (c.marker) pin(c.marker, c.label);
-// A place of the poi layer shows its name on click
-map.on("click", "queria-poi", (e) => {
-  const name = e.features?.[0]?.properties?.name;
-  if (name) new maplibregl.Popup({ offset: 8 }).setLngLat(e.lngLat).setText(name).addTo(map);
-});
-map.on("mouseenter", "queria-poi", () => (map.getCanvas().style.cursor = "pointer"));
-map.on("mouseleave", "queria-poi", () => (map.getCanvas().style.cursor = ""));
+// A place of the poi layer shows its name on click. Only with the layer: MapLibre reports an error for each event on a missing one
+if (c.poi) {
+  map.on("click", "queria-poi", (e) => {
+    const name = e.features?.[0]?.properties?.name;
+    if (name) new maplibregl.Popup({ offset: 8 }).setLngLat(e.lngLat).setText(name).addTo(map);
+  });
+  map.on("mouseenter", "queria-poi", () => (map.getCanvas().style.cursor = "pointer"));
+  map.on("mouseleave", "queria-poi", () => (map.getCanvas().style.cursor = ""));
+}
 </script>
 </body>
 </html>`;
