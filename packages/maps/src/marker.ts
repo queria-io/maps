@@ -7,13 +7,15 @@ export type InfoWindowOptions = {
   /** Text, or an element for richer content. Text is shown as it is, not as HTML. */
   content: string | HTMLElement;
   position?: Position;
+  /** Pixels between the position and the window's tip. 24 by default, to clear a marker's pin */
+  offset?: number;
 };
 
 export class InfoWindow {
   readonly popup: Popup;
 
-  constructor({ content, position }: InfoWindowOptions) {
-    this.popup = new maplibregl.Popup({ offset: 24, maxWidth: "280px" });
+  constructor({ content, position, offset = 24 }: InfoWindowOptions) {
+    this.popup = new maplibregl.Popup({ offset, maxWidth: "280px" });
     this.setContent(content);
     if (position) this.popup.setLngLat(lngLat(position));
   }

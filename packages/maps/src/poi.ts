@@ -27,12 +27,14 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, style: string, text?:
   return node;
 };
 
-/** A link that opens in a new tab, for http(s) URLs only */
+/** A link for http(s) URLs, opened in a new tab, and phones. Anything else is plain text */
 const link = (href: string, text: string): HTMLElement => {
   const a = el("a", "color:#1c7ed6;text-decoration:none", text);
-  if (/^https?:\/\//.test(href) || href.startsWith("tel:")) a.href = href;
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
+  if (/^https?:\/\//.test(href)) {
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+  } else if (href.startsWith("tel:")) a.href = href;
   return a;
 };
 
@@ -81,17 +83,22 @@ export const placeCard = (place: Pick<Place, "name"> & Partial<Place>): HTMLElem
 export const watchPoi = (map: Map, { card = true, onClick, onError }: PoiOptions = {}): void => {
   const api = places({ key: map.key, api: PLACES_ORIGIN });
   const m = map.maplibre;
-  const layer = "queria-poi";
-  m.on("mouseenter", layer, () => (m.getCanvas().style.cursor = "pointer"));
-  m.on("mouseleave", layer, () => (m.getCanvas().style.cursor = ""));
-  m.on("click", layer, (e: MapLayerMouseEvent) => {
+  // The dots and, from zoom 16, their names
+  const layers = ["queria-poi", "queria-poi-label"];
+  // Only the last click's details are shown and passed on: an earlier, slower answer is dropped
+  let last = 0;
+  m.on("mouseenter", layers, () => (m.getCanvas().style.cursor = "pointer"));
+  m.on("mouseleave", layers, () => (m.getCanvas().style.cursor = ""));
+  m.on("click", layers, (e: MapLayerMouseEvent) => {
     const feature = e.features?.[0];
     const id = feature?.properties.id;
     const name = feature?.properties.name;
     if (typeof id !== "string" || typeof name !== "string") return;
-    const info = card ? new InfoWindow({ content: placeCard({ name }), position: [e.lngLat.lng, e.lngLat.lat] }).open(map) : null;
+    const click = ++last;
+    const info = card ? new InfoWindow({ content: placeCard({ name }), position: [e.lngLat.lng, e.lngLat.lat], offset: 8 }).open(map) : null;
     api.place(id).then(
       ({ place }) => {
+        if (click !== last) return;
         info?.setContent(placeCard(place));
         onClick?.(place);
       },

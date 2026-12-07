@@ -3,6 +3,7 @@
 import { layers, namedFlavor } from "@protomaps/basemaps";
 import type {
   ExpressionSpecification,
+  FilterSpecification,
   LayerSpecification,
   SourceSpecification,
   StyleSpecification,
@@ -112,6 +113,17 @@ const vectorSource = (
   maxzoom,
   attribution,
 });
+
+/** Kinds of the basemap's own points of interest that the poi layer does not have: kept when it is shown */
+const BASEMAP_POIS_KEPT = [
+  "station",
+  "bus_stop",
+  "ferry_terminal",
+  "peak",
+  "beach",
+  "forest",
+  "marina",
+] as const;
 
 /** The groups of places in the poi tiles, with their colors */
 export const POI_GROUPS = {
@@ -365,12 +377,22 @@ export const mapStyle = (
   if (!basemap || !boundaries) throw new Error("basemap or boundaries is missing");
   const flavor = theme === "photo" ? "dark" : theme;
   const extra = overlays.map((name) => overlay(name, tilesets, poiGroups));
-  // With the poi layer, the basemap's own points of interest (from OpenStreetMap) would show the same places twice
+  // With the poi layer, the basemap's own shops and facilities (from OpenStreetMap) would show the same places twice.
+  // Its stations, stops and natural features are not in the poi layer, so they stay
   const base: LayerSpecification[] = layers("protomaps", namedFlavor(flavor), {
     lang: "ja",
     labelsOnly: theme === "photo",
-  }).filter(
-    (l) => !(overlays.includes("poi") && "source-layer" in l && l["source-layer"] === "pois"),
+  }).map((l) =>
+    overlays.includes("poi") && l.type === "symbol" && l["source-layer"] === "pois"
+      ? {
+          ...l,
+          filter: [
+            "all",
+            l.filter ?? true,
+            ["in", ["get", "kind"], ["literal", [...BASEMAP_POIS_KEPT]]],
+          ] as FilterSpecification,
+        }
+      : l,
   );
   return {
     version: 8,
@@ -402,7 +424,9 @@ export const mapStyle = (
     layers: [
       ...(theme === "photo" ? [photoLayer] : []),
       ...base.filter((l) => l.type !== "symbol"),
-      ...extra.flatMap((o) => o.layers),
+      // Every overlay's shapes go under every overlay's labels, so a later overlay does not cover the poi names
+      ...extra.flatMap((o) => o.layers).filter((l) => l.type !== "symbol"),
+      ...extra.flatMap((o) => o.layers).filter((l) => l.type === "symbol"),
       ...base.filter((l) => l.type === "symbol"),
     ],
   };

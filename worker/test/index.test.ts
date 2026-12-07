@@ -300,8 +300,20 @@ describe("Tiles of dataset assets", () => {
       ["literal", ["food", "medical"]],
     ]);
     expect(style.layers.some((l) => l.id === "queria-poi-label")).toBe(true);
-    expect(style.layers.some((l) => l["source-layer"] === "pois")).toBe(false);
+    // The basemap keeps its stations and natural features, and leaves its shops to the poi layer
+    const pois = style.layers.find((l) => l["source-layer"] === "pois");
+    const kept = (pois?.filter as [string, unknown, [string, unknown, [string, string[]]]]).at(
+      -1,
+    ) as [string, unknown, [string, string[]]];
+    expect(kept[2][1]).toContain("station");
+    expect(kept[2][1]).not.toContain("restaurant");
     expect((await fetchMaps("/v1/styles/light.json?layers=poi&poi=nothing")).status).toBe(400);
+    // A later overlay does not cover the poi names
+    const flood = (await (await fetchMaps("/v1/styles/light.json?layers=poi,flood")).json()) as {
+      layers: { id: string }[];
+    };
+    const ids = flood.layers.map((l) => l.id);
+    expect(ids.indexOf("queria-flood")).toBeLessThan(ids.indexOf("queria-poi-label"));
   });
 
   it("unknown layers is 400, layers with no tileset is 502", async () => {
