@@ -16,7 +16,8 @@ export type MapStyle = "light" | "dark" | "photo";
  * Public data of Japan to lay over the map, under the labels: zoning (用途地域), land_price (地価公示・地価調査),
  * mesh_250m (population per 250 m mesh), poi (shops and facilities of places.queria.io, more as you zoom in),
  * flood (洪水浸水想定区域), tsunami_inundation (津波浸水想定), storm_surge_inundation (高潮浸水想定区域),
- * pluvial_flood_inundation (内水浸水想定区域), landslide_hazard_area (土砂災害警戒区域) and large_fill_area (大規模盛土造成地)
+ * pluvial_flood_inundation (内水浸水想定区域), landslide_hazard_area (土砂災害警戒区域), large_fill_area (大規模盛土造成地)
+ * and location_optimization (立地適正化計画の誘導区域)
  */
 export const PUBLIC_LAYERS = [
   "zoning",
@@ -29,6 +30,7 @@ export const PUBLIC_LAYERS = [
   "pluvial_flood_inundation",
   "landslide_hazard_area",
   "large_fill_area",
+  "location_optimization",
 ] as const;
 export type PublicLayer = (typeof PUBLIC_LAYERS)[number];
 

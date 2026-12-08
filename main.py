@@ -159,9 +159,26 @@ DATASET_TILESETS = (
             "low_lying_area": ["prefecture_code", "max_inundation_depth_m"],
         },
     ),
+    (
+        # The city planning decisions other than use districts, which the zoning tileset has
+        "mlit_city_planning", "mlit", "city_planning", 8, 14,
+        ["--coalesce-smallest-as-needed", "--drop-smallest-as-needed", "--detect-shared-borders"],
+        {
+            "areas": ["layer", "type_code", "city_code"],
+            "districts": ["layer", "name", "city_code"],
+            "district_plans": ["name", "city_code"],
+            "facilities": ["layer", "name", "city_code"],
+            "land_readjustment": ["name", "city_code"],
+            "location_optimization": ["layer", "type_code", "city_code"],
+            "roads": ["type_code", "city_code"],
+        },
+    ),
 )  # fmt: skip
+# FlatGeobuf geometry type by ST_Dimension
+MULTI = {0: "MULTIPOINT", 1: "MULTILINESTRING", 2: "MULTIPOLYGON"}
 DATASET_ATTRIBUTION = {
     "nlftp": '<a href="https://nlftp.mlit.go.jp/ksj/">National Land Numerical Information (MLIT)</a>',
+    "mlit": OVERLAY_ATTRIBUTION["zoning"],
 }
 
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
@@ -259,7 +276,7 @@ def overlay(name: str, datasets: list[str], sql: str, minzoom: int, maxzoom: int
 
 
 def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom: int, args: list[str], tables: dict):
-    """Make one tileset of the tables of a schema of a Queria dataset, a layer per table. The tables hold areas"""
+    """Make one tileset of the tables of a schema of a Queria dataset, a layer per table"""
 
     def make() -> tuple[Path, dict]:
         con = duckdb.connect()
@@ -269,16 +286,21 @@ def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom:
         layers = []
         for table, columns in tables.items():
             logger.info("%s: %s.%s.%s", name, dataset, schema, table)
-            # FlatGeobuf, as GeoJSON of millions of areas takes many times the space. tippecanoe reads one
-            # geometry type only, so areas are all made 2D multipolygons (the polygons of a geometry collection kept).
+            # FlatGeobuf, as GeoJSON of millions of areas takes many times the space. tippecanoe reads one geometry
+            # type only, so all are made 2D multi-geometries of the table's kind (points, lines or areas, as its first
+            # shape), and the parts of that kind kept from a geometry collection.
             # In the table's own order (DuckDB keeps it): sorting millions of areas with their shapes takes too much memory
+            source = f"{dataset}.{schema}.{table}"
+            [(dimension,)] = con.sql(
+                f"SELECT ST_Dimension(geometry) FROM {source} WHERE geometry IS NOT NULL LIMIT 1"
+            ).fetchall()
             fgb = DATA / f"{name}.{table}.fgb"
             con.sql(f"""COPY (
                 SELECT * FROM (
-                    SELECT {", ".join(columns)}, ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, 3))) AS geometry
-                    FROM {dataset}.{schema}.{table} WHERE geometry IS NOT NULL
+                    SELECT {", ".join(columns)}, ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, {dimension + 1}))) AS geometry
+                    FROM {source} WHERE geometry IS NOT NULL
                 ) WHERE NOT ST_IsEmpty(geometry)
-            ) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE 'MULTIPOLYGON')""")
+            ) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE '{MULTI[dimension]}')""")
             layers.append(fgb)
         out = DATA / f"{name}.pmtiles"
         run(

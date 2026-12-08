@@ -218,6 +218,7 @@ describe("Tiles of dataset assets", () => {
         ["zoning", { name: "zoning", sha256: "d".repeat(64) }],
         ["poi", { name: "poi", sha256: "e".repeat(64) }],
         ["nlftp_hazard", { name: "nlftp_hazard", sha256: "f".repeat(64) }],
+        ["mlit_city_planning", { name: "mlit_city_planning", sha256: "9".repeat(64) }],
       ]),
     extents: async () => ({ "13": [136.0692, 20.4253, 153.9867, 35.8984] }),
   }));
@@ -379,6 +380,22 @@ describe("Tiles of dataset assets", () => {
     const layer = (id: string) => style.layers.find((l) => l.id === id)?.["source-layer"];
     expect(layer("queria-tsunami_inundation")).toBe("tsunami_inundation");
     expect(layer("queria-landslide_hazard_area")).toBe("landslide_hazard_area");
+  });
+
+  it("location_optimization reads the mlit_city_planning tileset", async () => {
+    const style = (await (
+      await fetchMaps("/v1/styles/light.json?layers=location_optimization")
+    ).json()) as {
+      sources: Record<string, { tiles?: string[]; minzoom?: number }>;
+      layers: { id: string; "source-layer"?: string }[];
+    };
+    expect(style.sources["queria-mlit_city_planning"].tiles).toEqual([
+      `https://maps.queria.io/v1/tiles/mlit_city_planning/${"9".repeat(64)}/{z}/{x}/{y}.mvt`,
+    ]);
+    expect(style.sources["queria-mlit_city_planning"].minzoom).toBe(8);
+    expect(
+      style.layers.find((l) => l.id === "queria-location_optimization")?.["source-layer"],
+    ).toBe("location_optimization");
   });
 
   it("unknown layers is 400, layers with no tileset is 502", async () => {

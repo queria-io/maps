@@ -49,21 +49,27 @@ const MESH = link(
 const POI = link("https://queria.io/datasets/queria/places", "Queria Places");
 const NLFTP = link("https://nlftp.mlit.go.jp/ksj/", "National Land Numerical Information (MLIT)");
 
-/**
- * Hazard overlays, each a layer (named after its table) of the nlftp_hazard tileset.
- * flood keeps its short name; the others are named after their tables
- */
-const HAZARDS = {
-  flood: "flood_inundation",
-  tsunami_inundation: "tsunami_inundation",
-  storm_surge_inundation: "storm_surge_inundation",
-  pluvial_flood_inundation: "pluvial_flood_inundation",
-  landslide_hazard_area: "landslide_hazard_area",
-  large_fill_area: "large_fill_area",
+/** Tilesets made of whole datasets (main.py's DATASET_TILESETS), a layer per table: zoom range and attribution */
+const DATASET_TILESETS = {
+  nlftp_hazard: { zooms: [10, 14], attribution: NLFTP },
+  mlit_city_planning: { zooms: [8, 14], attribution: ZONING },
 } as const;
-type Hazard = keyof typeof HAZARDS;
-const HAZARD_TILESET = "nlftp_hazard";
-const HAZARD_ZOOMS = [10, 14] as const;
+type DatasetTileset = keyof typeof DATASET_TILESETS;
+
+/**
+ * Overlays drawn from a layer of those tilesets: the tileset and the layer (the table's name).
+ * Each is named after its table, but flood keeps its first name
+ */
+const DATASET_LAYERS = {
+  flood: ["nlftp_hazard", "flood_inundation"],
+  tsunami_inundation: ["nlftp_hazard", "tsunami_inundation"],
+  storm_surge_inundation: ["nlftp_hazard", "storm_surge_inundation"],
+  pluvial_flood_inundation: ["nlftp_hazard", "pluvial_flood_inundation"],
+  landslide_hazard_area: ["nlftp_hazard", "landslide_hazard_area"],
+  large_fill_area: ["nlftp_hazard", "large_fill_area"],
+  location_optimization: ["mlit_city_planning", "location_optimization"],
+} as const satisfies Record<string, readonly [DatasetTileset, string]>;
+type DatasetLayer = keyof typeof DATASET_LAYERS;
 
 /** Public data to overlay on the basemap. Stacked from the bottom in the order listed in ?layers= */
 export const OVERLAYS = [
@@ -71,11 +77,11 @@ export const OVERLAYS = [
   "land_price",
   "mesh_250m",
   "poi",
-  ...(Object.keys(HAZARDS) as Hazard[]),
+  ...(Object.keys(DATASET_LAYERS) as DatasetLayer[]),
 ] as const;
 export type Overlay = (typeof OVERLAYS)[number];
 
-const isHazard = (name: Overlay): name is Hazard => Object.hasOwn(HAZARDS, name);
+const isDatasetLayer = (name: Overlay): name is DatasetLayer => Object.hasOwn(DATASET_LAYERS, name);
 
 /** Colors of inundation depth (m), from the shallowest, as on the hazard maps of MLIT */
 const DEPTH_COLORS = ["#f7f5a9", "#ffd8c0", "#ffb7b7", "#ff9191", "#f285c9", "#dc7adc"] as const;
@@ -92,8 +98,8 @@ const depthColor = (
   ...steps.flatMap((m, i) => [m, DEPTH_COLORS[i + 1]]),
 ];
 
-/** Fill color of each hazard layer, from the codes and values of its table */
-const HAZARD_COLOR: Record<Hazard, ExpressionSpecification> = {
+/** Fill color of each of those overlays, from the codes and values of its table */
+const DATASET_LAYER_COLOR: Record<DatasetLayer, ExpressionSpecification> = {
   // depth_rank 1-6: under 0.5 m, 0.5-3, 3-5, 5-10, 10-20, 20 m and over
   flood: depthColor(["get", "depth_rank"], [2, 3, 4, 5, 6]),
   tsunami_inundation: depthColor(["coalesce", ["get", "depth_min_m"], 0], DEPTH_STEPS),
@@ -103,32 +109,43 @@ const HAZARD_COLOR: Record<Hazard, ExpressionSpecification> = {
   landslide_hazard_area: ["match", ["get", "zone_code"], [2, 4], "#e8503a", "#f5d33f"],
   // fill_type_code 1 valley fill, 2 side-hill fill
   large_fill_area: ["match", ["get", "fill_type_code"], "1", "#8c6d31", "2", "#bd9e39", "#a0a0a0"],
+  // type_code 31 residence promotion area, 32 urban function promotion area, 22 residence adjustment area.
+  // The whole plan area (0) is left clear, with its outline from zoom 13
+  location_optimization: [
+    "match",
+    ["get", "type_code"],
+    31,
+    "#7cb9e8",
+    32,
+    "#e8709a",
+    22,
+    "#b0b0b0",
+    "rgba(0,0,0,0)",
+  ],
 };
 
-const hazardOverlay = (
-  name: Hazard,
+const datasetLayerOverlay = (
+  name: DatasetLayer,
   tilesets: ReadonlyMap<string, Tileset>,
 ): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
-  const tileset = tilesets.get(HAZARD_TILESET);
-  if (!tileset) throw new Error(`${HAZARD_TILESET} is missing`);
-  const source = `queria-${HAZARD_TILESET}`;
+  const [tilesetName, layer] = DATASET_LAYERS[name];
+  const tileset = tilesets.get(tilesetName);
+  if (!tileset) throw new Error(`${tilesetName} is missing`);
+  const { zooms, attribution } = DATASET_TILESETS[tilesetName];
+  const source = `queria-${tilesetName}`;
   const id = `queria-${name}`;
-  const common = { source, "source-layer": HAZARDS[name] };
+  const common = { source, "source-layer": layer };
+  const color = DATASET_LAYER_COLOR[name];
   return {
-    sources: { [source]: vectorSource(HAZARD_TILESET, tileset, ...HAZARD_ZOOMS, NLFTP) },
+    sources: { [source]: vectorSource(tilesetName, tileset, zooms[0], zooms[1], attribution) },
     layers: [
-      {
-        id,
-        type: "fill",
-        ...common,
-        paint: { "fill-color": HAZARD_COLOR[name], "fill-opacity": 0.6 },
-      },
+      { id, type: "fill", ...common, paint: { "fill-color": color, "fill-opacity": 0.6 } },
       {
         id: `${id}-line`,
         type: "line",
         ...common,
         minzoom: 13,
-        paint: { "line-color": HAZARD_COLOR[name], "line-width": 0.5 },
+        paint: { "line-color": "#666666", "line-width": 0.5, "line-opacity": 0.5 },
       },
     ],
   };
@@ -304,7 +321,7 @@ const overlay = (
   poiGroups: readonly PoiGroup[],
 ): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
   const id = `queria-${name}`;
-  if (isHazard(name)) return hazardOverlay(name, tilesets);
+  if (isDatasetLayer(name)) return datasetLayerOverlay(name, tilesets);
   const tileset = tilesets.get(name);
   if (!tileset) throw new Error(`${name} is missing`);
   if (name === "poi") {
