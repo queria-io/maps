@@ -14,10 +14,22 @@ export type MapStyle = "light" | "dark" | "photo";
 
 /**
  * Public data of Japan to lay over the map, under the labels: zoning (用途地域), land_price (地価公示・地価調査),
- * mesh_250m (population per 250 m mesh), poi (shops and facilities of places.queria.io, more as you zoom in) and
- * flood (洪水浸水想定区域)
+ * mesh_250m (population per 250 m mesh), poi (shops and facilities of places.queria.io, more as you zoom in),
+ * flood (洪水浸水想定区域), tsunami_inundation (津波浸水想定), storm_surge_inundation (高潮浸水想定区域),
+ * pluvial_flood_inundation (内水浸水想定区域), landslide_hazard_area (土砂災害警戒区域) and large_fill_area (大規模盛土造成地)
  */
-export const PUBLIC_LAYERS = ["zoning", "land_price", "mesh_250m", "poi", "flood"] as const;
+export const PUBLIC_LAYERS = [
+  "zoning",
+  "land_price",
+  "mesh_250m",
+  "poi",
+  "flood",
+  "tsunami_inundation",
+  "storm_surge_inundation",
+  "pluvial_flood_inundation",
+  "landslide_hazard_area",
+  "large_fill_area",
+] as const;
 export type PublicLayer = (typeof PUBLIC_LAYERS)[number];
 
 export const isPublicLayer = (name: string): name is PublicLayer => (PUBLIC_LAYERS as readonly string[]).includes(name);

@@ -47,14 +47,92 @@ const MESH = link(
   "2020 Population Census (Statistics Bureau of Japan)",
 );
 const POI = link("https://queria.io/datasets/queria/places", "Queria Places");
-const FLOOD = link(
-  "https://disaportal.gsi.go.jp/hazardmap/copyright/opendata.html",
-  "Hazard Map Portal Site (Flood Inundation Areas)",
-);
+const NLFTP = link("https://nlftp.mlit.go.jp/ksj/", "National Land Numerical Information (MLIT)");
+
+/**
+ * Hazard overlays, each a layer (named after its table) of the nlftp_hazard tileset.
+ * flood keeps its short name; the others are named after their tables
+ */
+const HAZARDS = {
+  flood: "flood_inundation",
+  tsunami_inundation: "tsunami_inundation",
+  storm_surge_inundation: "storm_surge_inundation",
+  pluvial_flood_inundation: "pluvial_flood_inundation",
+  landslide_hazard_area: "landslide_hazard_area",
+  large_fill_area: "large_fill_area",
+} as const;
+type Hazard = keyof typeof HAZARDS;
+const HAZARD_TILESET = "nlftp_hazard";
+const HAZARD_ZOOMS = [10, 14] as const;
 
 /** Public data to overlay on the basemap. Stacked from the bottom in the order listed in ?layers= */
-export const OVERLAYS = ["zoning", "land_price", "mesh_250m", "poi", "flood"] as const;
+export const OVERLAYS = [
+  "zoning",
+  "land_price",
+  "mesh_250m",
+  "poi",
+  ...(Object.keys(HAZARDS) as Hazard[]),
+] as const;
 export type Overlay = (typeof OVERLAYS)[number];
+
+const isHazard = (name: Overlay): name is Hazard => Object.hasOwn(HAZARDS, name);
+
+/** Colors of inundation depth (m), from the shallowest, as on the hazard maps of MLIT */
+const DEPTH_COLORS = ["#f7f5a9", "#ffd8c0", "#ffb7b7", "#ff9191", "#f285c9", "#dc7adc"] as const;
+/** Lower bounds (m) of the depth colors after the first */
+const DEPTH_STEPS = [0.5, 3, 5, 10, 20] as const;
+
+const depthColor = (
+  depth: ExpressionSpecification,
+  steps: readonly number[],
+): ExpressionSpecification => [
+  "step",
+  depth,
+  DEPTH_COLORS[0],
+  ...steps.flatMap((m, i) => [m, DEPTH_COLORS[i + 1]]),
+];
+
+/** Fill color of each hazard layer, from the codes and values of its table */
+const HAZARD_COLOR: Record<Hazard, ExpressionSpecification> = {
+  // depth_rank 1-6: under 0.5 m, 0.5-3, 3-5, 5-10, 10-20, 20 m and over
+  flood: depthColor(["get", "depth_rank"], [2, 3, 4, 5, 6]),
+  tsunami_inundation: depthColor(["coalesce", ["get", "depth_min_m"], 0], DEPTH_STEPS),
+  storm_surge_inundation: depthColor(["coalesce", ["get", "depth_min_m"], 0], DEPTH_STEPS),
+  pluvial_flood_inundation: depthColor(["coalesce", ["get", "depth_min_m"], 0], DEPTH_STEPS),
+  // zone_code 1 and 3 are warning zones, 2 and 4 special warning zones
+  landslide_hazard_area: ["match", ["get", "zone_code"], [2, 4], "#e8503a", "#f5d33f"],
+  // fill_type_code 1 valley fill, 2 side-hill fill
+  large_fill_area: ["match", ["get", "fill_type_code"], "1", "#8c6d31", "2", "#bd9e39", "#a0a0a0"],
+};
+
+const hazardOverlay = (
+  name: Hazard,
+  tilesets: ReadonlyMap<string, Tileset>,
+): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
+  const tileset = tilesets.get(HAZARD_TILESET);
+  if (!tileset) throw new Error(`${HAZARD_TILESET} is missing`);
+  const source = `queria-${HAZARD_TILESET}`;
+  const id = `queria-${name}`;
+  const common = { source, "source-layer": HAZARDS[name] };
+  return {
+    sources: { [source]: vectorSource(HAZARD_TILESET, tileset, ...HAZARD_ZOOMS, NLFTP) },
+    layers: [
+      {
+        id,
+        type: "fill",
+        ...common,
+        paint: { "fill-color": HAZARD_COLOR[name], "fill-opacity": 0.6 },
+      },
+      {
+        id: `${id}-line`,
+        type: "line",
+        ...common,
+        minzoom: 13,
+        paint: { "line-color": HAZARD_COLOR[name], "line-width": 0.5 },
+      },
+    ],
+  };
+};
 
 /** Read the layers value (comma-separated). Return the reason if there is an unknown name */
 export const parseOverlays = (value: string | null): Overlay[] | string => {
@@ -226,23 +304,7 @@ const overlay = (
   poiGroups: readonly PoiGroup[],
 ): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
   const id = `queria-${name}`;
-  if (name === "flood") {
-    // Flood data is read directly from the GSI server (Hazard Map Portal tiles may be used with attribution)
-    const source: SourceSpecification = {
-      type: "raster",
-      tiles: [
-        "https://disaportaldata.gsi.go.jp/raster/01_flood_l2_shinsuishin_data/{z}/{x}/{y}.png",
-      ],
-      tileSize: 256,
-      minzoom: 2,
-      maxzoom: 17,
-      attribution: FLOOD,
-    };
-    return {
-      sources: { [id]: source },
-      layers: [{ id, type: "raster", source: id, paint: { "raster-opacity": 0.7 } }],
-    };
-  }
+  if (isHazard(name)) return hazardOverlay(name, tilesets);
   const tileset = tilesets.get(name);
   if (!tileset) throw new Error(`${name} is missing`);
   if (name === "poi") {

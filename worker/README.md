@@ -5,7 +5,7 @@ maps.queria.io の Worker。Queria の maps データセット（このリポジ
 ## URL
 
 ```
-https://maps.queria.io/v1/styles/{light,dark,photo}.json?layers=<zoning,land_price,mesh_250m,poi,flood>&poi=<food,medical,…>
+https://maps.queria.io/v1/styles/{light,dark,photo}.json?layers=<zoning,land_price,mesh_250m,poi,flood,tsunami_inundation,…>&poi=<food,medical,…>
 https://maps.queria.io/v1/tilesets/<タイルセット名>.json
 https://maps.queria.io/v1/extents.json
 https://maps.queria.io/v1/tiles/<タイルセット名>/<sha256>/<z>/<x>/<y>.mvt
@@ -22,7 +22,11 @@ https://maps.queria.io/v1/sprites/<名前>
   - `land_price`: 地価公示・地価調査の最新の年の地点（ズーム 8〜）。価格（円/㎡）で色を変える
   - `mesh_250m`: 250m メッシュの人口（ズーム 9〜、令和2年国勢調査）
   - `poi`: 店と施設（places.queria.io の場所）。業種ごとの色と絵柄の丸いアイコン（絵柄は [Maki](https://github.com/mapbox/maki)、CC0）で、ズーム 15 から横に同じ色で名前を出す。重なる場所は大きい施設を残して隠す。ズーム 10 から病院・大学・百貨店など、12 からチェーン・学校・スーパーなど、14 から全部（店の多い都心は 14・15 では間引き、16 で全部）。`poi=food,medical` のように業種で絞れる（food・grocery・retail・medical・care・education・public・lodging・leisure・beauty・finance・auto・services・other・facility）。facility は人のいない設備（ATM・駐車場・宅配ロッカー・自動販売機など）で、`poi=` で名指ししたときだけ出す。背景地図の OpenStreetMap の店のアイコンは出さない。アイコンの画像は `/v1/sprites/poi` で Worker が返す（`scripts/poi-sprite.mjs` で作る）
-  - `flood`: 洪水浸水想定区域（想定最大規模）。ハザードマップポータルサイトのタイルを国土地理院のサーバーから直接読む
+  - `flood`: 洪水浸水想定区域（想定最大規模）。タイルセット `nlftp_hazard` のレイヤー `flood_inundation` を浸水深のランクで塗る
+  - `tsunami_inundation`・`storm_surge_inundation`・`pluvial_flood_inundation`: 津波・高潮・内水の浸水想定。`nlftp_hazard` の同じ名前のレイヤーを浸水深で塗る（色は国交省のハザードマップと同じ段階）
+  - `landslide_hazard_area`: 土砂災害警戒区域（黄）と特別警戒区域（赤）
+  - `large_fill_area`: 大規模盛土造成地（谷埋め型・腹付け型）
+  - `nlftp_hazard` のレイヤーはどれもズーム 10 から。`nlftp_hazard` にはほかに多段階の浸水想定・急傾斜地崩壊危険区域・地すべり防止区域・砂防指定地・災害危険区域・低地（凹地）のレイヤーがあり、スタイルには入れていない。TileJSON から読んで自分で塗れる
 - `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places の呼び出しは要求のキーと IP で数える（キャッシュに当たったページは places を呼ばない）。places が断った・答えなかったページはピンなしで返し、キャッシュに置かない。地図はブラウザの MapLibre が描く。`layers=poi` の店は押すと名前を出す。引数が読めなければ 400
 - `/v1/static` は地図の PNG。Cloudflare の Browser Rendering で MapLibre に描かせて撮る。大きさは 50〜1280、ピンは 50 個まで。同じ URL は 30 日キャッシュする
 - `/v1/tilesets/<タイルセット名>.json` は TileJSON 3.0.0。`tiles` は今のファイルの `<sha256>` 入りの URL を指す。データセットの main が進めば、デプロイなしで新しいファイルを指す
