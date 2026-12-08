@@ -177,7 +177,7 @@ DATASET_TILESETS = (
         },
     ),
     (
-        # Points: all kept from zoom 12, the densest dropped below it where a tile gets too big
+        # Points: all kept at every zoom (-r1), the densest dropped only where a tile gets too big
         "nlftp_facility", "nlftp", "facility", 10, 14, ["-r1", "--drop-densest-as-needed"],
         {
             "medical_institution": ["medical_class_code", "institution_name", "bed_count"],
