@@ -22,7 +22,7 @@ jobs:
     uses: queria-io/dataset-shared/.github/workflows/sync.yml@main
     with:
       dataset_name: maps
-      # The hazard areas of nlftp (nlftp_hazard) take most of it: about 20 GB written and 2 hours of tiling
+      # The hazard areas of nlftp (nlftp_hazard) take most of it: about 22 GB written and over an hour of tiling
       timeout_minutes: 240
       free_disk: true
     secrets:

@@ -87,6 +87,8 @@ const DATASET_LAYERS = {
   mesh_100m: ["nlftp_landuse", "mesh_100m", "fill"],
 } as const satisfies Record<string, readonly [DatasetTileset, string, Mark]>;
 type DatasetLayer = keyof typeof DATASET_LAYERS;
+/** Layers that start at a higher zoom than their tileset (main.py tiles flood_inundation from zoom 12) */
+const DATASET_LAYER_MINZOOM: Partial<Record<DatasetLayer, number>> = { flood: 12 };
 
 /** Public data to overlay on the basemap. Stacked from the bottom in the order listed in ?layers= */
 export const OVERLAYS = [
@@ -206,7 +208,8 @@ const datasetLayerOverlay = (
   const { zooms, attribution } = DATASET_TILESETS[tilesetName];
   const source = `queria-${tilesetName}`;
   const id = `queria-${name}`;
-  const common = { source, "source-layer": layer };
+  const minzoom = DATASET_LAYER_MINZOOM[name];
+  const common = { source, "source-layer": layer, ...(minzoom === undefined ? {} : { minzoom }) };
   const color = DATASET_LAYER_COLOR[name];
   const layers: LayerSpecification[] =
     mark === "circle"

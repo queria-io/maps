@@ -137,14 +137,17 @@ OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "-P", "-q"]
 AREAS = ["--coalesce-smallest-as-needed", "--drop-smallest-as-needed", "--detect-shared-borders"]
 # Tilesets of whole datasets: one per source dataset, named <dataset>_<schema>. Each table becomes a layer of the
 # same name, with the columns listed (the table's own codes and values, as named there), so a click can look the
-# feature up in the table. Tileset name, dataset, schema, min and max zoom, extra tippecanoe arguments, tables
+# feature up in the table. Tileset name, dataset, schema, min and max zoom, extra tippecanoe arguments, tables.
+# A table given as (columns, min zoom, max zoom, tippecanoe arguments) is tiled on its own and joined in
 DATASET_TILESETS = (
     (
         # From zoom 10: below it the tiles of the whole country do not fit even with the smallest areas dropped
         "nlftp_hazard", "nlftp", "hazard", 10, 14,
         AREAS,
         {
-            "flood_inundation": ["river_code", "river_name", "depth_rank"],
+            # Tens of millions of small areas: keeping each tile to 500 KB takes hours of retries from zoom 10.
+            # So they are tiled on their own from zoom 12, with no tile size limit (the largest tile is about 2.6 MB)
+            "flood_inundation": (["river_code", "river_name", "depth_rank"], 12, 14, ["--no-tile-size-limit", "--detect-shared-borders"]),
             "multi_stage_flood_inundation": [
                 "river_system_code", "rainfall_probability_denominator", "depth_rank_6", "depth_min_m", "depth_max_m",
             ],
@@ -212,6 +215,8 @@ DATASET_TILESETS = (
         {"mesh_100m": ["mesh_code", "landuse_code"]},
     ),
 )  # fmt: skip
+# tippecanoe attribute types (-T) by DuckDB column type
+TIPPECANOE_TYPES = {"INTEGER": "int", "BIGINT": "int", "DOUBLE": "float", "BOOLEAN": "bool"}
 # FlatGeobuf geometry type by ST_Dimension
 MULTI = {0: "MULTIPOINT", 1: "MULTILINESTRING", 2: "MULTIPOLYGON"}
 DATASET_ATTRIBUTION = {
@@ -321,9 +326,10 @@ def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom:
         con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
         con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
         con.sql("SET geometry_always_xy = true")
-        layers = []
-        for table, columns in tables.items():
+        files, types = {}, {}
+        for table, spec in tables.items():
             logger.info("%s: %s.%s.%s", name, dataset, schema, table)
+            columns = spec if isinstance(spec, list) else spec[0]
             # FlatGeobuf, as GeoJSON of millions of areas takes many times the space. tippecanoe reads one geometry
             # type only, so all are made 2D multi-geometries of the table's kind (points, lines or areas, as its first
             # shape), and the parts of that kind kept from a geometry collection.
@@ -339,15 +345,38 @@ def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom:
                     FROM {source} WHERE geometry IS NOT NULL
                 ) WHERE NOT ST_IsEmpty(geometry)
             ) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE '{MULTI[dimension]}')""")
-            layers.append(fgb)
-        out = DATA / f"{name}.pmtiles"
-        run(
-            "tippecanoe", *OVERLAY_TIPPECANOE, *args, "-o", str(out), "-n", name, "-A", DATASET_ATTRIBUTION[dataset],
-            f"-Z{minzoom}", f"-z{maxzoom}",
-            *(f"-L{json.dumps({'file': str(f), 'layer': f.name.split('.')[1]})}" for f in layers),
-        )  # fmt: skip
-        for f in layers:
+            files[table] = fgb
+            # tippecanoe reads the integers of FlatGeobuf as strings, so the numeric columns are typed again
+            relation = con.sql(f"SELECT {', '.join(columns)} FROM {source} LIMIT 0")
+            types.update(
+                (column, TIPPECANOE_TYPES[str(kind)])
+                for column, kind in zip(relation.columns, relation.types)
+                if str(kind) in TIPPECANOE_TYPES
+            )
+        # One tippecanoe run for the tables with the tileset's zooms, and one for each table with its own
+        runs = [
+            (minzoom, maxzoom, args, [t for t, spec in tables.items() if isinstance(spec, list)]),
+            *((*spec[1:], [t]) for t, spec in tables.items() if not isinstance(spec, list)),
+        ]
+        parts = []
+        for i, (low, high, extra, names) in enumerate(r for r in runs if r[3]):
+            part = DATA / f"{name}.{i}.pmtiles"
+            run(
+                "tippecanoe", *OVERLAY_TIPPECANOE, *extra, "-o", str(part), f"-Z{low}", f"-z{high}",
+                *(f"-T{column}:{kind}" for column, kind in sorted(types.items())),
+                *(f"-L{json.dumps({'file': str(files[t]), 'layer': t})}" for t in names),
+            )  # fmt: skip
+            parts.append(part)
+        for f in files.values():
             f.unlink()
+        out = DATA / f"{name}.pmtiles"
+        # Zoom ranges differ per part, so a "mismatched maxzooms" warning may appear; this is intended
+        run(
+            "tile-join", "--force", "-q", "--no-tile-size-limit", "-n", name, "-N", "",
+            "-A", DATASET_ATTRIBUTION[dataset], "-o", str(out), *map(str, parts),
+        )  # fmt: skip
+        for part in parts:
+            part.unlink()
         return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": [OVERLAY_SOURCES[dataset]]}
 
     return make

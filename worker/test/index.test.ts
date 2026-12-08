@@ -302,8 +302,12 @@ describe("Tiles of dataset assets", () => {
       `https://maps.queria.io/v1/tiles/zoning/${"d".repeat(64)}/{z}/{x}/{y}.mvt`,
     ]);
     // flood is the flood_inundation layer of the nlftp_hazard tileset
-    const flood = style.layers.find((l) => l.id === "queria-flood") as { "source-layer"?: string };
+    const flood = style.layers.find((l) => l.id === "queria-flood") as {
+      "source-layer"?: string;
+      minzoom?: number;
+    };
     expect(flood["source-layer"]).toBe("flood_inundation");
+    expect(flood.minzoom).toBe(12);
     const ids = style.layers.map((l) => l.id);
     const firstSymbol = style.layers.findIndex((l) => l.type === "symbol");
     expect(ids.indexOf("queria-zoning")).toBeLessThan(ids.indexOf("queria-flood"));

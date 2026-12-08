@@ -22,7 +22,7 @@ https://maps.queria.io/v1/sprites/<名前>
   - `land_price`: 地価公示・地価調査の最新の年の地点（ズーム 8〜）。価格（円/㎡）で色を変える
   - `mesh_250m`: 250m メッシュの人口（ズーム 9〜、令和2年国勢調査）
   - `poi`: 店と施設（places.queria.io の場所）。業種ごとの色と絵柄の丸いアイコン（絵柄は [Maki](https://github.com/mapbox/maki)、CC0）で、ズーム 15 から横に同じ色で名前を出す。重なる場所は大きい施設を残して隠す。ズーム 10 から病院・大学・百貨店など、12 からチェーン・学校・スーパーなど、14 から全部（店の多い都心は 14・15 では間引き、16 で全部）。`poi=food,medical` のように業種で絞れる（food・grocery・retail・medical・care・education・public・lodging・leisure・beauty・finance・auto・services・other・facility）。facility は人のいない設備（ATM・駐車場・宅配ロッカー・自動販売機など）で、`poi=` で名指ししたときだけ出す。背景地図の OpenStreetMap の店のアイコンは出さない。アイコンの画像は `/v1/sprites/poi` で Worker が返す（`scripts/poi-sprite.mjs` で作る）
-  - `flood`: 洪水浸水想定区域（想定最大規模）。タイルセット `nlftp_hazard` のレイヤー `flood_inundation` を浸水深のランクで塗る
+  - `flood`: 洪水浸水想定区域（想定最大規模）。タイルセット `nlftp_hazard` のレイヤー `flood_inundation` を浸水深のランクで塗る（区域が細かく多いので、ズーム 12 から）
   - `tsunami_inundation`・`storm_surge_inundation`・`pluvial_flood_inundation`: 津波・高潮・内水の浸水想定。`nlftp_hazard` の同じ名前のレイヤーを浸水深で塗る（色は国交省のハザードマップと同じ段階）
   - `landslide_hazard_area`: 土砂災害警戒区域（黄）と特別警戒区域（赤）
   - `large_fill_area`: 大規模盛土造成地（谷埋め型・腹付け型）
