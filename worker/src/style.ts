@@ -89,6 +89,14 @@ const DATASET_LAYERS = {
 type DatasetLayer = keyof typeof DATASET_LAYERS;
 /** Layers that start at a higher zoom than their tileset (main.py tiles flood_inundation from zoom 12) */
 const DATASET_LAYER_MINZOOM: Partial<Record<DatasetLayer, number>> = { flood: 12 };
+/** Areas of different rivers or scenarios overlap: the deeper is drawn on top */
+const DATASET_LAYER_SORT: Partial<Record<DatasetLayer, ExpressionSpecification>> = {
+  flood: ["get", "depth_rank"],
+  tsunami_inundation: ["coalesce", ["get", "depth_min_m"], 0],
+  storm_surge_inundation: ["coalesce", ["get", "depth_min_m"], 0],
+  pluvial_flood_inundation: ["coalesce", ["get", "depth_min_m"], 0],
+  landslide_hazard_area: ["match", ["get", "zone_code"], [2, 4], 1, 0],
+};
 
 /** Public data to overlay on the basemap. Stacked from the bottom in the order listed in ?layers= */
 export const OVERLAYS = [
@@ -211,6 +219,7 @@ const datasetLayerOverlay = (
   const minzoom = DATASET_LAYER_MINZOOM[name];
   const common = { source, "source-layer": layer, ...(minzoom === undefined ? {} : { minzoom }) };
   const color = DATASET_LAYER_COLOR[name];
+  const sort = DATASET_LAYER_SORT[name];
   const layers: LayerSpecification[] =
     mark === "circle"
       ? [
@@ -229,7 +238,13 @@ const datasetLayerOverlay = (
       : mark === "outline"
         ? [{ id, type: "line", ...common, paint: { "line-color": color, "line-width": 1.5 } }]
         : [
-            { id, type: "fill", ...common, paint: { "fill-color": color, "fill-opacity": 0.6 } },
+            {
+              id,
+              type: "fill",
+              ...common,
+              ...(sort === undefined ? {} : { layout: { "fill-sort-key": sort } }),
+              paint: { "fill-color": color, "fill-opacity": 0.6 },
+            },
             {
               id: `${id}-line`,
               type: "line",
