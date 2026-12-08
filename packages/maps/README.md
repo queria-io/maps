@@ -64,7 +64,7 @@ map.addControl(
 
 - 座標は `[経度, 緯度]`（GeoJSON・MapLibre と同じ）。`{ lat, lng }` も受ける
 - スタイルは `light`・`dark`・`photo`（国土地理院の航空写真の上に地名）
-- `layers` で公的データを文字の下に重ねる: `zoning`（用途地域）・`land_price`（地価公示・地価調査）・`mesh_250m`（250m メッシュの人口）・`poi`（店と施設。寄るほど増える）・`flood`（洪水浸水想定区域）・`tsunami_inundation`（津波浸水想定）・`storm_surge_inundation`（高潮浸水想定区域）・`pluvial_flood_inundation`（内水浸水想定区域）・`landslide_hazard_area`（土砂災害警戒区域・特別警戒区域）・`large_fill_area`（大規模盛土造成地）。例 `new Map(el, { layers: ["zoning"] })`
+- `layers` で公的データを文字の下に重ねる: `zoning`（用途地域）・`land_price`（地価公示・地価調査）・`mesh_250m`（250m メッシュの人口）・`poi`（店と施設。寄るほど増える）・`flood`（洪水浸水想定区域）・`tsunami_inundation`（津波浸水想定）・`storm_surge_inundation`（高潮浸水想定区域）・`pluvial_flood_inundation`（内水浸水想定区域）・`landslide_hazard_area`（土砂災害警戒区域・特別警戒区域）・`large_fill_area`（大規模盛土造成地）・`location_optimization`（立地適正化計画の居住誘導区域・都市機能誘導区域）・`medical_institution`・`school`・`public_facility`・`welfare`（医療機関・学校・公共施設・福祉施設）・`elementary_school_district`・`junior_high_school_district`（小学校区・中学校区）・`did`（人口集中地区）・`future_population_mesh_250m`（250m メッシュの将来推計人口の増減）・`mesh_100m`（100m メッシュの土地利用）。例 `new Map(el, { layers: ["zoning"] })`
 - `poi` の店を押すと、名前・種類・住所・営業時間・電話・サイトのカードを開く。`new Map(el, { layers: ["poi"], poi: { groups: ["food"], onClick: (place) => …, card: false } })` で業種を絞り、押したときの動きを変えられる。`card: "panel"` にすると詳細を地図の左の欄（幅 600px 未満の地図では下から出るシート）に出す。`render` でカードの中身を作り替えられる（例: `render: (place) => { const card = placeCard(place); card.append(myLink(place)); return card; }`）
 - 下にある MapLibre の地図は `map.maplibre`。このライブラリに無い操作はそちらで行う
 - キー（`qa_…`）なしでも使える。そのときは利用の上限が低い。キーは `new Map(el, { key })` に 1 回渡せば、検索と経路にも付く
