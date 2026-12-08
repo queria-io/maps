@@ -27,6 +27,11 @@ https://maps.queria.io/v1/sprites/<名前>
   - `landslide_hazard_area`: 土砂災害警戒区域（黄）と特別警戒区域（赤）
   - `large_fill_area`: 大規模盛土造成地（谷埋め型・腹付け型）
   - `location_optimization`: 立地適正化計画の居住誘導区域（青）・都市機能誘導区域（赤）・居住調整地域（灰）。タイルセット `mlit_city_planning` のレイヤー `location_optimization`（ズーム 8 から）
+  - `medical_institution`・`school`・`public_facility`・`welfare`: 医療機関・学校・公共施設・福祉施設の点（`nlftp_facility`、ズーム 10 から）
+  - `elementary_school_district`・`junior_high_school_district`: 小学校区・中学校区の境界線（`nlftp_education`、ズーム 8 から）
+  - `did`: 人口集中地区（`nlftp_boundary`、ズーム 6 から）
+  - `future_population_mesh_250m`: 250m メッシュの 2025→2050 年の人口の増減率。減るほど青、増えるほど赤（`nlftp_population`、ズーム 9 から）
+  - `mesh_100m`: 100m メッシュの土地利用（`nlftp_landuse`、ズーム 10 から）
   - `nlftp_hazard` のレイヤーはどれもズーム 10 から。`nlftp_hazard` にはほかに多段階の浸水想定・急傾斜地崩壊危険区域・地すべり防止区域・砂防指定地・災害危険区域・低地（凹地）のレイヤーがあり、スタイルには入れていない。TileJSON から読んで自分で塗れる
 - `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places の呼び出しは要求のキーと IP で数える（キャッシュに当たったページは places を呼ばない）。places が断った・答えなかったページはピンなしで返し、キャッシュに置かない。地図はブラウザの MapLibre が描く。`layers=poi` の店は押すと名前を出す。引数が読めなければ 400
 - `/v1/static` は地図の PNG。Cloudflare の Browser Rendering で MapLibre に描かせて撮る。大きさは 50〜1280、ピンは 50 個まで。同じ URL は 30 日キャッシュする

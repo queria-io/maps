@@ -219,6 +219,8 @@ describe("Tiles of dataset assets", () => {
         ["poi", { name: "poi", sha256: "e".repeat(64) }],
         ["nlftp_hazard", { name: "nlftp_hazard", sha256: "f".repeat(64) }],
         ["mlit_city_planning", { name: "mlit_city_planning", sha256: "9".repeat(64) }],
+        ["nlftp_facility", { name: "nlftp_facility", sha256: "8".repeat(64) }],
+        ["nlftp_education", { name: "nlftp_education", sha256: "7".repeat(64) }],
       ]),
     extents: async () => ({ "13": [136.0692, 20.4253, 153.9867, 35.8984] }),
   }));
@@ -380,6 +382,18 @@ describe("Tiles of dataset assets", () => {
     const layer = (id: string) => style.layers.find((l) => l.id === id)?.["source-layer"];
     expect(layer("queria-tsunami_inundation")).toBe("tsunami_inundation");
     expect(layer("queria-landslide_hazard_area")).toBe("landslide_hazard_area");
+  });
+
+  it("facilities are circles and school districts outlines", async () => {
+    const style = (await (
+      await fetchMaps("/v1/styles/light.json?layers=school,elementary_school_district")
+    ).json()) as { layers: { id: string; type: string; "source-layer"?: string }[] };
+    const layer = (id: string) => style.layers.find((l) => l.id === id);
+    expect(layer("queria-school")).toMatchObject({ type: "circle", "source-layer": "school" });
+    expect(layer("queria-elementary_school_district")).toMatchObject({
+      type: "line",
+      "source-layer": "elementary_school_district",
+    });
   });
 
   it("location_optimization reads the mlit_city_planning tileset", async () => {

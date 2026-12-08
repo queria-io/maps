@@ -133,6 +133,8 @@ OVERLAY_ATTRIBUTION = {
     "poi": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
 }
 OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "-P", "-q"]
+# Where a tile of areas gets too big, the smallest areas are merged into their neighbors or dropped
+AREAS = ["--coalesce-smallest-as-needed", "--drop-smallest-as-needed", "--detect-shared-borders"]
 # Tilesets of whole datasets: one per source dataset, named <dataset>_<schema>. Each table becomes a layer of the
 # same name, with the columns listed (the table's own codes and values, as named there), so a click can look the
 # feature up in the table. Tileset name, dataset, schema, min and max zoom, extra tippecanoe arguments, tables
@@ -140,8 +142,7 @@ DATASET_TILESETS = (
     (
         # From zoom 10: below it the tiles of the whole country do not fit even with the smallest areas dropped
         "nlftp_hazard", "nlftp", "hazard", 10, 14,
-        # Where a tile gets too big, the smallest areas are merged into their neighbors or dropped
-        ["--coalesce-smallest-as-needed", "--drop-smallest-as-needed", "--detect-shared-borders"],
+        AREAS,
         {
             "flood_inundation": ["river_code", "river_name", "depth_rank"],
             "multi_stage_flood_inundation": [
@@ -161,8 +162,7 @@ DATASET_TILESETS = (
     ),
     (
         # The city planning decisions other than use districts, which the zoning tileset has
-        "mlit_city_planning", "mlit", "city_planning", 8, 14,
-        ["--coalesce-smallest-as-needed", "--drop-smallest-as-needed", "--detect-shared-borders"],
+        "mlit_city_planning", "mlit", "city_planning", 8, 14, AREAS,
         {
             "areas": ["layer", "type_code", "city_code"],
             "districts": ["layer", "name", "city_code"],
@@ -172,6 +172,44 @@ DATASET_TILESETS = (
             "location_optimization": ["layer", "type_code", "city_code"],
             "roads": ["type_code", "city_code"],
         },
+    ),
+    (
+        # Points: all kept from zoom 12, the densest dropped below it where a tile gets too big
+        "nlftp_facility", "nlftp", "facility", 10, 14, ["-r1", "--drop-densest-as-needed"],
+        {
+            "medical_institution": ["medical_class_code", "institution_name", "bed_count"],
+            "public_facility": ["admin_code", "facility_class_code", "facility_name"],
+            "school": ["admin_code", "school_code", "school_class_code", "school_name"],
+            "welfare": ["admin_code", "minor_class_code", "institution_name"],
+        },
+    ),
+    (
+        "nlftp_education", "nlftp", "education", 8, 14, AREAS,
+        {
+            "elementary_school_district": ["admin_code", "school_code", "school_name"],
+            "junior_high_school_district": ["admin_code", "school_code", "school_name"],
+        },
+    ),
+    (
+        # Densely inhabited districts. The other boundaries of the schema are in the boundaries tileset
+        "nlftp_boundary", "nlftp", "boundary", 6, 14, AREAS,
+        {"did": ["did_code", "lg_code", "population", "area_km2", "census_year"]},
+    ),
+    (
+        # Mesh cells: kept as they are, like mesh_250m
+        "nlftp_population", "nlftp", "population", 9, 13,
+        ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
+        {
+            "future_population_mesh_250m": [
+                "mesh_id", "city_code", "population_2025", "population_2050", "growth_rate_2025_2050",
+                "elderly_ratio_2025", "elderly_ratio_2050",
+            ],
+        },
+    ),
+    (
+        "nlftp_landuse", "nlftp", "landuse", 10, 14,
+        ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
+        {"mesh_100m": ["mesh_code", "landuse_code"]},
     ),
 )  # fmt: skip
 # FlatGeobuf geometry type by ST_Dimension
