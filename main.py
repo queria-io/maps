@@ -3,8 +3,9 @@
 1. basemap: cut the Japan extent from the Protomaps daily global build (pmtiles extract)
 2. boundaries: write the Queria nlftp and e_stat boundaries and make tiles that tippecanoe can color by area code.
       Also write prefecture and municipality extents to data/extents.csv
-3. zoning, land_price, mesh_250m: make tiles of public data to overlay on the map, from Queria's mlit, reinfolib and area_profile
-4. Put the tilesets in data/assets/<sha256>, list them in data/tiles.jsonl and make a table with dbt
+3. zoning, land_price, mesh_250m, poi: make tiles of public data to overlay on the map, from Queria's mlit, reinfolib, area_profile and places
+4. <dataset>_<schema> (nlftp_hazard and so on): make one tileset of a schema of a Queria dataset, a layer per table
+5. Put the tilesets in data/assets/<sha256>, list them in data/tiles.jsonl and make a table with dbt
 
 Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missing).
 """
@@ -123,6 +124,7 @@ OVERLAY_SOURCES = {
     "reinfolib": "https://queria.io/datasets/queria/reinfolib",
     "area_profile": "https://queria.io/datasets/queria/area_profile",
     "places": "https://queria.io/datasets/queria/places",
+    "nlftp": "https://queria.io/datasets/queria/nlftp",
 }
 OVERLAY_ATTRIBUTION = {
     "zoning": '<a href="https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html">City Planning GIS Data (MLIT)</a>',
@@ -131,6 +133,36 @@ OVERLAY_ATTRIBUTION = {
     "poi": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
 }
 OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "-P", "-q"]
+# Tilesets of whole datasets: one per source dataset, named <dataset>_<schema>. Each table becomes a layer of the
+# same name, with the columns listed (the table's own codes and values, as named there), so a click can look the
+# feature up in the table. Tileset name, dataset, schema, min and max zoom, extra tippecanoe arguments, tables
+DATASET_TILESETS = (
+    (
+        # From zoom 10: below it the tiles of the whole country do not fit even with the smallest areas dropped
+        "nlftp_hazard", "nlftp", "hazard", 10, 14,
+        # Where a tile gets too big, the smallest areas are merged into their neighbors or dropped
+        ["--coalesce-smallest-as-needed", "--drop-smallest-as-needed", "--detect-shared-borders"],
+        {
+            "flood_inundation": ["river_code", "river_name", "depth_rank"],
+            "multi_stage_flood_inundation": [
+                "river_system_code", "rainfall_probability_denominator", "depth_rank_6", "depth_min_m", "depth_max_m",
+            ],
+            "pluvial_flood_inundation": ["admin_code", "depth_min_m", "depth_max_m"],
+            "tsunami_inundation": ["prefecture_code", "depth_min_m", "depth_max_m"],
+            "storm_surge_inundation": ["prefecture_code", "depth_min_m", "depth_max_m"],
+            "landslide_hazard_area": ["prefecture_code", "phenomenon_code", "zone_code", "zone_number", "zone_name"],
+            "steep_slope_hazard_zone": ["municipality_code", "zone_name"],
+            "landslide_prevention_zone": ["municipality_code", "zone_name"],
+            "sabo_designated_area": ["municipality_code", "river_name"],
+            "disaster_risk_area": ["municipality_code", "zone_name"],
+            "large_fill_area": ["municipality_code", "fill_type_code", "fill_number"],
+            "low_lying_area": ["prefecture_code", "max_inundation_depth_m"],
+        },
+    ),
+)  # fmt: skip
+DATASET_ATTRIBUTION = {
+    "nlftp": '<a href="https://nlftp.mlit.go.jp/ksj/">National Land Numerical Information (MLIT)</a>',
+}
 
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 logger = logging.getLogger("maps")
@@ -226,6 +258,41 @@ def overlay(name: str, datasets: list[str], sql: str, minzoom: int, maxzoom: int
     return make
 
 
+def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom: int, args: list[str], tables: dict):
+    """Make one tileset of the tables of a schema of a Queria dataset, a layer per table. The tables hold areas"""
+
+    def make() -> tuple[Path, dict]:
+        con = duckdb.connect()
+        con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+        con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
+        con.sql("SET geometry_always_xy = true")
+        layers = []
+        for table, columns in tables.items():
+            logger.info("%s: %s.%s.%s", name, dataset, schema, table)
+            # FlatGeobuf, as GeoJSON of millions of areas takes many times the space. tippecanoe reads one
+            # geometry type only, so areas are all made 2D multipolygons (the polygons of a geometry collection kept).
+            # In the table's own order (DuckDB keeps it): sorting millions of areas with their shapes takes too much memory
+            fgb = DATA / f"{name}.{table}.fgb"
+            con.sql(f"""COPY (
+                SELECT * FROM (
+                    SELECT {", ".join(columns)}, ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, 3))) AS geometry
+                    FROM {dataset}.{schema}.{table} WHERE geometry IS NOT NULL
+                ) WHERE NOT ST_IsEmpty(geometry)
+            ) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE 'MULTIPOLYGON')""")
+            layers.append(fgb)
+        out = DATA / f"{name}.pmtiles"
+        run(
+            "tippecanoe", *OVERLAY_TIPPECANOE, *args, "-o", str(out), "-n", name, "-A", DATASET_ATTRIBUTION[dataset],
+            f"-Z{minzoom}", f"-z{maxzoom}",
+            *(f"-L{json.dumps({'file': str(f), 'layer': f.name.split('.')[1]})}" for f in layers),
+        )  # fmt: skip
+        for f in layers:
+            f.unlink()
+        return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": [OVERLAY_SOURCES[dataset]]}
+
+    return make
+
+
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -252,7 +319,10 @@ def dbt_build() -> None:
 
 def main() -> None:
     (DATA / "assets").mkdir(parents=True, exist_ok=True)
-    makers = [("basemap", basemap), ("boundaries", boundaries), *((o[0], overlay(*o)) for o in OVERLAYS)]
+    makers = [
+        ("basemap", basemap), ("boundaries", boundaries),
+        *((o[0], overlay(*o)) for o in OVERLAYS), *((t[0], dataset_tileset(*t)) for t in DATASET_TILESETS),
+    ]  # fmt: skip
     rows = [store(name, *make()) for name, make in makers]
     (DATA / "tiles.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     dbt_build()

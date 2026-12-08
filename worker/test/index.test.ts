@@ -217,6 +217,7 @@ describe("Tiles of dataset assets", () => {
         ["boundaries", { name: "boundaries", sha256: "c".repeat(64) }],
         ["zoning", { name: "zoning", sha256: "d".repeat(64) }],
         ["poi", { name: "poi", sha256: "e".repeat(64) }],
+        ["nlftp_hazard", { name: "nlftp_hazard", sha256: "f".repeat(64) }],
       ]),
     extents: async () => ({ "13": [136.0692, 20.4253, 153.9867, 35.8984] }),
   }));
@@ -297,11 +298,13 @@ describe("Tiles of dataset assets", () => {
     expect(style.sources["queria-zoning"].tiles).toEqual([
       `https://maps.queria.io/v1/tiles/zoning/${"d".repeat(64)}/{z}/{x}/{y}.mvt`,
     ]);
-    expect(style.sources["queria-flood"].type).toBe("raster");
+    // flood is the flood_inundation layer of the nlftp_hazard tileset
+    const flood = style.layers.find((l) => l.id === "queria-flood") as { "source-layer"?: string };
+    expect(flood["source-layer"]).toBe("flood_inundation");
     const ids = style.layers.map((l) => l.id);
     const firstSymbol = style.layers.findIndex((l) => l.type === "symbol");
     expect(ids.indexOf("queria-zoning")).toBeLessThan(ids.indexOf("queria-flood"));
-    expect(ids.indexOf("queria-flood")).toBe(firstSymbol - 1);
+    expect(ids.indexOf("queria-flood-line")).toBe(firstSymbol - 1);
   });
 
   it("draws the poi layer by group, in place of the basemap's own points of interest", async () => {
@@ -356,6 +359,26 @@ describe("Tiles of dataset assets", () => {
     const embed = await (await fetchMaps("/v1/embed?layers=poi&poi=food")).text();
     expect(embed).toContain('["literal",["food"]]');
     expect((await fetchMaps("/v1/embed?layers=poi&poi=nothing")).status).toBe(400);
+  });
+
+  it("hazard layers read one nlftp_hazard source, a layer per table", async () => {
+    const response = await fetchMaps(
+      "/v1/styles/light.json?layers=tsunami_inundation,landslide_hazard_area",
+    );
+    expect(response.status).toBe(200);
+    const style = (await response.json()) as {
+      sources: Record<string, unknown>;
+      layers: { id: string; source?: string; "source-layer"?: string }[];
+    };
+    expect(Object.keys(style.sources).filter((s) => s.startsWith("queria-nlftp"))).toEqual([
+      "queria-nlftp_hazard",
+    ]);
+    expect((style.sources["queria-nlftp_hazard"] as { tiles: string[] }).tiles).toEqual([
+      `https://maps.queria.io/v1/tiles/nlftp_hazard/${"f".repeat(64)}/{z}/{x}/{y}.mvt`,
+    ]);
+    const layer = (id: string) => style.layers.find((l) => l.id === id)?.["source-layer"];
+    expect(layer("queria-tsunami_inundation")).toBe("tsunami_inundation");
+    expect(layer("queria-landslide_hazard_area")).toBe("landslide_hazard_area");
   });
 
   it("unknown layers is 400, layers with no tileset is 502", async () => {

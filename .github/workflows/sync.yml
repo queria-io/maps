@@ -22,6 +22,8 @@ jobs:
     uses: queria-io/dataset-shared/.github/workflows/sync.yml@main
     with:
       dataset_name: maps
-      timeout_minutes: 60
+      # The hazard areas of nlftp (nlftp_hazard) take most of it: about 20 GB written and 2 hours of tiling
+      timeout_minutes: 240
+      free_disk: true
     secrets:
       DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
