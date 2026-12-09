@@ -10,7 +10,7 @@ import {
   readRows,
   type Store,
   tableFiles,
-} from "@queria-io/fdl-js";
+} from "@queria-io/fdl";
 import type { Source } from "pmtiles";
 
 export const TILES_TABLE = "main.tiles";
