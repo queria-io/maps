@@ -34,4 +34,21 @@
   "browser": { "binding": "BROWSER" },
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "queria-assets" }],
   "observability": { "enabled": true, "issues": { "enabled": true } },
+  // stg (maps.stg.queria.io, behind Cloudflare Access). Keys are checked by queria-api-keys-stg and embed's q by
+  // queria-places-stg. Reads the same public datasets on data.queria.io as production (read only).
+  // Named envs do not inherit bindings, so all are written again. No assets.queria.io routes in stg
+  "env": {
+    "stg": {
+      "name": "queria-basemap-stg",
+      "routes": [{ "pattern": "maps.stg.queria.io", "custom_domain": true }],
+      "vars": { "DATASET": "queria/maps" },
+      "services": [
+        { "binding": "DATA_GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
+        { "binding": "KEYS", "service": "queria-api-keys-stg" },
+        { "binding": "PLACES", "service": "queria-places-stg" },
+      ],
+      "browser": { "binding": "BROWSER" },
+      "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "queria-assets" }],
+    },
+  },
 }
