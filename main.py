@@ -137,10 +137,11 @@ OVERLAY_ATTRIBUTION = {
 OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "-P", "-q"]
 # Where a tile of areas gets too big, the smallest areas are merged into their neighbors or dropped
 AREAS = ["--coalesce-smallest-as-needed", "--drop-smallest-as-needed", "--detect-shared-borders"]
-# Tilesets of whole datasets: one per source dataset, named <dataset>_<schema>. Each table becomes a layer of the
-# same name, with the columns listed (the table's own codes and values, as named there), so a click can look the
-# feature up in the table. Tileset name, dataset, schema, min and max zoom, extra tippecanoe arguments, tables.
-# A table given as (columns, min zoom, max zoom, tippecanoe arguments) is tiled on its own and joined in
+# Tilesets of whole datasets: one per source dataset, named <dataset>_<schema>. Each layer has a fixed name of its
+# own, and the table it reads is given next to its columns. The attributes are those columns, named as in the table,
+# so a click can look the feature up in the table. Tileset name, dataset, schema, min and max zoom, extra tippecanoe
+# arguments, layers. A layer is {layer name: (table, columns)}, or (table, columns, min zoom, max zoom, tippecanoe
+# arguments) to be tiled on its own and joined in
 DATASET_TILESETS = (
     (
         # From zoom 10: below it the tiles of the whole country do not fit even with the smallest areas dropped
@@ -149,101 +150,74 @@ DATASET_TILESETS = (
         {
             # Tens of millions of small areas: keeping each tile to 500 KB takes hours of retries from zoom 10.
             # So they are tiled on their own from zoom 12, with no tile size limit (the largest tile is about 2.6 MB)
-            "flood_inundation": (["river_code", "river_name", "depth_rank"], 12, 14, ["--no-tile-size-limit", "--detect-shared-borders"]),
-            "multi_stage_flood_inundation": [
+            "flood_inundation": ("flood_inundation_areas", ["river_code", "river_name", "depth_rank"], 12, 14, ["--no-tile-size-limit", "--detect-shared-borders"]),
+            "multi_stage_flood_inundation": ("multi_stage_flood_inundation_areas", [
                 "river_system_code", "rainfall_probability_denominator", "depth_rank_6", "depth_min_m", "depth_max_m",
-            ],
-            "pluvial_flood_inundation": ["city_code AS admin_code", "depth_min_m", "depth_max_m"],
-            "tsunami_inundation": ["prefecture_code", "depth_min_m", "depth_max_m"],
-            "storm_surge_inundation": ["prefecture_code", "depth_min_m", "depth_max_m"],
-            "landslide_hazard_area": ["prefecture_code", "phenomenon_code", "zone_code", "zone_number", "zone_name"],
-            "steep_slope_hazard_zone": ["city_code AS municipality_code", "zone_name"],
-            "landslide_prevention_zone": ["city_code AS municipality_code", "zone_name"],
-            "sabo_designated_area": ["city_code AS municipality_code", "river_name"],
-            "disaster_risk_area": ["city_code AS municipality_code", "zone_name"],
-            "large_fill_area": ["city_code AS municipality_code", "fill_type_code", "fill_number"],
-            "low_lying_area": ["prefecture_code", "max_inundation_depth_m"],
+            ]),
+            "pluvial_flood_inundation": ("pluvial_flood_inundation_areas", ["city_code", "depth_min_m", "depth_max_m"]),
+            "tsunami_inundation": ("tsunami_inundation_areas", ["prefecture_code", "depth_min_m", "depth_max_m"]),
+            "storm_surge_inundation": ("storm_surge_inundation_areas", ["prefecture_code", "depth_min_m", "depth_max_m"]),
+            "landslide_hazard_area": ("landslide_hazard_areas", ["prefecture_code", "phenomenon_code", "zone_code", "zone_number", "zone_name"]),
+            "steep_slope_hazard_zone": ("steep_slope_hazard_zones", ["city_code", "zone_name"]),
+            "landslide_prevention_zone": ("landslide_prevention_zones", ["city_code", "zone_name"]),
+            "sabo_designated_area": ("sabo_designated_areas", ["city_code", "river_name"]),
+            "disaster_risk_area": ("disaster_risk_areas", ["city_code", "zone_name"]),
+            "large_fill_area": ("large_fill_areas", ["city_code", "fill_type_code", "fill_number"]),
+            "low_lying_area": ("low_lying_areas", ["prefecture_code", "max_inundation_depth_m"]),
         },
     ),
     (
         # The city planning decisions other than use districts, which the zoning tileset has
         "mlit_city_planning", "mlit", "city_planning", 8, 14, AREAS,
         {
-            "areas": ["layer", "type_code", "city_code"],
-            "districts": ["layer", "name", "city_code"],
-            "district_plans": ["name", "city_code"],
-            "facilities": ["layer", "name", "city_code"],
-            "land_readjustment": ["name", "city_code"],
-            "location_optimization": ["layer", "type_code", "city_code"],
-            "roads": ["type_code", "city_code"],
+            "areas": ("areas", ["layer", "type_code", "city_code"]),
+            "districts": ("districts", ["layer", "name", "city_code"]),
+            "district_plans": ("district_plans", ["name", "city_code"]),
+            "facilities": ("facilities", ["layer", "name", "city_code"]),
+            "land_readjustment": ("land_readjustment_projects", ["name", "city_code"]),
+            "location_optimization": ("location_optimization_areas", ["layer", "type_code", "city_code"]),
+            "roads": ("roads", ["type_code", "city_code"]),
         },
     ),
     (
         # Points: all kept at every zoom (-r1), the densest dropped only where a tile gets too big
         "nlftp_facility", "nlftp", "facility", 10, 14, ["-r1", "--drop-densest-as-needed"],
         {
-            "medical_institution": ["medical_class_code", "institution_name", "bed_count"],
-            "public_facility": ["city_code AS admin_code", "facility_class_code", "facility_name"],
-            "school": ["city_code AS admin_code", "school_code", "school_class_code", "school_name"],
-            "welfare": ["city_code AS admin_code", "minor_class_code", "institution_name"],
+            "medical_institution": ("medical_institutions", ["medical_class_code", "institution_name", "bed_count"]),
+            "public_facility": ("public_facilities", ["city_code", "facility_class_code", "facility_name"]),
+            "school": ("schools", ["city_code", "school_code", "school_class_code", "school_name"]),
+            "welfare": ("welfare_facilities", ["city_code", "minor_class_code", "institution_name"]),
         },
     ),
     (
         "nlftp_education", "nlftp", "education", 8, 14, AREAS,
         {
-            "elementary_school_district": ["city_code AS admin_code", "school_code", "school_name"],
-            "junior_high_school_district": ["city_code AS admin_code", "school_code", "school_name"],
+            "elementary_school_district": ("elementary_school_districts", ["city_code", "school_code", "school_name"]),
+            "junior_high_school_district": ("junior_high_school_districts", ["city_code", "school_code", "school_name"]),
         },
     ),
     (
         # Densely inhabited districts. The other boundaries of the schema are in the boundaries tileset
         "nlftp_boundary", "nlftp", "boundary", 6, 14, AREAS,
-        {"did": ["did_code", "city_code AS lg_code", "population", "area_km2", "census_year"]},
+        {"did": ("densely_inhabited_districts", ["did_code", "city_code", "population", "area_km2", "census_year"])},
     ),
     (
         # Mesh cells: kept as they are, like mesh_250m
         "nlftp_population", "nlftp", "population", 9, 13,
         ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
         {
-            "future_population_mesh_250m": [
-                "mesh_code AS mesh_id", "city_code", "population_2025", "population_2050", "growth_rate_2025_2050",
+            "future_population_mesh_250m": ("future_population_by_mesh_250m", [
+                "mesh_code", "city_code", "population_2025", "population_2050", "growth_rate_2025_2050",
                 "elderly_ratio_2025", "elderly_ratio_2050",
-            ],
+            ]),
         },
     ),
     (
         "nlftp_landuse", "nlftp", "landuse", 10, 14,
         ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
-        {"mesh_100m": ["mesh_code", "landuse_code"]},
+        {"mesh_100m": ("land_use_by_mesh_100m", ["mesh_code", "landuse_code"])},
     ),
 )  # fmt: skip
-# The layers are named as before, whatever the tables are called now. The tables as the datasets name them,
-# by <dataset>.<schema>.<layer>; a layer not listed is read from the table of the same name
-SOURCE_TABLES = {
-    "nlftp.hazard.flood_inundation": "flood_inundation_areas",
-    "nlftp.hazard.multi_stage_flood_inundation": "multi_stage_flood_inundation_areas",
-    "nlftp.hazard.pluvial_flood_inundation": "pluvial_flood_inundation_areas",
-    "nlftp.hazard.tsunami_inundation": "tsunami_inundation_areas",
-    "nlftp.hazard.storm_surge_inundation": "storm_surge_inundation_areas",
-    "nlftp.hazard.landslide_hazard_area": "landslide_hazard_areas",
-    "nlftp.hazard.steep_slope_hazard_zone": "steep_slope_hazard_zones",
-    "nlftp.hazard.landslide_prevention_zone": "landslide_prevention_zones",
-    "nlftp.hazard.sabo_designated_area": "sabo_designated_areas",
-    "nlftp.hazard.disaster_risk_area": "disaster_risk_areas",
-    "nlftp.hazard.large_fill_area": "large_fill_areas",
-    "nlftp.hazard.low_lying_area": "low_lying_areas",
-    "mlit.city_planning.land_readjustment": "land_readjustment_projects",
-    "mlit.city_planning.location_optimization": "location_optimization_areas",
-    "nlftp.facility.medical_institution": "medical_institutions",
-    "nlftp.facility.public_facility": "public_facilities",
-    "nlftp.facility.school": "schools",
-    "nlftp.facility.welfare": "welfare_facilities",
-    "nlftp.education.elementary_school_district": "elementary_school_districts",
-    "nlftp.education.junior_high_school_district": "junior_high_school_districts",
-    "nlftp.boundary.did": "densely_inhabited_districts",
-    "nlftp.population.future_population_mesh_250m": "future_population_by_mesh_250m",
-    "nlftp.landuse.mesh_100m": "land_use_by_mesh_100m",
-}
 # tippecanoe attribute types (-T) by DuckDB column type
 TIPPECANOE_TYPES = {"INTEGER": "int", "BIGINT": "int", "DOUBLE": "float", "BOOLEAN": "bool"}
 # FlatGeobuf geometry type by ST_Dimension
@@ -401,7 +375,7 @@ def overlay(name: str, datasets: list[str], sql: str, minzoom: int, maxzoom: int
 
 
 def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom: int, args: list[str], tables: dict):
-    """Make one tileset of the tables of a schema of a Queria dataset, a layer per table"""
+    """Make one tileset of a schema of a Queria dataset, a layer per table read"""
 
     def make() -> tuple[Path, dict]:
         con = duckdb.connect()
@@ -409,25 +383,25 @@ def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom:
         con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
         con.sql("SET geometry_always_xy = true")
         files, types = {}, {}
-        for table, spec in tables.items():
-            logger.info("%s: %s.%s.%s", name, dataset, schema, table)
-            columns = spec if isinstance(spec, list) else spec[0]
+        for layer, spec in tables.items():
+            logger.info("%s: %s.%s.%s", name, dataset, schema, spec[0])
+            table, columns = spec[:2]
             # FlatGeobuf, as GeoJSON of millions of areas takes many times the space. tippecanoe reads one geometry
             # type only, so all are made 2D multi-geometries of the table's kind (points, lines or areas, as its first
             # shape), and the parts of that kind kept from a geometry collection.
             # In the table's own order (DuckDB keeps it): sorting millions of areas with their shapes takes too much memory
-            source = f"{dataset}.{schema}.{SOURCE_TABLES.get(f'{dataset}.{schema}.{table}', table)}"
+            source = f"{dataset}.{schema}.{table}"
             [(dimension,)] = con.sql(
                 f"SELECT ST_Dimension(geometry) FROM {source} WHERE geometry IS NOT NULL LIMIT 1"
             ).fetchall()
-            fgb = DATA / f"{name}.{table}.fgb"
+            fgb = DATA / f"{name}.{layer}.fgb"
             con.sql(f"""COPY (
                 SELECT * FROM (
                     SELECT {", ".join(columns)}, ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, {dimension + 1}))) AS geometry
                     FROM {source} WHERE geometry IS NOT NULL
                 ) WHERE NOT ST_IsEmpty(geometry)
             ) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE '{MULTI[dimension]}')""")
-            files[table] = fgb
+            files[layer] = fgb
             # tippecanoe reads the integers of FlatGeobuf as strings, so the numeric columns are typed again
             relation = con.sql(f"SELECT {', '.join(columns)} FROM {source} LIMIT 0")
             types.update(
@@ -437,8 +411,8 @@ def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom:
             )
         # One tippecanoe run for the tables with the tileset's zooms, and one for each table with its own
         runs = [
-            (minzoom, maxzoom, args, [t for t, spec in tables.items() if isinstance(spec, list)]),
-            *((*spec[1:], [t]) for t, spec in tables.items() if not isinstance(spec, list)),
+            (minzoom, maxzoom, args, [t for t, spec in tables.items() if len(spec) == 2]),
+            *((*spec[2:], [t]) for t, spec in tables.items() if len(spec) > 2),
         ]
         parts = []
         for i, (low, high, extra, names) in enumerate(r for r in runs if r[3]):
