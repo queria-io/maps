@@ -242,16 +242,20 @@ COVERAGE_ATTRIBUTION = (
 COVERAGE_LAYERS = (
     (
         "city", 4, 9, AREAS,
-        f"""SELECT lg_code AS code, {COVERAGE_SUMS.replace("sum(", "any_value(")}, {COVERAGE_SHARE},
+        f"""SELECT lg_code AS code, {", ".join(COVERAGE_COUNTS)}, {COVERAGE_SHARE},
             ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, 3))) AS geometry
-        FROM (SELECT local_government_code AS lg_code, {COVERAGE_SUMS} FROM geocoder.main.town_coverage GROUP BY ALL)
+        -- The boundaries have the 5-digit municipality code; the geocoder's has the check digit
+        FROM (SELECT left(local_government_code, 5) AS lg_code, {COVERAGE_SUMS} FROM geocoder.main.town_coverage GROUP BY ALL)
         JOIN nlftp.boundary.municipality USING (lg_code)""",
     ),
     (
         "small_area", 10, 13, AREAS,
-        f"""SELECT CAST(key_code AS VARCHAR) AS code, {COVERAGE_SUMS.replace("sum(", "any_value(")}, {COVERAGE_SHARE},
+        f"""SELECT key_code AS code, {", ".join(COVERAGE_COUNTS)}, {COVERAGE_SHARE},
             ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, 3))) AS geometry
-        FROM (SELECT small_area_code AS key_code, {COVERAGE_SUMS} FROM geocoder.main.town_coverage GROUP BY ALL)
+        FROM (
+            SELECT small_area_code AS key_code, {COVERAGE_SUMS} FROM geocoder.main.town_coverage
+            WHERE small_area_code IS NOT NULL GROUP BY ALL
+        )
         JOIN e_stat.boundary.small_area USING (key_code)""",
     ),
     (
