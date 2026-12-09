@@ -26,7 +26,7 @@ export type PoiOptions = {
   onError?: (error: unknown) => void;
 };
 
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, style: string, text?: string): HTMLElementTagNameMap[K] => {
+export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, style: string, text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag);
   node.style.cssText = style;
   if (text !== undefined) node.textContent = text;
@@ -46,8 +46,11 @@ const link = (href: string, text: string): HTMLElement => {
 
 const JA_DAYS: Readonly<Record<string, string>> = { Mo: "月", Tu: "火", We: "水", Th: "木", Fr: "金", Sa: "土", Su: "日", PH: "祝" };
 
+/** Whether the page is in Japanese, by its lang or else the browser's language */
+export const isJapanese = (): boolean => (document.documentElement.lang || navigator.language).toLowerCase().startsWith("ja");
+
 /** Opening hours in the OpenStreetMap format ("Mo-Fr 09:00-18:00; Sa off"), in Japanese words on a Japanese page */
-export const formatHours = (hours: string, ja = (document.documentElement.lang || navigator.language).toLowerCase().startsWith("ja")): string =>
+export const formatHours = (hours: string, ja = isJapanese()): string =>
   ja
     ? hours
         .replace("24/7", "24 時間営業")

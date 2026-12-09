@@ -6,7 +6,8 @@
 //   </queria-map>
 //
 // Attributes of queria-map: key, center ("lng,lat"), zoom, map-style (light, dark, photo), layers (public data to lay
-// over, such as "zoning,flood"), search (a search box).
+// over, such as "zoning,flood"), search (a search box), profile (a click on the ground opens what Queria knows of the
+// point and its area, on the left of the map; "popup" opens it at the point).
 // A queria-marker's text is opened on click.
 import { isPublicLayer, Map, type MapStyle } from "./map.js";
 import { Marker } from "./marker.js";
@@ -38,6 +39,7 @@ export class QueriaMapElement extends HTMLElement {
       zoom: Number.isFinite(zoom) && this.hasAttribute("zoom") ? zoom : undefined,
       style: (this.getAttribute("map-style") as MapStyle | null) ?? undefined,
       layers: (this.getAttribute("layers") ?? "").split(",").map((n) => n.trim()).filter(isPublicLayer),
+      profile: this.hasAttribute("profile") ? { card: this.getAttribute("profile") === "popup" ? "popup" : "panel" } : false,
       poi: { groups: (this.getAttribute("poi") ?? "").split(",").map((n) => n.trim()).filter(isPoiGroup), card: this.getAttribute("poi-card") === "panel" ? "panel" : "popup" },
     });
     if (this.hasAttribute("search")) this.map.addControl(new SearchBox(this.map), "top-left");
