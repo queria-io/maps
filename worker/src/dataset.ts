@@ -15,6 +15,11 @@ import type { Source } from "pmtiles";
 
 export const TILES_TABLE = "tilesets.tilesets";
 export const EXTENTS_TABLE = "tilesets.extents";
+/** Versions published before the rename hold the same tables under these names */
+const OLD_NAMES: Record<string, string> = {
+  [TILES_TABLE]: "main.tiles",
+  [EXTENTS_TABLE]: "main.extents",
+};
 
 /** [west, south, east, north] of a prefecture or municipality, by its code */
 export type Extents = Record<string, [number, number, number, number]>;
@@ -55,9 +60,14 @@ export const assetSource = (store: Store, sha256: string, cache?: RangeCache): S
   },
 });
 
+type Version = Parameters<typeof tableFiles>[0];
+
+const filesOf = (version: Version, table: string) =>
+  tableFiles(version, table) ?? tableFiles(version, OLD_NAMES[table]);
+
 /** Read rows of tilesets.tilesets */
 const readTilesets = async (store: Store, version: Version) => {
-  const files = tableFiles(version, TILES_TABLE);
+  const files = filesOf(version, TILES_TABLE);
   if (!files) throw new Error(`${TILES_TABLE} is missing`);
   const rows = await Promise.all(
     files.map(async (f) =>
@@ -67,11 +77,9 @@ const readTilesets = async (store: Store, version: Version) => {
   return new Map(rows.flat().map((r) => [r.name, r]));
 };
 
-type Version = Parameters<typeof tableFiles>[0];
-
 /** Read tilesets.extents into an index by code */
 const readExtents = async (store: Store, version: Version): Promise<Extents> => {
-  const files = tableFiles(version, EXTENTS_TABLE);
+  const files = filesOf(version, EXTENTS_TABLE);
   if (!files) throw new Error(`${EXTENTS_TABLE} is missing`);
   type Row = { code: string; west: number; south: number; east: number; north: number };
   const rows = await Promise.all(
