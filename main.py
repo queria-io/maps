@@ -32,9 +32,9 @@ BASEMAP_MAXZOOM = 14
 QUERIA = "https://data.queria.io/datasets/queria"
 # Layer name, table, area code column, zoom range
 BOUNDARIES = (
-    ("prefecture", "nlftp.boundary.prefecture", "prefecture_code", 0, 10),
-    ("city", "nlftp.boundary.municipality", "lg_code", 4, 12),
-    ("small_area", "e_stat.boundary.small_area", "key_code", 10, 13),
+    ("prefecture", "nlftp.boundary.prefectures", "prefecture_code", 0, 10),
+    ("city", "nlftp.boundary.municipalities", "city_code", 4, 12),
+    ("small_area", "e_stat.boundary.small_area_boundaries", "key_code", 10, 13),
 )
 BOUNDARY_SOURCES = ["https://queria.io/datasets/queria/nlftp", "https://queria.io/datasets/queria/e_stat"]
 BOUNDARY_ATTRIBUTION = (
@@ -86,7 +86,7 @@ OVERLAYS = (
         "land_price", ["reinfolib"],
         """SELECT point_id AS id, land_price_type_name AS kind, year, current_price AS price, change_rate,
             use_category AS use, location AS address, ST_Point(longitude, latitude) AS geometry
-        FROM reinfolib.main.mart_land_prices
+        FROM reinfolib.real_estate.land_prices
         QUALIFY year = max(year) OVER (PARTITION BY land_price_type)
         ORDER BY id, kind""",
         8, 14, ["--no-tile-size-limit", "-r1"],
@@ -97,7 +97,7 @@ OVERLAYS = (
         """SELECT mesh_code AS code, census_population AS population, census_households AS households,
             census_aged_65_over_rate AS aged_65_over_rate, facility_count,
             ST_MakeEnvelope(longitude - 1 / 640, latitude - 1 / 960, longitude + 1 / 640, latitude + 1 / 960) AS geometry
-        FROM area_profile.profile.mesh_250m ORDER BY code""",
+        FROM area_profile.profile.indicators_by_mesh_250m ORDER BY code""",
         9, 13, ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
     ),
     (
@@ -109,9 +109,9 @@ OVERLAYS = (
                 WHEN brand IS NOT NULL OR primary_type IN ({", ".join(map(repr, POI_RANK_2))}) THEN 2
                 ELSE 3
             END AS rank,
-            ST_Point(lng, lat) AS geometry
-        FROM places.main.place
-        WHERE kind = 'poi' AND primary_type NOT IN ({", ".join(map(repr, POI_SKIP))}) AND lng IS NOT NULL
+            ST_Point(longitude, latitude) AS geometry
+        FROM places.search.places
+        WHERE kind = 'poi' AND primary_type NOT IN ({", ".join(map(repr, POI_SKIP))}) AND longitude IS NOT NULL
         ORDER BY rank, id""",
         # Up to zoom 16: at 14, a tile of a dense city center holds twice the places a tile can keep
         10, 16,
@@ -153,15 +153,15 @@ DATASET_TILESETS = (
             "multi_stage_flood_inundation": [
                 "river_system_code", "rainfall_probability_denominator", "depth_rank_6", "depth_min_m", "depth_max_m",
             ],
-            "pluvial_flood_inundation": ["admin_code", "depth_min_m", "depth_max_m"],
+            "pluvial_flood_inundation": ["city_code AS admin_code", "depth_min_m", "depth_max_m"],
             "tsunami_inundation": ["prefecture_code", "depth_min_m", "depth_max_m"],
             "storm_surge_inundation": ["prefecture_code", "depth_min_m", "depth_max_m"],
             "landslide_hazard_area": ["prefecture_code", "phenomenon_code", "zone_code", "zone_number", "zone_name"],
-            "steep_slope_hazard_zone": ["municipality_code", "zone_name"],
-            "landslide_prevention_zone": ["municipality_code", "zone_name"],
-            "sabo_designated_area": ["municipality_code", "river_name"],
-            "disaster_risk_area": ["municipality_code", "zone_name"],
-            "large_fill_area": ["municipality_code", "fill_type_code", "fill_number"],
+            "steep_slope_hazard_zone": ["city_code AS municipality_code", "zone_name"],
+            "landslide_prevention_zone": ["city_code AS municipality_code", "zone_name"],
+            "sabo_designated_area": ["city_code AS municipality_code", "river_name"],
+            "disaster_risk_area": ["city_code AS municipality_code", "zone_name"],
+            "large_fill_area": ["city_code AS municipality_code", "fill_type_code", "fill_number"],
             "low_lying_area": ["prefecture_code", "max_inundation_depth_m"],
         },
     ),
@@ -183,22 +183,22 @@ DATASET_TILESETS = (
         "nlftp_facility", "nlftp", "facility", 10, 14, ["-r1", "--drop-densest-as-needed"],
         {
             "medical_institution": ["medical_class_code", "institution_name", "bed_count"],
-            "public_facility": ["admin_code", "facility_class_code", "facility_name"],
-            "school": ["admin_code", "school_code", "school_class_code", "school_name"],
-            "welfare": ["admin_code", "minor_class_code", "institution_name"],
+            "public_facility": ["city_code AS admin_code", "facility_class_code", "facility_name"],
+            "school": ["city_code AS admin_code", "school_code", "school_class_code", "school_name"],
+            "welfare": ["city_code AS admin_code", "minor_class_code", "institution_name"],
         },
     ),
     (
         "nlftp_education", "nlftp", "education", 8, 14, AREAS,
         {
-            "elementary_school_district": ["admin_code", "school_code", "school_name"],
-            "junior_high_school_district": ["admin_code", "school_code", "school_name"],
+            "elementary_school_district": ["city_code AS admin_code", "school_code", "school_name"],
+            "junior_high_school_district": ["city_code AS admin_code", "school_code", "school_name"],
         },
     ),
     (
         # Densely inhabited districts. The other boundaries of the schema are in the boundaries tileset
         "nlftp_boundary", "nlftp", "boundary", 6, 14, AREAS,
-        {"did": ["did_code", "lg_code", "population", "area_km2", "census_year"]},
+        {"did": ["did_code", "city_code AS lg_code", "population", "area_km2", "census_year"]},
     ),
     (
         # Mesh cells: kept as they are, like mesh_250m
@@ -206,7 +206,7 @@ DATASET_TILESETS = (
         ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
         {
             "future_population_mesh_250m": [
-                "mesh_id", "city_code", "population_2025", "population_2050", "growth_rate_2025_2050",
+                "mesh_code AS mesh_id", "city_code", "population_2025", "population_2050", "growth_rate_2025_2050",
                 "elderly_ratio_2025", "elderly_ratio_2050",
             ],
         },
@@ -217,6 +217,33 @@ DATASET_TILESETS = (
         {"mesh_100m": ["mesh_code", "landuse_code"]},
     ),
 )  # fmt: skip
+# The layers are named as before, whatever the tables are called now. The tables as the datasets name them,
+# by <dataset>.<schema>.<layer>; a layer not listed is read from the table of the same name
+SOURCE_TABLES = {
+    "nlftp.hazard.flood_inundation": "flood_inundation_areas",
+    "nlftp.hazard.multi_stage_flood_inundation": "multi_stage_flood_inundation_areas",
+    "nlftp.hazard.pluvial_flood_inundation": "pluvial_flood_inundation_areas",
+    "nlftp.hazard.tsunami_inundation": "tsunami_inundation_areas",
+    "nlftp.hazard.storm_surge_inundation": "storm_surge_inundation_areas",
+    "nlftp.hazard.landslide_hazard_area": "landslide_hazard_areas",
+    "nlftp.hazard.steep_slope_hazard_zone": "steep_slope_hazard_zones",
+    "nlftp.hazard.landslide_prevention_zone": "landslide_prevention_zones",
+    "nlftp.hazard.sabo_designated_area": "sabo_designated_areas",
+    "nlftp.hazard.disaster_risk_area": "disaster_risk_areas",
+    "nlftp.hazard.large_fill_area": "large_fill_areas",
+    "nlftp.hazard.low_lying_area": "low_lying_areas",
+    "mlit.city_planning.land_readjustment": "land_readjustment_projects",
+    "mlit.city_planning.location_optimization": "location_optimization_areas",
+    "nlftp.facility.medical_institution": "medical_institutions",
+    "nlftp.facility.public_facility": "public_facilities",
+    "nlftp.facility.school": "schools",
+    "nlftp.facility.welfare": "welfare_facilities",
+    "nlftp.education.elementary_school_district": "elementary_school_districts",
+    "nlftp.education.junior_high_school_district": "junior_high_school_districts",
+    "nlftp.boundary.did": "densely_inhabited_districts",
+    "nlftp.population.future_population_mesh_250m": "future_population_by_mesh_250m",
+    "nlftp.landuse.mesh_100m": "land_use_by_mesh_100m",
+}
 # tippecanoe attribute types (-T) by DuckDB column type
 TIPPECANOE_TYPES = {"INTEGER": "int", "BIGINT": "int", "DOUBLE": "float", "BOOLEAN": "bool"}
 # FlatGeobuf geometry type by ST_Dimension
@@ -226,7 +253,7 @@ DATASET_ATTRIBUTION = {
     "mlit": OVERLAY_ATTRIBUTION["zoning"],
 }
 
-# The geocoder's coverage counts (geocoder.main.town_coverage), summed per area
+# The geocoder's coverage counts (geocoder.address.coverage_by_town), summed per area
 COVERAGE_COUNTS = (
     "parcel_count", "address_br_count", "municipal_count", "estimated_count", "parent_count", "street_address_count",
     "local_coordinates_count", "no_registry_point_count", "town_unmatched_count",
@@ -242,21 +269,21 @@ COVERAGE_ATTRIBUTION = (
 COVERAGE_LAYERS = (
     (
         "city", 4, 9, AREAS,
-        f"""SELECT lg_code AS code, {", ".join(COVERAGE_COUNTS)}, {COVERAGE_SHARE},
+        f"""SELECT city_code AS code, {", ".join(COVERAGE_COUNTS)}, {COVERAGE_SHARE},
             ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, 3))) AS geometry
         -- The boundaries have the 5-digit municipality code; the geocoder's has the check digit
-        FROM (SELECT left(local_government_code, 5) AS lg_code, {COVERAGE_SUMS} FROM geocoder.main.town_coverage GROUP BY ALL)
-        JOIN nlftp.boundary.municipality USING (lg_code)""",
+        FROM (SELECT left(local_government_code, 5) AS city_code, {COVERAGE_SUMS} FROM geocoder.address.coverage_by_town GROUP BY ALL)
+        JOIN nlftp.boundary.municipalities USING (city_code)""",
     ),
     (
         "small_area", 10, 13, AREAS,
         f"""SELECT key_code AS code, {", ".join(COVERAGE_COUNTS)}, {COVERAGE_SHARE},
             ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, 3))) AS geometry
         FROM (
-            SELECT small_area_code AS key_code, {COVERAGE_SUMS} FROM geocoder.main.town_coverage
+            SELECT small_area_code AS key_code, {COVERAGE_SUMS} FROM geocoder.address.coverage_by_town
             WHERE small_area_code IS NOT NULL GROUP BY ALL
         )
-        JOIN e_stat.boundary.small_area USING (key_code)""",
+        JOIN e_stat.boundary.small_area_boundaries USING (key_code)""",
     ),
     (
         # The parcels with a shape: those of the public coordinate maps, and the estimated positions.
@@ -264,15 +291,17 @@ COVERAGE_LAYERS = (
         "parcel", 14, 14, ["--no-tile-size-limit", "--no-simplification-of-shared-nodes"],
         """SELECT c.land_number, c.coverage, c.point_source, c.reason,
             ST_Force2D(ST_Multi(ST_CollectionExtract(coalesce(e.geometry, g.geometry), 3))) AS geometry
-        FROM geocoder.main.parcel_coverage c
-        LEFT JOIN geospatial.chizu.parcel g USING (city_code, file, fude_id)
-        LEFT JOIN estimated_parcels.chizu.parcel e USING (city_code, file, fude_id)
+        FROM geocoder.address.parcel_coverages c
+        LEFT JOIN geospatial.cadastral_maps.parcels g
+            ON g.city_code = c.city_code AND g.file = c.file AND g.parcel_id = c.fude_id
+        LEFT JOIN estimated_parcels.cadastral_maps.parcels e
+            ON e.city_code = c.city_code AND e.file = c.file AND e.parcel_id = c.fude_id
         WHERE coalesce(e.geometry, g.geometry) IS NOT NULL""",
     ),
     (
         "point", 14, 14, ["--no-tile-size-limit", "-r1"],
         """SELECT land_number, coverage, point_source, ST_Point(longitude, latitude) AS geometry
-        FROM geocoder.main.parcel_coverage WHERE longitude IS NOT NULL""",
+        FROM geocoder.address.parcel_coverages WHERE longitude IS NOT NULL""",
     ),
 )  # fmt: skip
 COVERAGE_DATASETS = ("geocoder", "geospatial", "estimated_parcels", "nlftp", "e_stat")
@@ -332,8 +361,8 @@ def boundaries() -> tuple[Path, dict]:
             SELECT code, ST_XMin(e) AS west, ST_YMin(e) AS south, ST_XMax(e) AS east, ST_YMax(e) AS north
             FROM (
                 SELECT CAST(code AS VARCHAR) AS code, ST_Extent_Agg(geometry) AS e FROM (
-                    SELECT prefecture_code AS code, geometry FROM nlftp.boundary.prefecture
-                    UNION ALL SELECT lg_code, geometry FROM nlftp.boundary.municipality
+                    SELECT prefecture_code AS code, geometry FROM nlftp.boundary.prefectures
+                    UNION ALL SELECT city_code, geometry FROM nlftp.boundary.municipalities
                 ) GROUP BY ALL
             ) ORDER BY code
         ) TO '{DATA / "extents.csv"}' (HEADER)
@@ -387,7 +416,7 @@ def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom:
             # type only, so all are made 2D multi-geometries of the table's kind (points, lines or areas, as its first
             # shape), and the parts of that kind kept from a geometry collection.
             # In the table's own order (DuckDB keeps it): sorting millions of areas with their shapes takes too much memory
-            source = f"{dataset}.{schema}.{table}"
+            source = f"{dataset}.{schema}.{SOURCE_TABLES.get(f'{dataset}.{schema}.{table}', table)}"
             [(dimension,)] = con.sql(
                 f"SELECT ST_Dimension(geometry) FROM {source} WHERE geometry IS NOT NULL LIMIT 1"
             ).fetchall()
