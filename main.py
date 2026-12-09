@@ -5,7 +5,9 @@
       Also write prefecture and municipality extents to data/extents.csv
 3. zoning, land_price, mesh_250m, poi: make tiles of public data to overlay on the map, from Queria's mlit, reinfolib, area_profile and places
 4. <dataset>_<schema> (nlftp_hazard and so on): make one tileset of a schema of a Queria dataset, a layer per table
-5. Put the tilesets in data/assets/<sha256>, list them in data/tiles.jsonl and make a table with dbt
+5. geocoder_coverage: how far the geocoder resolves the land number of each parcel of the land registry map,
+      by municipality and small area (shares) and by parcel (shapes and the points the geocoder returns)
+6. Put the tilesets in data/assets/<sha256>, list them in data/tiles.jsonl and make a table with dbt
 
 Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missing).
 """
@@ -224,6 +226,53 @@ DATASET_ATTRIBUTION = {
     "mlit": OVERLAY_ATTRIBUTION["zoning"],
 }
 
+# The geocoder's coverage counts (geocoder.main.town_coverage), summed per area
+COVERAGE_COUNTS = (
+    "parcel_count", "address_br_count", "municipal_count", "estimated_count", "parent_count", "street_address_count",
+    "local_coordinates_count", "no_registry_point_count", "town_unmatched_count",
+)  # fmt: skip
+COVERAGE_SUMS = ", ".join(f"sum({c})::BIGINT AS {c}" for c in COVERAGE_COUNTS)
+# Share of the parcels resolved to a parcel's own point, for coloring the areas
+COVERAGE_SHARE = "round((address_br_count + municipal_count + estimated_count) / parcel_count, 3) AS parcel_share"
+COVERAGE_ATTRIBUTION = (
+    '<a href="https://queria.io/datasets/queria/geocoder">Queria Geocoder</a> '
+    '<a href="https://www.moj.go.jp/MINJI/minji05_00494.html">Land registry map data (Ministry of Justice)</a>'
+)
+# Layer, zoom range, extra tippecanoe arguments, SQL. Areas keep their shapes; parcels only from zoom 14
+COVERAGE_LAYERS = (
+    (
+        "city", 4, 9, AREAS,
+        f"""SELECT lg_code AS code, {COVERAGE_SUMS.replace("sum(", "any_value(")}, {COVERAGE_SHARE},
+            ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, 3))) AS geometry
+        FROM (SELECT local_government_code AS lg_code, {COVERAGE_SUMS} FROM geocoder.main.town_coverage GROUP BY ALL)
+        JOIN nlftp.boundary.municipality USING (lg_code)""",
+    ),
+    (
+        "small_area", 10, 13, AREAS,
+        f"""SELECT CAST(key_code AS VARCHAR) AS code, {COVERAGE_SUMS.replace("sum(", "any_value(")}, {COVERAGE_SHARE},
+            ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, 3))) AS geometry
+        FROM (SELECT small_area_code AS key_code, {COVERAGE_SUMS} FROM geocoder.main.town_coverage GROUP BY ALL)
+        JOIN e_stat.boundary.small_area USING (key_code)""",
+    ),
+    (
+        # The parcels with a shape: those of the public coordinate maps, and the estimated positions.
+        # The parcels filled from municipal maps have only their points (the point layer)
+        "parcel", 14, 14, ["--no-tile-size-limit", "--no-simplification-of-shared-nodes"],
+        """SELECT c.land_number, c.coverage, c.point_source, c.reason,
+            ST_Force2D(ST_Multi(ST_CollectionExtract(coalesce(e.geometry, g.geometry), 3))) AS geometry
+        FROM geocoder.main.parcel_coverage c
+        LEFT JOIN geospatial.chizu.parcel g USING (city_code, file, fude_id)
+        LEFT JOIN estimated_parcels.chizu.parcel e USING (city_code, file, fude_id)
+        WHERE coalesce(e.geometry, g.geometry) IS NOT NULL""",
+    ),
+    (
+        "point", 14, 14, ["--no-tile-size-limit", "-r1"],
+        """SELECT land_number, coverage, point_source, ST_Point(longitude, latitude) AS geometry
+        FROM geocoder.main.parcel_coverage WHERE longitude IS NOT NULL""",
+    ),
+)  # fmt: skip
+COVERAGE_DATASETS = ("geocoder", "geospatial", "estimated_parcels", "nlftp", "e_stat")
+
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 logger = logging.getLogger("maps")
 
@@ -382,6 +431,39 @@ def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom:
     return make
 
 
+def geocoder_coverage() -> tuple[Path, dict]:
+    """Make the tileset of how far the geocoder resolves the land number of each parcel, a layer per zoom range"""
+    con = duckdb.connect()
+    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+    for dataset in COVERAGE_DATASETS:
+        con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
+    con.sql("SET geometry_always_xy = true")
+    parts = []
+    for layer, minzoom, maxzoom, args, sql in COVERAGE_LAYERS:
+        logger.info("geocoder_coverage: %s", layer)
+        # FlatGeobuf, as GeoJSON of a hundred million parcels takes many times the space. One geometry type per layer
+        fgb, part = DATA / f"geocoder_coverage.{layer}.fgb", DATA / f"geocoder_coverage.{layer}.pmtiles"
+        kind = "POINT" if layer == "point" else "MULTIPOLYGON"
+        con.sql(f"COPY (SELECT * FROM ({sql}) WHERE NOT ST_IsEmpty(geometry)) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE '{kind}')")
+        # tippecanoe reads the integers of FlatGeobuf as strings, so the counts are typed again
+        types = [f"-T{c}:int" for c in COVERAGE_COUNTS] + ["-Tparcel_share:float"] if layer in ("city", "small_area") else []
+        run(
+            "tippecanoe", *OVERLAY_TIPPECANOE, *args, *types, "-o", str(part), "-l", layer,
+            f"-Z{minzoom}", f"-z{maxzoom}", str(fgb),
+        )  # fmt: skip
+        fgb.unlink()
+        parts.append(part)
+    out = DATA / "geocoder_coverage.pmtiles"
+    run(
+        "tile-join", "--force", "-q", "--no-tile-size-limit", "-n", "geocoder_coverage", "-N", "",
+        "-A", COVERAGE_ATTRIBUTION, "-o", str(out), *map(str, parts),
+    )  # fmt: skip
+    for part in parts:
+        part.unlink()
+    sources = [OVERLAY_SOURCES.get(d, f"https://queria.io/datasets/queria/{d}") for d in COVERAGE_DATASETS]
+    return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": sources}
+
+
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -411,6 +493,7 @@ def main() -> None:
     makers = [
         ("basemap", basemap), ("boundaries", boundaries),
         *((o[0], overlay(*o)) for o in OVERLAYS), *((t[0], dataset_tileset(*t)) for t in DATASET_TILESETS),
+        ("geocoder_coverage", geocoder_coverage),
     ]  # fmt: skip
     rows = [store(name, *make()) for name, make in makers]
     (DATA / "tiles.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
