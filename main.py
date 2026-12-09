@@ -477,7 +477,7 @@ def sha256(path: Path) -> str:
 
 
 def store(name: str, path: Path, info: dict) -> dict:
-    """Put the tileset in assets and return one main.tiles row"""
+    """Put the tileset in assets and return one tilesets.tilesets row"""
     run("pmtiles", "verify", str(path))
     digest = sha256(path)
     target = DATA / "assets" / digest
