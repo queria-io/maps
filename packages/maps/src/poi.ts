@@ -4,6 +4,7 @@ import type { MapLayerMouseEvent } from "maplibre-gl";
 import type { Map } from "./map.js";
 import { InfoWindow } from "./marker.js";
 import { PLACES_ORIGIN } from "./services.js";
+import { PLACE_LAYERS } from "./features.js";
 
 /** The groups of places in the poi layer, to show only some of them */
 export const POI_GROUPS = ["food", "grocery", "retail", "medical", "care", "education", "public", "lodging", "leisure", "beauty", "finance", "auto", "services", "other", "facility"] as const;
@@ -122,12 +123,12 @@ export class PoiPanel {
   }
 }
 
-/** Make the poi layer of the map clickable */
+/** Make the places of the map clickable: the stations and public buildings of the basemap and the poi layer */
 export const watchPoi = (map: Map, { card = true, render = placeCard, onClick, onError }: PoiOptions = {}): void => {
   const api = places({ key: map.key, api: PLACES_ORIGIN });
   const m = map.maplibre;
-  // The icons and their names are one layer
-  const layers = ["queria-poi"];
+  // The icons and their names are one layer. Layers the style does not have are left out by MapLibre
+  const layers = [...PLACE_LAYERS];
   const panel = card === "panel" ? new PoiPanel(m.getContainer()) : null;
   // Only the last click's details are shown and passed on: an earlier, slower answer is dropped
   let last = 0;

@@ -6,6 +6,7 @@ import { type Palette } from "./palette.js";
 import { lngLat, type Position } from "./position.js";
 import { findIsochrone, findRoute, type Isochrone, type Route, type TravelMode } from "./services.js";
 import { watchPoi, type PoiGroup, type PoiOptions } from "./poi.js";
+import { addAreaLayers, featuresAtPixel, type MapFeatures } from "./features.js";
 
 export const MAPS_ORIGIN = "https://maps.queria.io";
 
@@ -56,8 +57,10 @@ export type MapOptions = {
   style?: MapStyle | string;
   /** Public data to lay over a style of maps.queria.io */
   layers?: readonly PublicLayer[];
-  /** With the poi layer: show only these groups of places (all by default), and what a click does */
+  /** What a click on a place (a station or public building, or a shop of the poi layer) does; with the poi layer, show only these groups (all by default) */
   poi?: PoiOptions & { groups?: readonly PoiGroup[] };
+  /** Called on every click with the IDs of what is there: the places' place_id and the codes of the areas */
+  onClick?: (features: MapFeatures, at: [number, number]) => void;
   /** Show the zoom buttons. On by default. */
   controls?: boolean;
   /** Anything else MapLibre's map takes */
@@ -115,7 +118,7 @@ export class Map {
   readonly key?: string;
   readonly #loaded: Promise<void>;
 
-  constructor(container: HTMLElement | string, { key, center = [139.767, 35.681], zoom = 10, style = "light", layers = [], poi = {}, controls = true, maplibre = {} }: MapOptions = {}) {
+  constructor(container: HTMLElement | string, { key, center = [139.767, 35.681], zoom = 10, style = "light", layers = [], poi = {}, onClick, controls = true, maplibre = {} }: MapOptions = {}) {
     linkCss(maplibregl.getVersion());
     this.key = key;
     this.maplibre = new maplibregl.Map({
@@ -128,8 +131,24 @@ export class Map {
       ...maplibre,
     });
     if (controls) this.maplibre.addControl(new maplibregl.NavigationControl({ showCompass: false }));
-    if (layers.includes("poi")) watchPoi(this, poi);
+    watchPoi(this, poi);
     this.#loaded = this.maplibre.loaded() ? Promise.resolve() : new Promise((resolve) => this.maplibre.once("load", () => resolve()));
+    if (onClick) {
+      this.maplibre.once("load", () => addAreaLayers(this.maplibre));
+      this.maplibre.on("click", (e) => onClick(featuresAtPixel(this.maplibre, e.point), [e.lngLat.lng, e.lngLat.lat]));
+    }
+  }
+
+  /**
+   * The IDs of what is on the map at a point in view: the places' place_id (stations, public buildings and the
+   * poi layer's shops) and the codes of the areas it is in. Pass them to places, geocoder or profile
+   */
+  async featuresAt(position: Position): Promise<MapFeatures> {
+    await this.ready();
+    const map = this.maplibre;
+    // The areas' tiles load once their layer is added
+    if (addAreaLayers(map)) await new Promise((resolve) => map.once("idle", resolve));
+    return featuresAtPixel(map, map.project(lngLat(position)));
   }
 
   /** Resolves when the style has loaded and layers can be added */
