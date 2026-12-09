@@ -27,7 +27,7 @@ import {
   extentsOf,
   type Extents,
 } from "./dataset";
-import type { Store } from "@queria-io/fdl-js";
+import type { Store } from "@queria-io/fdl";
 import { mapStyle, parseOverlays, parsePoiGroups, type Theme } from "./style";
 import { POI_SPRITE } from "./poi-sprite";
 import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
