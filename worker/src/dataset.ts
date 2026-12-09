@@ -1,4 +1,4 @@
-// Home of the tilesets. Reads main.tiles (name and asset sha256 per tileset) of the version that
+// Home of the tilesets. Reads tilesets.tilesets (name and asset sha256 per tileset) of the version that
 // refs/heads/main of Queria's maps dataset points to, and reads PMTiles from assets by HTTP Range.
 // When the tiles are rebuilt and main advances, it points to the new tileset without a deploy
 import {
@@ -13,15 +13,15 @@ import {
 } from "@queria-io/fdl";
 import type { Source } from "pmtiles";
 
-export const TILES_TABLE = "main.tiles";
-export const EXTENTS_TABLE = "main.extents";
+export const TILES_TABLE = "tilesets.tilesets";
+export const EXTENTS_TABLE = "tilesets.extents";
 
 /** [west, south, east, north] of a prefecture or municipality, by its code */
 export type Extents = Record<string, [number, number, number, number]>;
 
 export { NotFoundError };
 
-/** One row of main.tiles */
+/** One row of tilesets.tilesets */
 export type Tileset = { name: string; sha256: string };
 
 /** Cache for ranges read. Assets are named by content sha256, so range contents never change */
@@ -55,7 +55,7 @@ export const assetSource = (store: Store, sha256: string, cache?: RangeCache): S
   },
 });
 
-/** Read rows of main.tiles */
+/** Read rows of tilesets.tilesets */
 const readTilesets = async (store: Store, version: Version) => {
   const files = tableFiles(version, TILES_TABLE);
   if (!files) throw new Error(`${TILES_TABLE} is missing`);
@@ -69,7 +69,7 @@ const readTilesets = async (store: Store, version: Version) => {
 
 type Version = Parameters<typeof tableFiles>[0];
 
-/** Read main.extents into an index by code */
+/** Read tilesets.extents into an index by code */
 const readExtents = async (store: Store, version: Version): Promise<Extents> => {
   const files = tableFiles(version, EXTENTS_TABLE);
   if (!files) throw new Error(`${EXTENTS_TABLE} is missing`);
