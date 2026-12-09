@@ -31,13 +31,20 @@ const area: AreaProfile = {
   source: { attribution: ["出典：国勢調査"] },
 };
 
+const city: AreaProfile = {
+  area: { code: "13101", level: "ward", name: "千代田区", prefecture_code: "13", parent_code: "13100" },
+  indicators: { daytime_population: value(903780), daytime_population_ratio: value(1355.4) },
+  source: { attribution: ["出典：国勢調査"] },
+};
+
 describe("profileCard", () => {
   it("shows the area's numbers with their rank, then the point's zoning and hazards", () => {
-    const text = profileCard({ point, area }, { ja: true }).textContent ?? "";
+    const text = profileCard({ point, area, city }, { ja: true }).textContent ?? "";
     expect(text).toContain("千代田区霞が関一丁目");
     expect(text).toContain("1,200 人（全国で上位 12%）");
     expect(text).toContain("（全国で下位 30%）");
     expect(text).toContain("霞ヶ関 89 m");
+    expect(text).toContain("昼間人口（千代田区）903,780 人（夜間の 1,355%）");
     expect(text).toContain("商業地域（容積率 500%・建ぺい率 80%）");
     expect(text).toContain("0.5m未満");
     expect(text).toContain("9.3 m");
@@ -45,7 +52,7 @@ describe("profileCard", () => {
   });
 
   it("tells outside an area, no data and unknown apart", () => {
-    const rows = [...profileCard({ point, area: null }, { ja: true }).querySelectorAll("tr")].map((tr) => tr.textContent);
+    const rows = [...profileCard({ point, area: null, city: null }, { ja: true }).querySelectorAll("tr")].map((tr) => tr.textContent);
     expect(rows).toContain("内水データなし");
     expect(rows).toContain("高潮区域外");
     expect(rows).toContain("津波判定できない");

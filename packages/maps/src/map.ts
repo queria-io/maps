@@ -63,7 +63,7 @@ export type MapOptions = {
   /**
    * A click on the ground (not a place) opens what profile.queria.io knows of the point (zoning, inundation,
    * landslide, liquefaction, elevation) and of its small area (population, ageing, nearest station, land prices).
-   * Off by default: each click reads two answers of profile
+   * Off by default: each click reads three answers of profile
    */
   profile?: boolean | ProfileOptions;
   /** Called on every click with the IDs of what is there: the places' place_id and the codes of the areas */

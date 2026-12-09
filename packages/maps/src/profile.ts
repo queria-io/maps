@@ -1,6 +1,6 @@
 // A click on the ground opens what Queria knows of that point (profile.queria.io /v1/points: zoning, inundation,
 // landslide, liquefaction, elevation) and of the small area it is in (/v1/areas: population, households, ageing,
-// nearest station, land prices), on one card
+// nearest station, land prices) with its municipality's daytime population, on one card
 import type { MapMouseEvent } from "maplibre-gl";
 import { addAreaLayers, featuresAtPixel, PLACE_LAYERS } from "./features.js";
 import type { Map } from "./map.js";
@@ -31,8 +31,11 @@ export type AreaProfile = {
   source: { attribution: string[] };
 };
 
-/** What the card shows: the point, and the area it is in when its code is known and profile has it */
-export type Profile = { point: PointProfile; area: AreaProfile | null };
+/**
+ * What the card shows: the point, the small area it is in and its municipality, when their codes are known and
+ * profile has them. The municipality gives the daytime population, which census tables have only by municipality
+ */
+export type Profile = { point: PointProfile; area: AreaProfile | null; city: AreaProfile | null };
 
 export type ProfileOptions = {
   /** Where the card opens: "panel" (default, on the left of the map, a sheet from the bottom on a narrow map) or "popup" (at the point) */
@@ -50,30 +53,30 @@ const read = async <T>(url: URL, key?: string): Promise<T> => {
   return res.json() as Promise<T>;
 };
 
-/** What profile knows of a point, and of the area of the code (a small area or municipality) when one is given */
-export const readProfile = async (position: Position, code: string | null, key?: string): Promise<Profile> => {
+/** What profile knows of a point, and of the small area and municipality of the codes when they are given */
+export const readProfile = async (position: Position, { area: code = null, city: cityCode = null }: { area?: string | null; city?: string | null } = {}, key?: string): Promise<Profile> => {
   const [lng, lat] = lngLat(position);
   const pointUrl = new URL(`${PROFILE_ORIGIN}/v1/points`);
   pointUrl.searchParams.set("lng", String(lng));
   pointUrl.searchParams.set("lat", String(lat));
   // An area profile does not have (a new or merged small area) is left out rather than failing the card
-  const area = code ? read<AreaProfile>(new URL(`${PROFILE_ORIGIN}/v1/areas/${code}`), key).catch(() => null) : Promise.resolve(null);
-  const [point, areaProfile] = await Promise.all([read<PointProfile>(pointUrl, key), area]);
-  return { point, area: areaProfile };
+  const areaOf = (c: string | null) => (c ? read<AreaProfile>(new URL(`${PROFILE_ORIGIN}/v1/areas/${c}`), key).catch(() => null) : Promise.resolve(null));
+  const [point, area, city] = await Promise.all([read<PointProfile>(pointUrl, key), areaOf(code), areaOf(cityCode)]);
+  return { point, area, city };
 };
 
 const WORDS = {
   ja: {
     point: "この地点", zoning: "用途地域", far: "容積率", bcr: "建ぺい率", flood: "洪水", pluvial_flood: "内水",
     storm_surge: "高潮", tsunami: "津波", landslide: "土砂災害", liquefaction: "液状化", elevation: "標高",
-    population: "人口", households: "世帯", aged: "65 歳以上", station: "最寄り駅", residential: "住宅地の地価",
+    population: "人口", households: "世帯", aged: "65 歳以上", station: "最寄り駅", daytime: (city: string) => `昼間人口（${city}）`, dayRatio: (r: string) => `夜間の ${r}%`, residential: "住宅地の地価",
     commercial: "商業地の地価", none: "区域外", noZoning: "指定なし", noData: "データなし", unknown: "判定できない",
     inside: "区域内", top: (p: number) => `全国で上位 ${p}%`, bottom: (p: number) => `全国で下位 ${p}%`, loading: "読み込み中…", failed: "読み込めませんでした", source: "出典",
   },
   en: {
     point: "This point", zoning: "Zoning", far: "FAR", bcr: "BCR", flood: "River flood", pluvial_flood: "Pluvial flood",
     storm_surge: "Storm surge", tsunami: "Tsunami", landslide: "Landslide", liquefaction: "Liquefaction", elevation: "Elevation",
-    population: "Population", households: "Households", aged: "Aged 65+", station: "Nearest station", residential: "Residential land price",
+    population: "Population", households: "Households", aged: "Aged 65+", station: "Nearest station", daytime: (city: string) => `Daytime population (${city})`, dayRatio: (r: string) => `${r}% of residents`, residential: "Residential land price",
     commercial: "Commercial land price", none: "Outside", noZoning: "None", noData: "No data", unknown: "Unknown",
     inside: "Inside", top: (p: number) => `top ${p}% in Japan`, bottom: (p: number) => `bottom ${p}% in Japan`, loading: "Loading…", failed: "Could not be read", source: "Source",
   },
@@ -108,6 +111,15 @@ const rank = (v: ProfileValue<number | string> | undefined, w: Words): string =>
   const p = v?.percentile?.national;
   if (typeof p !== "number" || typeof v?.value !== "number" || v.value <= 0) return "";
   return `（${p >= 50 ? w.top(Math.max(1, Math.round(100 - p))) : w.bottom(Math.max(1, Math.round(p)))}）`;
+};
+
+/** The municipality's daytime population and its ratio to the residents */
+const daytimeRow = (c: AreaProfile, w: Words): [string, string][] => {
+  const day = c.indicators.daytime_population?.value;
+  const ratio = c.indicators.daytime_population_ratio?.value;
+  if (typeof day !== "number") return [];
+  const unit = isJa(w) ? " 人" : "";
+  return [[w.daytime(c.area.name), `${number(day)}${unit}${typeof ratio === "number" ? `（${w.dayRatio(number(ratio))}）` : ""}`]];
 };
 
 const areaRows = (a: AreaProfile, w: Words): [string, string][] => {
@@ -150,9 +162,11 @@ export const profileCard = (profile: Profile | null, { failed = false, ja = isJa
     return card;
   }
   const head = (text: string) => el("div", "font-weight:600;font-size:14px;margin-top:6px", text);
-  if (profile.area) card.append(head(profile.area.area.name), table(areaRows(profile.area, w)));
+  const day = profile.city ? daytimeRow(profile.city, w) : [];
+  if (profile.area) card.append(head(profile.area.area.name), table([...areaRows(profile.area, w), ...day]));
+  else if (day.length > 0) card.append(head(profile.city?.area.name ?? ""), table(day));
   card.append(head(w.point), table(pointRows(profile.point, w)));
-  const sources = [...profile.point.source.attribution, ...(profile.area?.source.attribution ?? [])];
+  const sources = [...new Set([...profile.point.source.attribution, ...(profile.area?.source.attribution ?? []), ...(profile.city?.source.attribution ?? [])])];
   const foot = el("details", "margin-top:6px;color:#888;font-size:11px");
   foot.append(el("summary", "cursor:pointer", w.source), ...sources.map((s) => el("div", "", s)));
   card.append(foot);
@@ -175,7 +189,7 @@ export const watchProfile = (map: Map, { card = "panel", onClick, onError }: Pro
     const popup = panel ? null : new InfoWindow({ content: profileCard(null), position: at, offset: 8 }).open(map);
     panel?.open(profileCard(null));
     const show = (content: HTMLElement) => (panel ? panel.open(content) : popup?.setContent(content));
-    readProfile(at, areas.small_area ?? areas.city ?? null, map.key).then(
+    readProfile(at, { area: areas.small_area ?? null, city: areas.city ?? null }, map.key).then(
       (profile) => {
         if (click !== last) return;
         show(profileCard(profile));
