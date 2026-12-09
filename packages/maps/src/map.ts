@@ -7,7 +7,7 @@ import { lngLat, type Position } from "./position.js";
 import { findIsochrone, findRoute, type Isochrone, type Route, type TravelMode } from "./services.js";
 import { watchPoi, type PoiGroup, type PoiOptions } from "./poi.js";
 import { addAreaLayers, featuresAtPixel, type MapFeatures } from "./features.js";
-import { watchProfile, type ProfileOptions } from "./profile.js";
+import { watchClick, type ClickAction } from "./click.js";
 
 export const MAPS_ORIGIN = "https://maps.queria.io";
 
@@ -61,13 +61,13 @@ export type MapOptions = {
   /** What a click on a place (a station or public building, or a shop of the poi layer) does; with the poi layer, show only these groups (all by default) */
   poi?: PoiOptions & { groups?: readonly PoiGroup[] };
   /**
-   * A click on the ground (not a place) opens what profile.queria.io knows of the point (zoning, inundation,
-   * landslide, liquefaction, elevation) and of its small area (population, ageing, nearest station, land prices).
-   * Off by default: each click reads three answers of profile
+   * What a click on the ground (not on a place) does. "profile" opens what profile.queria.io knows of the point
+   * (zoning, inundation, landslide, liquefaction, elevation) and of its small area (population, ageing, nearest
+   * station, land prices, the municipality's daytime population); "nearby" lists the places around it; a function
+   * gets the IDs there (the places' place_id and the codes of the areas). Nothing by default.
+   * The cards open on the left of the map, or in a sheet from the bottom on a narrow map
    */
-  profile?: boolean | ProfileOptions;
-  /** Called on every click with the IDs of what is there: the places' place_id and the codes of the areas */
-  onClick?: (features: MapFeatures, at: [number, number]) => void;
+  click?: ClickAction;
   /** Show the zoom buttons. On by default. */
   controls?: boolean;
   /** Anything else MapLibre's map takes */
@@ -125,7 +125,7 @@ export class Map {
   readonly key?: string;
   readonly #loaded: Promise<void>;
 
-  constructor(container: HTMLElement | string, { key, center = [139.767, 35.681], zoom = 10, style = "light", layers = [], poi = {}, profile = false, onClick, controls = true, maplibre = {} }: MapOptions = {}) {
+  constructor(container: HTMLElement | string, { key, center = [139.767, 35.681], zoom = 10, style = "light", layers = [], poi = {}, click, controls = true, maplibre = {} }: MapOptions = {}) {
     linkCss(maplibregl.getVersion());
     this.key = key;
     this.maplibre = new maplibregl.Map({
@@ -139,12 +139,8 @@ export class Map {
     });
     if (controls) this.maplibre.addControl(new maplibregl.NavigationControl({ showCompass: false }));
     watchPoi(this, poi);
-    if (profile) watchProfile(this, profile === true ? {} : profile);
+    if (click) watchClick(this, click, poi.onError);
     this.#loaded = this.maplibre.loaded() ? Promise.resolve() : new Promise((resolve) => this.maplibre.once("load", () => resolve()));
-    if (onClick) {
-      this.maplibre.once("load", () => addAreaLayers(this.maplibre));
-      this.maplibre.on("click", (e) => onClick(featuresAtPixel(this.maplibre, e.point), [e.lngLat.lng, e.lngLat.lat]));
-    }
   }
 
   /**

@@ -38,7 +38,8 @@ export {
 } from "./layers.js";
 export { BASE, DIVERGING, LAYER_COLORS, LINE_RAMP, mix, OTHER, PALETTES, RAMP, SERIES, type Palette } from "./palette.js";
 export { PLACE_LAYERS, type MapFeatures, type MapPlace } from "./features.js";
-export { profileCard, readProfile, PROFILE_ORIGIN, type AreaProfile, type PointProfile, type Profile, type ProfileOptions, type ProfileValue } from "./profile.js";
+export { profileCard, readProfile, PROFILE_ORIGIN, type AreaProfile, type PointProfile, type Profile, type ProfileValue } from "./profile.js";
+export { nearbyList, type ClickAction } from "./click.js";
 export { placeCard, POI_GROUPS, type PoiGroup, type PoiOptions } from "./poi.js";
 export { SearchBox, type SearchBoxOptions } from "./search.js";
 export { PlacesError } from "@queria-io/client/places";

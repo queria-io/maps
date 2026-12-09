@@ -1,11 +1,7 @@
 // A click on the ground opens what Queria knows of that point (profile.queria.io /v1/points: zoning, inundation,
 // landslide, liquefaction, elevation) and of the small area it is in (/v1/areas: population, households, ageing,
 // nearest station, land prices) with its municipality's daytime population, on one card
-import type { MapMouseEvent } from "maplibre-gl";
-import { addAreaLayers, featuresAtPixel, PLACE_LAYERS } from "./features.js";
-import type { Map } from "./map.js";
-import { InfoWindow } from "./marker.js";
-import { el, isJapanese, PoiPanel } from "./poi.js";
+import { el, isJapanese } from "./poi.js";
 import { lngLat, type Position } from "./position.js";
 
 export const PROFILE_ORIGIN = "https://profile.queria.io";
@@ -36,15 +32,6 @@ export type AreaProfile = {
  * profile has them. The municipality gives the daytime population, which census tables have only by municipality
  */
 export type Profile = { point: PointProfile; area: AreaProfile | null; city: AreaProfile | null };
-
-export type ProfileOptions = {
-  /** Where the card opens: "panel" (default, on the left of the map, a sheet from the bottom on a narrow map) or "popup" (at the point) */
-  card?: "popup" | "panel";
-  /** Called with what was read, after the card shows it */
-  onClick?: (profile: Profile) => void;
-  /** Called when profile cannot be read. The card then says so. */
-  onError?: (error: unknown) => void;
-};
 
 const read = async <T>(url: URL, key?: string): Promise<T> => {
   if (key) url.searchParams.set("key", key);
@@ -171,35 +158,4 @@ export const profileCard = (profile: Profile | null, { failed = false, ja = isJa
   foot.append(el("summary", "cursor:pointer", w.source), ...sources.map((s) => el("div", "", s)));
   card.append(foot);
   return card;
-};
-
-/** Open the profile card where the ground (not a place) is clicked */
-export const watchProfile = (map: Map, { card = "panel", onClick, onError }: ProfileOptions = {}): void => {
-  const m = map.maplibre;
-  m.once("load", () => addAreaLayers(m));
-  const panel = card === "panel" ? new PoiPanel(m.getContainer()) : null;
-  let last = 0;
-  m.on("click", (e: MapMouseEvent) => {
-    // A click on a place opens its own card
-    const placeLayers = PLACE_LAYERS.filter((id) => m.getLayer(id));
-    if (placeLayers.length > 0 && m.queryRenderedFeatures(e.point, { layers: placeLayers }).length > 0) return;
-    const { areas } = featuresAtPixel(m, e.point);
-    const click = ++last;
-    const at: [number, number] = [e.lngLat.lng, e.lngLat.lat];
-    const popup = panel ? null : new InfoWindow({ content: profileCard(null), position: at, offset: 8 }).open(map);
-    panel?.open(profileCard(null));
-    const show = (content: HTMLElement) => (panel ? panel.open(content) : popup?.setContent(content));
-    readProfile(at, { area: areas.small_area ?? null, city: areas.city ?? null }, map.key).then(
-      (profile) => {
-        if (click !== last) return;
-        show(profileCard(profile));
-        onClick?.(profile);
-      },
-      (error: unknown) => {
-        if (click === last) show(profileCard(null, { failed: true }));
-        if (onError) onError(error);
-        else console.warn("profile: the point could not be read", error);
-      },
-    );
-  });
 };
