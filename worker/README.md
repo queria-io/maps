@@ -58,4 +58,4 @@ pnpm run deploy       # 本番（maps.queria.io）
 pnpm run deploy:stg   # stg（maps.stg.queria.io）
 ```
 
-Cloudflare の Workers Builds が、`production` ブランチへの push で本番（`queria-basemap`）に、`main` への push で stg（`queria-basemap-stg`、https://maps.stg.queria.io）にデプロイします。stg は Cloudflare Access の内側にあり、API キーを stg の Queria で照合し、場所の検索は `queria-places-stg` を呼びます。データは本番と同じ data.queria.io の公開データセットを読みます。stg は assets.queria.io の経路を持ちません。
+Cloudflare の Workers Builds が、`production` ブランチへの push で本番（`queria-basemap`）に、`main` への push で stg（`queria-basemap-stg`、https://maps.stg.queria.io）にデプロイします。stg は誰でも呼べますが、キーなしの試用はなく、stg の Queria で発行した API キーが要ります。キーは stg の Queria で照合し、場所の検索は `queria-places-stg` を呼びます。データは本番と同じ data.queria.io の公開データセットを読みます。stg は assets.queria.io の経路を持ちません。
