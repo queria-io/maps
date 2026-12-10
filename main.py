@@ -71,6 +71,18 @@ POI_RANK_2 = (
 )  # fmt: skip
 # Not shops or facilities: left out of the layer
 POI_SKIP = ("bus_stop", "evacuation_site", "lake")
+# Places the basemap labels with their place_id: stations, and public buildings by type with their icon group.
+# Names in Latin letters only are left out: the basemap is labeled in Japanese
+LANDMARK_TYPES = {
+    "government_office": "public", "courthouse": "public", "police_station": "public", "fire_station": "public",
+    "library": "public", "hospital": "medical", "elementary_school": "education", "middle_school": "education",
+    "high_school": "education", "college_university": "education", "museum": "leisure",
+}  # fmt: skip
+LANDMARK_GROUP = (
+    "CASE WHEN kind = 'station' THEN 'station' "
+    + " ".join(f"WHEN primary_type = '{t}' THEN '{g}'" for t, g in LANDMARK_TYPES.items())
+    + " END"
+)
 # Overlay layers: name, source dataset, SQL, min and max zoom, extra tippecanoe arguments
 OVERLAYS = (
     (
@@ -120,6 +132,30 @@ OVERLAYS = (
             "any", [">=", "$zoom", 14], ["all", [">=", "$zoom", 12], ["<=", "rank", 2]], ["==", "rank", 1],
         ]})],
     ),
+    (
+        # Not an overlay: every style draws it. Government offices are those of the national list of public
+        # offices and those with a Wikidata item: the municipal lists of public property also name closed roads,
+        # plots and storerooms, and the other sources name rooms, desks and events as offices.
+        # Rank 1 (stations) shows from zoom 12, 2 (offices, police, fire, courts, libraries, hospitals and
+        # universities) from 14 and 3 (schools and museums) from 15
+        "landmark", ["places"],
+        f"""SELECT place_id AS id, name, kind, primary_type AS type, {LANDMARK_GROUP} AS "group", lines,
+            CASE
+                WHEN kind = 'station' THEN 1
+                WHEN wikidata_id IS NOT NULL OR primary_type NOT IN
+                    ('elementary_school', 'middle_school', 'high_school', 'museum') THEN 2
+                ELSE 3
+            END AS rank,
+            ST_Point(lng, lat) AS geometry
+        FROM places.main.place
+        WHERE (kind = 'station' OR primary_type IN ({", ".join(map(repr, LANDMARK_TYPES))}))
+            AND (primary_type <> 'government_office' OR source = 'public' OR wikidata_id IS NOT NULL)
+            AND regexp_matches(name, '[\\p{{Han}}\\p{{Hiragana}}\\p{{Katakana}}]') AND lng IS NOT NULL
+        ORDER BY rank, coalesce(importance, 0) DESC, id""",
+        12, 16, ["-r1", "--drop-densest-as-needed", "-j", json.dumps({"landmark": [
+            "any", [">=", "$zoom", 15], ["all", [">=", "$zoom", 14], ["<=", "rank", 2]], ["==", "rank", 1],
+        ]})],
+    ),
 )  # fmt: skip
 OVERLAY_SOURCES = {
     "mlit": "https://queria.io/datasets/queria/mlit",
@@ -133,6 +169,7 @@ OVERLAY_ATTRIBUTION = {
     "land_price": '<a href="https://www.reinfolib.mlit.go.jp/">Real Estate Information Library (MLIT)</a>',
     "mesh_250m": '<a href="https://www.e-stat.go.jp/gis">2020 Population Census (Statistics Bureau of Japan)</a>',
     "poi": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
+    "landmark": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
 }
 OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "-P", "-q"]
 # Where a tile of areas gets too big, the smallest areas are merged into their neighbors or dropped

@@ -4,6 +4,7 @@ import type { MapLayerMouseEvent } from "maplibre-gl";
 import type { Map } from "./map.js";
 import { InfoWindow } from "./marker.js";
 import { PLACES_ORIGIN } from "./services.js";
+import { PLACE_LAYERS } from "./features.js";
 
 /** The groups of places in the poi layer, to show only some of them */
 export const POI_GROUPS = ["food", "grocery", "retail", "medical", "care", "education", "public", "lodging", "leisure", "beauty", "finance", "auto", "services", "other", "facility"] as const;
@@ -25,7 +26,7 @@ export type PoiOptions = {
   onError?: (error: unknown) => void;
 };
 
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, style: string, text?: string): HTMLElementTagNameMap[K] => {
+export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, style: string, text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag);
   node.style.cssText = style;
   if (text !== undefined) node.textContent = text;
@@ -45,8 +46,11 @@ const link = (href: string, text: string): HTMLElement => {
 
 const JA_DAYS: Readonly<Record<string, string>> = { Mo: "月", Tu: "火", We: "水", Th: "木", Fr: "金", Sa: "土", Su: "日", PH: "祝" };
 
+/** Whether the page is in Japanese, by its lang or else the browser's language */
+export const isJapanese = (): boolean => (document.documentElement.lang || navigator.language).toLowerCase().startsWith("ja");
+
 /** Opening hours in the OpenStreetMap format ("Mo-Fr 09:00-18:00; Sa off"), in Japanese words on a Japanese page */
-export const formatHours = (hours: string, ja = (document.documentElement.lang || navigator.language).toLowerCase().startsWith("ja")): string =>
+export const formatHours = (hours: string, ja = isJapanese()): string =>
   ja
     ? hours
         .replace("24/7", "24 時間営業")
@@ -122,12 +126,12 @@ export class PoiPanel {
   }
 }
 
-/** Make the poi layer of the map clickable */
+/** Make the places of the map clickable: the stations and public buildings of the basemap and the poi layer */
 export const watchPoi = (map: Map, { card = true, render = placeCard, onClick, onError }: PoiOptions = {}): void => {
   const api = places({ key: map.key, api: PLACES_ORIGIN });
   const m = map.maplibre;
-  // The icons and their names are one layer
-  const layers = ["queria-poi"];
+  // The icons and their names are one layer. Layers the style does not have are left out by MapLibre
+  const layers = [...PLACE_LAYERS];
   const panel = card === "panel" ? new PoiPanel(m.getContainer()) : null;
   // Only the last click's details are shown and passed on: an earlier, slower answer is dropped
   let last = 0;
