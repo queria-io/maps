@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",
+    "deploy:stg": "wrangler deploy --env stg",
     "dev": "wrangler dev",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
@@ -14,7 +15,7 @@
   "dependencies": {
     "@cloudflare/puppeteer": "^2.0.1",
     "@protomaps/basemaps": "5.7.2",
-    "@queria-io/fdl-js": "^0.22.0",
+    "@queria-io/fdl": "^0.22.1",
     "pmtiles": "^4.5.0"
   },
   "devDependencies": {

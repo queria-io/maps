@@ -27,7 +27,7 @@ import {
   extentsOf,
   type Extents,
 } from "./dataset";
-import type { Store } from "@queria-io/fdl-js";
+import type { Store } from "@queria-io/fdl";
 import { mapStyle, parseOverlays, parsePoiGroups, type Theme } from "./style";
 import { POI_SPRITE } from "./poi-sprite";
 import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
@@ -37,7 +37,7 @@ import type { BrowserWorker } from "@cloudflare/puppeteer";
 
 export interface Env {
   BUCKET: R2Bucket;
-  /** Tileset dataset (handle/name). main.tiles holds names and asset sha256 */
+  /** Tileset dataset (handle/name). tilesets.tilesets holds names and asset sha256 */
   DATASET?: string;
   /** data-gateway that reads data.queria.io (entrypoint Internal). Without it, the public URL is read with fetch */
   DATA_GATEWAY?: Fetcher;
