@@ -455,6 +455,15 @@ describe("Tiles of dataset assets", () => {
     expect(await response.text()).toContain('"center":[139.767,35.681]');
   });
 
+  it("embed's q that places does not find is looked up as an address in the geocoder", async () => {
+    const response = await fetchMaps(
+      `/v1/embed?q=${encodeURIComponent("東京都千代田区紀尾井町1-3")}`,
+    );
+    const html = await response.text();
+    expect(html).toContain('"center":[139.737,35.68]');
+    expect(html).toContain('"label":"東京都千代田区紀尾井町1-3"');
+  });
+
   it("an embed page that places refused has no pin and is not put in the cache", async () => {
     const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("上限")}`);
     expect(response.status).toBe(200);
