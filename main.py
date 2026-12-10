@@ -15,6 +15,7 @@ Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missi
 import hashlib
 import json
 import logging
+import os
 import shutil
 import subprocess
 import urllib.request
@@ -264,7 +265,8 @@ DATASET_ATTRIBUTION = {
     "mlit": OVERLAY_ATTRIBUTION["zoning"],
 }
 
-# The geocoder's coverage counts (geocoder.address.coverage_by_town), summed per area
+# The geocoder's coverage counts (geocoder_coverage.address.coverage_by_town), summed per area.
+# geocoder_coverage is built apart from the geocoder dataset, from the same code (its coverage/ folder)
 COVERAGE_COUNTS = (
     "parcel_count", "address_br_count", "municipal_count", "estimated_count", "parent_count", "street_address_count",
     "local_coordinates_count", "no_registry_point_count", "town_unmatched_count",
@@ -273,7 +275,7 @@ COVERAGE_SUMS = ", ".join(f"sum({c})::BIGINT AS {c}" for c in COVERAGE_COUNTS)
 # Share of the parcels resolved to a parcel's own point, for coloring the areas
 COVERAGE_SHARE = "round((address_br_count + municipal_count + estimated_count) / parcel_count, 3) AS parcel_share"
 COVERAGE_ATTRIBUTION = (
-    '<a href="https://queria.io/datasets/queria/geocoder">Queria Geocoder</a> '
+    '<a href="https://queria.io/datasets/queria/geocoder_coverage">Queria Geocoder</a> '
     '<a href="https://www.moj.go.jp/MINJI/minji05_00494.html">Land registry map data (Ministry of Justice)</a>'
 )
 # Layer, zoom range, extra tippecanoe arguments, SQL. Areas keep their shapes; parcels only from zoom 14
@@ -283,7 +285,7 @@ COVERAGE_LAYERS = (
         f"""SELECT city_code AS code, {", ".join(COVERAGE_COUNTS)}, {COVERAGE_SHARE},
             ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, 3))) AS geometry
         -- The boundaries have the 5-digit municipality code; the geocoder's has the check digit
-        FROM (SELECT left(local_government_code, 5) AS city_code, {COVERAGE_SUMS} FROM geocoder.address.coverage_by_town GROUP BY ALL)
+        FROM (SELECT left(local_government_code, 5) AS city_code, {COVERAGE_SUMS} FROM geocoder_coverage.address.coverage_by_town GROUP BY ALL)
         JOIN nlftp.boundary.municipalities USING (city_code)""",
     ),
     (
@@ -291,7 +293,7 @@ COVERAGE_LAYERS = (
         f"""SELECT key_code AS code, {", ".join(COVERAGE_COUNTS)}, {COVERAGE_SHARE},
             ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, 3))) AS geometry
         FROM (
-            SELECT small_area_code AS key_code, {COVERAGE_SUMS} FROM geocoder.address.coverage_by_town
+            SELECT small_area_code AS key_code, {COVERAGE_SUMS} FROM geocoder_coverage.address.coverage_by_town
             WHERE small_area_code IS NOT NULL GROUP BY ALL
         )
         JOIN e_stat.boundary.small_area_boundaries USING (key_code)""",
@@ -302,7 +304,7 @@ COVERAGE_LAYERS = (
         "parcel", 14, 14, ["--no-tile-size-limit", "--no-simplification-of-shared-nodes"],
         """SELECT c.land_number, c.coverage, c.point_source, c.reason,
             ST_Force2D(ST_Multi(ST_CollectionExtract(coalesce(e.geometry, g.geometry), 3))) AS geometry
-        FROM geocoder.address.parcel_coverages c
+        FROM geocoder_coverage.address.parcel_coverages c
         LEFT JOIN geospatial.cadastral_maps.parcels g
             ON g.city_code = c.city_code AND g.file = c.file AND g.parcel_id = c.fude_id
         LEFT JOIN estimated_parcels.cadastral_maps.parcels e
@@ -312,10 +314,10 @@ COVERAGE_LAYERS = (
     (
         "point", 14, 14, ["--no-tile-size-limit", "-r1"],
         """SELECT land_number, coverage, point_source, ST_Point(longitude, latitude) AS geometry
-        FROM geocoder.address.parcel_coverages WHERE longitude IS NOT NULL""",
+        FROM geocoder_coverage.address.parcel_coverages WHERE longitude IS NOT NULL""",
     ),
 )  # fmt: skip
-COVERAGE_DATASETS = ("geocoder", "geospatial", "estimated_parcels", "nlftp", "e_stat")
+COVERAGE_DATASETS = ("geocoder_coverage", "geospatial", "estimated_parcels", "nlftp", "e_stat")
 
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 logger = logging.getLogger("maps")
@@ -532,6 +534,25 @@ def dbt_build() -> None:
             raise SystemExit(f"dbt {args[0]} failed")
 
 
+def published(only: set[str]) -> list[dict]:
+    """The rows of the published version for the tilesets not built this time, and its extents in data/extents.csv.
+    Their files are already assets of the dataset, so fdl push does not upload them again"""
+    con = duckdb.connect()
+    con.sql("INSTALL ducklake; INSTALL httpfs")
+    con.sql(f"ATTACH 'ducklake:{QUERIA}/maps/metadata.db' AS maps (READ_ONLY)")
+    schemas = {r[0] for r in con.sql("SELECT schema_name FROM duckdb_schemas() WHERE database_name = 'maps'").fetchall()}
+    # Versions before the tables were renamed hold main.tiles and main.extents
+    tiles, extents = ("tilesets.tilesets", "tilesets.extents") if "tilesets" in schemas else ("main.tiles", "main.extents")
+    if "boundaries" not in only:
+        con.sql(f"COPY (SELECT code, west, south, east, north FROM maps.{extents} ORDER BY code) TO '{DATA / 'extents.csv'}' (HEADER)")
+    rows = con.sql(f"SELECT name, sha256, bytes, CAST(source_date AS VARCHAR), source_urls FROM maps.{tiles} ORDER BY name")
+    return [
+        {"name": n, "sha256": h, "bytes": b, "source_date": d, "source_urls": u}
+        for n, h, b, d, u in rows.fetchall()
+        if n not in only
+    ]
+
+
 def main() -> None:
     (DATA / "assets").mkdir(parents=True, exist_ok=True)
     makers = [
@@ -539,7 +560,13 @@ def main() -> None:
         *((o[0], overlay(*o)) for o in OVERLAYS), *((t[0], dataset_tileset(*t)) for t in DATASET_TILESETS),
         ("geocoder_coverage", geocoder_coverage),
     ]  # fmt: skip
-    rows = [store(name, *make()) for name, make in makers]
+    # MAPS_TILESETS="geocoder_coverage ..." builds only those tilesets and keeps the others as published
+    only = set(os.environ.get("MAPS_TILESETS", "").split())
+    unknown = only - {name for name, _ in makers}
+    if unknown:
+        raise SystemExit(f"MAPS_TILESETS names no tileset: {', '.join(sorted(unknown))}")
+    kept = published(only) if only else []
+    rows = sorted(kept + [store(name, *make()) for name, make in makers if not only or name in only], key=lambda r: r["name"])
     (DATA / "tiles.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     dbt_build()
 
