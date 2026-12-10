@@ -1,5 +1,6 @@
-// What is on the map at a point, as the IDs of Queria's data: the places (place_id of places.queria.io) and the
-// codes of the areas (prefecture, municipality, small area). An app passes them to places, geocoder or profile
+// What is on the map at a point, as the IDs of Queria's data: the places (place_id of places.queria.io), the building
+// (Overture GERS ID) and the codes of the areas (prefecture, municipality, small area). An app passes them to places,
+// geocoder or profile
 import type { Map as MapLibreMap, MapGeoJSONFeature, PointLike } from "maplibre-gl";
 import { boundarySource, type AreaLevel } from "./layers.js";
 
@@ -9,12 +10,17 @@ export type MapPlace = { id: string; name: string; kind: string; type: string };
 export type MapFeatures = {
   /** The places under the point, the one on top first */
   places: MapPlace[];
+  /** The GERS ID of the building under the point (Overture's building_id). Only from zoom 16 */
+  building?: string;
   /** The code of each area the point is in: prefecture (2 digits), city (5 digits), small_area (KEY_CODE) */
   areas: Partial<Record<AreaLevel, string>>;
 };
 
 /** The layers of maps.queria.io's styles that draw places with their place_id */
 export const PLACE_LAYERS = ["queria-landmark-station", "queria-landmark", "queria-poi"] as const;
+
+/** The layer of maps.queria.io's styles that draws the buildings with their ID */
+const BUILDING_LAYER = "queria-building";
 
 const AREA_LEVELS: readonly AreaLevel[] = ["prefecture", "city", "small_area"];
 
@@ -58,7 +64,13 @@ export const featuresAtPixel = (map: MapLibreMap, pixel: PointLike): MapFeatures
       return code ? [[level, code]] : [];
     }),
   );
+  const building = map.getLayer(BUILDING_LAYER)
+    ? map
+        .queryRenderedFeatures(pixel, { layers: [BUILDING_LAYER] })
+        .map((f) => text(f, "id"))
+        .find((id) => id !== null)
+    : undefined;
   // A place can be both a landmark and a poi: keep it once
   const unique = places.filter((p, i) => places.findIndex((q) => q.id === p.id) === i);
-  return { places: unique, areas };
+  return { places: unique, areas, ...(building ? { building } : {}) };
 };

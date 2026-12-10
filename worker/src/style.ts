@@ -47,6 +47,9 @@ const MESH = link(
   "2020 Population Census (Statistics Bureau of Japan)",
 );
 const POI = link("https://queria.io/datasets/queria/places", "Queria Places");
+const OVERTURE = link("https://docs.overturemaps.org/attribution/", "Overture Maps Foundation");
+/** The zoom the building tileset starts at (main.py's buildings). Below it the basemap's own buildings are drawn */
+const BUILDING_MINZOOM = 14;
 const NLFTP = link("https://nlftp.mlit.go.jp/ksj/", "National Land Numerical Information (MLIT)");
 
 /** Tilesets made of whole datasets (main.py's DATASET_TILESETS), a layer per table: zoom range and attribution */
@@ -652,6 +655,26 @@ export const mapStyle = (
       : l,
   );
   const landmarks = landmark ? landmarkLayers(flavor, withPoi) : [];
+  // Buildings with their GERS ID (main.py's building tileset) from zoom 14, drawn as the basemap draws its own.
+  // Until the tileset is built, the basemap's own buildings stay at every zoom
+  const building = tilesets.get("building");
+  const shapes = base
+    .filter((l) => l.type !== "symbol")
+    .flatMap((l): LayerSpecification[] =>
+      building && l.id === "buildings" && l.type === "fill"
+        ? [
+            { ...l, maxzoom: BUILDING_MINZOOM },
+            {
+              id: "queria-building",
+              type: "fill",
+              source: "queria-building",
+              "source-layer": "building",
+              minzoom: BUILDING_MINZOOM,
+              paint: l.paint,
+            },
+          ]
+        : [l],
+    );
   return {
     version: 8,
     glyphs: `${ORIGIN}/v1/fonts/{fontstack}/{range}.pbf`,
@@ -673,6 +696,17 @@ export const mapStyle = (
       },
       ...(theme === "photo" ? { photo: photoSource } : {}),
       ...(landmark ? { "queria-landmark": vectorSource("landmark", landmark, 12, 16, POI) } : {}),
+      ...(building
+        ? {
+            "queria-building": vectorSource(
+              "building",
+              building,
+              BUILDING_MINZOOM,
+              16,
+              `${OVERTURE}, ${OSM}`,
+            ),
+          }
+        : {}),
       ...Object.fromEntries(
         Object.entries(BOUNDARY_ZOOMS).map(([area, [minzoom, maxzoom]]) => [
           `queria-${area}`,
@@ -689,7 +723,7 @@ export const mapStyle = (
     },
     layers: [
       ...(theme === "photo" ? [photoLayer] : []),
-      ...base.filter((l) => l.type !== "symbol"),
+      ...shapes,
       // Every overlay's shapes go under every overlay's labels, so a later overlay does not cover the poi names
       ...extra.flatMap((o) => o.layers).filter((l) => l.type !== "symbol"),
       ...extra.flatMap((o) => o.layers).filter((l) => l.type === "symbol"),

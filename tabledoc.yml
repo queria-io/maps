@@ -64,6 +64,9 @@ sources:
   - id: places
     title: 店と施設（Queria の places データセット）
     url: https://queria.io/datasets/queria/places
+  - id: overturemaps
+    title: 建物（Queria の overturemaps データセット。Overture Maps Foundation）
+    url: https://queria.io/datasets/queria/overturemaps
 
 contributors:
   - id: osm

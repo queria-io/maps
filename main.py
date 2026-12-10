@@ -553,12 +553,53 @@ def published(only: set[str]) -> list[dict]:
     ]
 
 
+# Buildings of Overture (OpenStreetMap, Microsoft ML Buildings and others) with their GERS ID, which every style draws.
+# The ID is only in the tiles of zoom 16 (the map overzooms them): it is most of the bytes of a tile and nobody clicks
+# a building at zoom 14. Zoom 14 to 15 has the shapes only
+BUILDING_SQL = """SELECT building_id AS id, CAST(round(height) AS INTEGER) AS height,
+    ST_Force2D(ST_Multi(geometry)) AS geometry
+FROM overturemaps.buildings.building WHERE NOT is_underground AND geometry IS NOT NULL"""
+BUILDING_ATTRIBUTION = (
+    '<a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a>, '
+    '<a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap contributors</a>'
+)
+
+
+def buildings() -> tuple[Path, dict]:
+    """Make the tileset of buildings with their GERS ID"""
+    con = duckdb.connect()
+    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+    con.sql(f"ATTACH 'ducklake:{QUERIA}/overturemaps/metadata.db' AS overturemaps (READ_ONLY)")
+    con.sql("SET geometry_always_xy = true")
+    logger.info("building: overturemaps.buildings.building")
+    # FlatGeobuf, as GeoJSON of fifty million buildings takes many times the space. In the table's order
+    fgb = DATA / "building.fgb"
+    con.sql(f"COPY ({BUILDING_SQL}) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE 'MULTIPOLYGON')")
+    parts = [DATA / "building.0.pmtiles", DATA / "building.1.pmtiles"]
+    # Every building is kept at every zoom: no size limit, no dropping
+    common = [*OVERLAY_TIPPECANOE, "--no-tile-size-limit", "-Theight:int", "-l", "building", str(fgb)]
+    run("tippecanoe", "-o", str(parts[0]), "-Z14", "-z15", "-xid", *common)
+    run("tippecanoe", "-o", str(parts[1]), "-Z16", "-z16", *common)
+    fgb.unlink()
+    out = DATA / "building.pmtiles"
+    run(
+        "tile-join", "--force", "-q", "--no-tile-size-limit", "-n", "building", "-N", "",
+        "-A", BUILDING_ATTRIBUTION, "-o", str(out), *map(str, parts),
+    )  # fmt: skip
+    for part in parts:
+        part.unlink()
+    return out, {
+        "source_date": datetime.now(timezone.utc).date().isoformat(),
+        "source_urls": ["https://queria.io/datasets/queria/overturemaps"],
+    }
+
+
 def main() -> None:
     (DATA / "assets").mkdir(parents=True, exist_ok=True)
     makers = [
         ("basemap", basemap), ("boundaries", boundaries),
         *((o[0], overlay(*o)) for o in OVERLAYS), *((t[0], dataset_tileset(*t)) for t in DATASET_TILESETS),
-        ("geocoder_coverage", geocoder_coverage),
+        ("geocoder_coverage", geocoder_coverage), ("building", buildings),
     ]  # fmt: skip
     # MAPS_TILESETS="geocoder_coverage ..." builds only those tilesets and keeps the others as published
     only = set(os.environ.get("MAPS_TILESETS", "").split())

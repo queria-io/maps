@@ -8,6 +8,7 @@ const NAMES = [
   "basemap",
   "boundaries",
   "landmark",
+  "building",
   "zoning",
   "land_price",
   "mesh_250m",
@@ -21,7 +22,9 @@ const NAMES = [
   "nlftp_landuse",
 ];
 const tilesets = new Map(NAMES.map((name) => [name, { name, sha256: "a".repeat(64) }]));
-const withoutLandmark = new Map([...tilesets].filter(([name]) => name !== "landmark"));
+const withoutLandmark = new Map(
+  [...tilesets].filter(([name]) => name !== "landmark" && name !== "building"),
+);
 
 /** The basemap's layers as Protomaps makes them */
 const BASEMAP = layers("protomaps", namedFlavor("light"), { lang: "ja" });
@@ -29,6 +32,28 @@ const poiFilter = (list: readonly { id: string; filter?: unknown }[]) =>
   list.find((l) => l.id === "pois")?.filter;
 
 describe("Styles", () => {
+  it("draws the buildings with their ID from zoom 14, and the basemap's own below", () => {
+    const style = mapStyle("light", tilesets);
+    const ids = style.layers.map((l) => l.id);
+    expect(style.sources["queria-building"]).toMatchObject({
+      type: "vector",
+      minzoom: 14,
+      maxzoom: 16,
+    });
+    expect(style.layers.find((l) => l.id === "buildings")).toMatchObject({ maxzoom: 14 });
+    expect(style.layers.find((l) => l.id === "queria-building")).toMatchObject({
+      minzoom: 14,
+      "source-layer": "building",
+    });
+    expect(ids.indexOf("queria-building")).toBe(ids.indexOf("buildings") + 1);
+  });
+
+  it("keeps the basemap's own buildings until the building tileset is built", () => {
+    const style = mapStyle("light", withoutLandmark);
+    expect(style.sources["queria-building"]).toBeUndefined();
+    expect(style.layers.find((l) => l.id === "buildings")?.maxzoom).toBeUndefined();
+  });
+
   it("every served style is valid for the MapLibre style spec", () => {
     const styles = THEMES.flatMap((theme) => [
       mapStyle(theme, tilesets),
