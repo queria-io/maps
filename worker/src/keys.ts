@@ -9,6 +9,8 @@ export type KeyCheck = {
   api: string;
   key: string | null;
   origin: string | null;
+  /** `Referer`. For calls without Origin (img, iframe), the check takes the caller's site from here */
+  referer: string | null;
   ip: string | null;
 };
 
@@ -49,6 +51,7 @@ export const checkKey = async (
     api,
     key: keyOf(request),
     origin: request.headers.get("origin"),
+    referer: request.headers.get("referer"),
     ip: request.headers.get("cf-connecting-ip"),
   });
   return result;
