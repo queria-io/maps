@@ -521,6 +521,23 @@ describe("Tiles of dataset assets", () => {
       expect(calls).toEqual([{ api: "maps", key: null }]);
     });
 
+    it("a base style without a key is not checked", async () => {
+      calls.length = 0;
+      expect((await fetchWithKeys("/v1/styles/light.json")).status).toBe(200);
+      expect((await fetchWithKeys("/v1/styles/dark.json")).status).toBe(200);
+      expect(calls).toEqual([]);
+    });
+
+    it("a style with layers or poi and no key is still checked", async () => {
+      calls.length = 0;
+      await fetchWithKeys("/v1/styles/light.json?layers=zoning");
+      await fetchWithKeys("/v1/styles/light.json?poi=food");
+      expect(calls).toEqual([
+        { api: "maps", key: null },
+        { api: "maps", key: null },
+      ]);
+    });
+
     it("tiles are not counted", async () => {
       calls.length = 0;
       expect((await fetchWithKeys(`/v1/tiles/basemap/${SHA}/1/1/0.mvt?key=qa_bad`)).status).toBe(
