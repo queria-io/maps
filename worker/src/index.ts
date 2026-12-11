@@ -31,7 +31,7 @@ import type { Store } from "@queria-io/fdl";
 import { mapStyle, parseOverlays, parsePoiGroups, type Theme } from "./style";
 import { POI_SPRITE } from "./poi-sprite";
 import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
-import { checkKey, type KeyService } from "./keys";
+import { checkKey, keyOf, type KeyService } from "./keys";
 import { renderPng, staticHtml, staticOptions } from "./static";
 import type { BrowserWorker } from "@cloudflare/puppeteer";
 
@@ -78,6 +78,16 @@ const FILE_CACHE = "public, max-age=86400";
 const MAPS_HOST = "maps.queria.io";
 /** Routes that check and count the key: one map load (style, TileJSON, embed). Tiles, fonts and sprites are not counted */
 const COUNTED_PATH = /^\/v1\/(styles\/[a-z]+\.json|tilesets\/[a-z0-9_]+\.json|embed|static)$/;
+/**
+ * A base style (no layers, no poi) asked for without a key. It is not checked: the base map's tiles, fonts and
+ * sprites are open, so the style alone protects nothing, and Queria's own MCP map view (show_chart) loads it
+ * without a key because its host's Origin is not registered on any key. A request that carries a key is still checked
+ */
+const keylessBaseStyle = (url: URL, request: Request): boolean =>
+  MAPS_STYLE_PATH.test(url.pathname) &&
+  keyOf(request) === null &&
+  !url.searchParams.has("layers") &&
+  !url.searchParams.has("poi");
 /** Routes whose content varies by query. Keep the query in the cache key */
 const QUERY_PATHS = new Set(["/v1/embed", "/v1/static"]);
 /** Static images are reused for the same URL for 30 days */
@@ -562,7 +572,11 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     const url = new URL(request.url);
     const search = new URLSearchParams(url.search);
     // Count map loads even on cache hit. Check before the cache
-    if (COUNTED_PATH.test(url.pathname) && url.hostname === MAPS_HOST) {
+    if (
+      COUNTED_PATH.test(url.pathname) &&
+      url.hostname === MAPS_HOST &&
+      !keylessBaseStyle(url, request)
+    ) {
       let checked;
       try {
         checked = await checkKey(env.KEYS, "maps", request);
