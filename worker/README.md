@@ -17,6 +17,7 @@ https://maps.queria.io/v1/sprites/<名前>
 ```
 
 - スタイルは Worker が作る。背景地図と境界のタイルは今の main のタイルセットを指す。`photo` は国土地理院の航空写真（シームレス空中写真）を地理院のサーバーから読み、その上に地名・道路名などの文字だけを重ねる
+- 駅と公共施設（役所・裁判所・警察署・消防署・図書館・病院・学校・大学・博物館）は places.queria.io の場所から描き、地物に `id`（place_id）・`name`・`kind`・`type` を持たせる（タイルセット `landmark`）。駅はズーム 12 から、役所・病院などは 14 から、学校・博物館は 15 から。役所は国土数値情報の一覧と Wikidata にある場所だけ（ほかの出典は部署・窓口・催しも役所として持つため）。背景地図の OpenStreetMap の駅・役所・学校・図書館・博物館の記号は出さない。`landmark` のタイルセットが無いあいだは OpenStreetMap の記号のまま
 - `layers` はカンマ区切りで公的データを重ねる。道路や建物の上、文字の下に、並べた順で重ねる。知らない名前は 400
   - `zoning`: 用途地域（ズーム 8〜）。用途地域ごとに色を塗る
   - `land_price`: 地価公示・地価調査の最新の年の地点（ズーム 8〜）。価格（円/㎡）で色を変える
@@ -33,10 +34,10 @@ https://maps.queria.io/v1/sprites/<名前>
   - `future_population_mesh_250m`: 250m メッシュの 2025→2050 年の人口の増減率。減るほど青、増えるほど赤（`nlftp_population`、ズーム 9 から）
   - `mesh_100m`: 100m メッシュの土地利用（`nlftp_landuse`、ズーム 10 から）
   - `nlftp_hazard` のレイヤーはどれもズーム 10 から。`nlftp_hazard` にはほかに多段階の浸水想定・急傾斜地崩壊危険区域・地すべり防止区域・砂防指定地・災害危険区域・低地（凹地）のレイヤーがあり、スタイルには入れていない。TileJSON から読んで自分で塗れる
-- `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places の呼び出しは要求のキーと IP で数える（キャッシュに当たったページは places を呼ばない）。places が断った・答えなかったページはピンなしで返し、キャッシュに置かない。地図はブラウザの MapLibre が描く。`layers=poi` の店は押すと名前を出す。引数が読めなければ 400
+- `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places に無いとき（丁目・番地までの住所）は geocoder の `/v1/forward` で引く。places・geocoder の呼び出しは要求のキーと IP で数える（キャッシュに当たったページは呼ばない）。places か geocoder が断った・答えなかったページはピンなしで返し、キャッシュに置かない。地図はブラウザの MapLibre が描く。`layers=poi` の店は押すと名前を出す。引数が読めなければ 400
 - `/v1/static` は地図の PNG。Cloudflare の Browser Rendering で MapLibre に描かせて撮る。大きさは 50〜1280、ピンは 50 個まで。同じ URL は 30 日キャッシュする
 - `/v1/tilesets/<タイルセット名>.json` は TileJSON 3.0.0。`tiles` は今のファイルの `<sha256>` 入りの URL を指す。データセットの main が進めば、デプロイなしで新しいファイルを指す
-- `/v1/extents.json` は都道府県・市区町村コードごとの範囲 `[西, 南, 東, 北]`（データセットの main.extents）。スタイルの `metadata["queria:bbox"]` がこれを指し、ライブラリがコードで地図を寄せるのに使う
+- `/v1/extents.json` は都道府県・市区町村コードごとの範囲 `[西, 南, 東, 北]`（データセットの tilesets.extents）。スタイルの `metadata["queria:bbox"]` がこれを指し、ライブラリがコードで地図を寄せるのに使う
 - `<sha256>` はデータセットのアセット（`https://data.queria.io/datasets/queria/maps/assets/<sha256>`）。PMTiles を Range で読み、読んだ範囲は拠点のキャッシュに置く
 
 R2 に置いた日付入りの PMTiles のタイルは `/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt` で返す。同じタイルは `https://assets.queria.io/{basemap,boundaries}/tiles/<アーカイブ名>/<z>/<x>/<y>.mvt` でも返す。

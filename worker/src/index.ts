@@ -27,7 +27,7 @@ import {
   extentsOf,
   type Extents,
 } from "./dataset";
-import type { Store } from "@queria-io/fdl-js";
+import type { Store } from "@queria-io/fdl";
 import { mapStyle, parseOverlays, parsePoiGroups, type Theme } from "./style";
 import { POI_SPRITE } from "./poi-sprite";
 import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
@@ -37,7 +37,7 @@ import type { BrowserWorker } from "@cloudflare/puppeteer";
 
 export interface Env {
   BUCKET: R2Bucket;
-  /** Tileset dataset (handle/name). main.tiles holds names and asset sha256 */
+  /** Tileset dataset (handle/name). tilesets.tilesets holds names and asset sha256 */
   DATASET?: string;
   /** data-gateway that reads data.queria.io (entrypoint Internal). Without it, the public URL is read with fetch */
   DATA_GATEWAY?: Fetcher;
@@ -47,6 +47,8 @@ export interface Env {
   BROWSER?: BrowserWorker;
   /** queria-places. Looks up embed's q. Without it no pin is placed */
   PLACES?: Fetcher;
+  /** Look up embed's q as an address when places finds no place */
+  GEOCODER?: Fetcher;
 }
 
 /** How to read the dataset. Tests pass a local Store */
@@ -248,10 +250,12 @@ async function serveEmbed(
   if (typeof options === "string") return errorJson(400, "invalid_request", options);
   try {
     // HEAD discards the body, so do not call places and count it against the user
-    const lookup = !head && options.q && !options.marker;
+    const wantsPlace = !head && options.q && !options.marker;
     const [tilesets, found] = await Promise.all([
       source.tilesets(waitUntil),
-      lookup ? findPlace(env.PLACES, request, options.q as string) : PLACE_SKIPPED,
+      wantsPlace
+        ? findPlace(env.PLACES, env.GEOCODER, request, options.q as string)
+        : PLACE_SKIPPED,
     ]);
     const style = mapStyle(options.style as Theme, tilesets, options.layers, options.poi);
     return new Response(embedHtml(options, style, found.place), {
@@ -268,26 +272,30 @@ async function serveEmbed(
   }
 }
 
-/** Max wait for the places call (ms). If exceeded, return a page without a pin */
-const PLACES_TIMEOUT_MS = 3000;
+/** Max wait for each lookup call (ms). If exceeded, return a page without a pin */
+const LOOKUP_TIMEOUT_MS = 3000;
 
-/** Result of looking up q. ok means places answered (including not found) */
+/** Result of looking up q. ok means the APIs answered (including not found) */
 type PlaceLookup = { ok: boolean; place: EmbedPlace | null };
 const PLACE_SKIPPED: PlaceLookup = { ok: true, place: null };
 
+type PlacesBody = {
+  places?: { name: string; address?: string | null; lng: number; lat: number }[];
+};
+type ForwardBody = {
+  results?: { full_address: string; latitude: number | null; longitude: number | null }[];
+};
+
 /**
- * Look up embed's q in places and return the first place. A call from the iframe page has Origin maps.queria.io,
- * so a key limited to the user's site would not pass; call with the key and IP of the user's request here. null if not found
+ * Call a Queria API for embed's q with the key and IP of the user's request. A call from the iframe page has Origin
+ * maps.queria.io, so a key limited to the user's site would not pass there
  */
-async function findPlace(
-  places: Fetcher | undefined,
+async function lookup<T>(
+  api: Fetcher,
+  url: URL,
   request: Request,
-  q: string,
+  pick: (body: T) => EmbedPlace | null,
 ): Promise<PlaceLookup> {
-  if (!places) return PLACE_SKIPPED;
-  const url = new URL("https://places.queria.io/v1/autocomplete");
-  url.searchParams.set("q", q);
-  url.searchParams.set("limit", "1");
   const key = new URL(request.url).searchParams.get("key");
   if (key) url.searchParams.set("key", key);
   const headers = new Headers();
@@ -296,26 +304,52 @@ async function findPlace(
     if (value) headers.set(name, value);
   }
   try {
-    const response = await places.fetch(url, {
+    const response = await api.fetch(url, {
       headers,
-      signal: AbortSignal.timeout(PLACES_TIMEOUT_MS),
+      signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
     });
     if (!response.ok) {
-      console.error(`embed: places ${response.status}`);
+      console.error(`embed: ${url.host} ${response.status}`);
       return { ok: false, place: null };
     }
-    const body: { places?: { name: string; address?: string; lng: number; lat: number }[] } =
-      await response.json();
-    const p = body.places?.[0];
-    if (!p || !Number.isFinite(p.lng) || !Number.isFinite(p.lat)) return { ok: true, place: null };
-    return {
-      ok: true,
-      place: { lngLat: [p.lng, p.lat], label: [p.name, p.address].filter(Boolean).join(" ") },
-    };
+    return { ok: true, place: pick((await response.json()) as T) };
   } catch (e) {
-    console.error("embed: places", e);
+    console.error(`embed: ${url.host}`, e);
     return { ok: false, place: null };
   }
+}
+
+const finite = (lng: number | null, lat: number | null): [number, number] | null =>
+  lng !== null && lat !== null && Number.isFinite(lng) && Number.isFinite(lat) ? [lng, lat] : null;
+
+/**
+ * Look up embed's q: a place name in places, and when places finds none, an address (down to block and lot
+ * numbers, which places does not return) in the geocoder's /v1/forward. null if neither finds it
+ */
+async function findPlace(
+  places: Fetcher | undefined,
+  geocoder: Fetcher | undefined,
+  request: Request,
+  q: string,
+): Promise<PlaceLookup> {
+  if (!places) return PLACE_SKIPPED;
+  const placesUrl = new URL("https://places.queria.io/v1/autocomplete");
+  placesUrl.searchParams.set("q", q);
+  placesUrl.searchParams.set("limit", "1");
+  const found = await lookup<PlacesBody>(places, placesUrl, request, (body) => {
+    const p = body.places?.[0];
+    const lngLat = p ? finite(p.lng, p.lat) : null;
+    return p && lngLat ? { lngLat, label: [p.name, p.address].filter(Boolean).join(" ") } : null;
+  });
+  if (!found.ok || found.place || !geocoder) return found;
+  const forwardUrl = new URL("https://geocoder.queria.io/v1/forward");
+  forwardUrl.searchParams.set("address", q);
+  forwardUrl.searchParams.set("limit", "1");
+  return lookup<ForwardBody>(geocoder, forwardUrl, request, (body) => {
+    const r = body.results?.[0];
+    const lngLat = r ? finite(r.longitude, r.latitude) : null;
+    return r && lngLat ? { lngLat, label: r.full_address } : null;
+  });
 }
 
 /** Static map image (PNG). 400 if arguments cannot be read, 503 if there is no browser */

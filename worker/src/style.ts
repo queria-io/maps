@@ -47,6 +47,9 @@ const MESH = link(
   "2020 Population Census (Statistics Bureau of Japan)",
 );
 const POI = link("https://queria.io/datasets/queria/places", "Queria Places");
+const OVERTURE = link("https://docs.overturemaps.org/attribution/", "Overture Maps Foundation");
+/** The zoom the building tileset starts at (main.py's buildings). Below it the basemap's own buildings are drawn */
+const BUILDING_MINZOOM = 14;
 const NLFTP = link("https://nlftp.mlit.go.jp/ksj/", "National Land Numerical Information (MLIT)");
 
 /** Tilesets made of whole datasets (main.py's DATASET_TILESETS), a layer per table: zoom range and attribution */
@@ -315,9 +318,18 @@ const vectorSource = (
   attribution,
 });
 
+/** Kinds of the basemap's own points of interest that the landmark layer draws from places instead */
+const BASEMAP_POIS_REPLACED = [
+  "station",
+  "townhall",
+  "school",
+  "university",
+  "library",
+  "museum",
+] as const;
+
 /** Kinds of the basemap's own points of interest that the poi layer does not have: kept when it is shown */
 const BASEMAP_POIS_KEPT = [
-  "station",
   "bus_stop",
   "ferry_terminal",
   "peak",
@@ -536,6 +548,67 @@ const overlay = (
   };
 };
 
+/**
+ * Stations and public buildings from places, with their place_id (main.py's landmark tileset): a station icon and
+ * the name from zoom 12, public buildings with the poi icon of their group from zoom 14.
+ * With the poi layer shown, it draws the public buildings, so only the stations are drawn here
+ */
+const landmarkLayers = (flavor: "light" | "dark", withPoi: boolean): LayerSpecification[] => {
+  const colors = namedFlavor(flavor);
+  const halo = colors.earth;
+  const common = { type: "symbol", source: "queria-landmark", "source-layer": "landmark" } as const;
+  return [
+    ...(withPoi
+      ? []
+      : [
+          {
+            ...common,
+            id: "queria-landmark",
+            minzoom: 14,
+            filter: ["!=", ["get", "kind"], "station"],
+            layout: {
+              "icon-image": ["concat", "poi:", ["get", "group"]],
+              "icon-size": ["interpolate", ["linear"], ["zoom"], 14, 0.55, 17, 0.75],
+              "symbol-sort-key": ["get", "rank"],
+              "text-field": ["get", "name"],
+              "text-font": ["Noto Sans Regular"],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 14, 10, 17, 12],
+              "text-anchor": "left",
+              "text-offset": [0.8, 0],
+              "text-max-width": 8,
+              "text-padding": 1,
+            },
+            paint: {
+              "text-color": colors.pois?.slategray ?? "#666666",
+              "text-halo-color": halo,
+              "text-halo-width": 1.2,
+            },
+          } satisfies LayerSpecification,
+        ]),
+    {
+      ...common,
+      id: "queria-landmark-station",
+      filter: ["==", ["get", "kind"], "station"],
+      layout: {
+        "icon-image": "train_station",
+        "symbol-sort-key": ["get", "rank"],
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Medium"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 12, 11, 16, 14],
+        "text-anchor": "top",
+        "text-offset": [0, 0.8],
+        "text-max-width": 8,
+        "text-optional": true,
+      },
+      paint: {
+        "text-color": colors.pois?.lapis ?? "#315bcf",
+        "text-halo-color": halo,
+        "text-halo-width": 1.5,
+      },
+    },
+  ];
+};
+
 /** Aerial photos are read directly from the GSI server (GSI tiles may be used with attribution when only loaded and displayed) */
 const photoSource: SourceSpecification = {
   type: "raster",
@@ -563,32 +636,55 @@ export const mapStyle = (
   if (!basemap || !boundaries) throw new Error("basemap or boundaries is missing");
   const flavor = theme === "photo" ? "dark" : theme;
   const extra = overlays.map((name) => overlay(name, tilesets, poiGroups));
-  // With the poi layer, the basemap's own shops and facilities (from OpenStreetMap) would show the same places twice.
-  // Its stations, stops and natural features are not in the poi layer, so they stay
+  const withPoi = overlays.includes("poi");
+  // Until the landmark tileset is built, the basemap's own stations and public buildings stay
+  const landmark = tilesets.get("landmark");
+  // The basemap's own points of interest (from OpenStreetMap) that the landmark or poi layer draws from places are
+  // left out, so that a place is not drawn twice. The poi layer has no stations, stops or natural features
+  const dropped: FilterSpecification | null = withPoi
+    ? ["in", ["get", "kind"], ["literal", [...BASEMAP_POIS_KEPT, ...(landmark ? [] : ["station"])]]]
+    : landmark
+      ? ["!", ["in", ["get", "kind"], ["literal", [...BASEMAP_POIS_REPLACED]]]]
+      : null;
   const base: LayerSpecification[] = layers("protomaps", namedFlavor(flavor), {
     lang: "ja",
     labelsOnly: theme === "photo",
   }).map((l) =>
-    overlays.includes("poi") && l.type === "symbol" && l["source-layer"] === "pois"
-      ? {
-          ...l,
-          filter: [
-            "all",
-            l.filter ?? true,
-            ["in", ["get", "kind"], ["literal", [...BASEMAP_POIS_KEPT]]],
-          ] as FilterSpecification,
-        }
+    dropped && l.type === "symbol" && l["source-layer"] === "pois"
+      ? { ...l, filter: ["all", l.filter ?? true, dropped] as FilterSpecification }
       : l,
   );
+  const landmarks = landmark ? landmarkLayers(flavor, withPoi) : [];
+  // Buildings with their GERS ID (main.py's building tileset) from zoom 14, drawn as the basemap draws its own.
+  // Until the tileset is built, the basemap's own buildings stay at every zoom
+  const building = tilesets.get("building");
+  const shapes = base
+    .filter((l) => l.type !== "symbol")
+    .flatMap((l): LayerSpecification[] =>
+      building && l.id === "buildings" && l.type === "fill"
+        ? [
+            { ...l, maxzoom: BUILDING_MINZOOM },
+            {
+              id: "queria-building",
+              type: "fill",
+              source: "queria-building",
+              "source-layer": "building",
+              minzoom: BUILDING_MINZOOM,
+              paint: l.paint,
+            },
+          ]
+        : [l],
+    );
   return {
     version: 8,
     glyphs: `${ORIGIN}/v1/fonts/{fontstack}/{range}.pbf`,
-    sprite: overlays.includes("poi")
-      ? [
-          { id: "default", url: `${ORIGIN}/v1/sprites/${flavor}` },
-          { id: "poi", url: `${ORIGIN}/v1/sprites/poi` },
-        ]
-      : `${ORIGIN}/v1/sprites/${flavor}`,
+    sprite:
+      withPoi || landmark
+        ? [
+            { id: "default", url: `${ORIGIN}/v1/sprites/${flavor}` },
+            { id: "poi", url: `${ORIGIN}/v1/sprites/poi` },
+          ]
+        : `${ORIGIN}/v1/sprites/${flavor}`,
     // Index of extents [west, south, east, north] by prefecture/municipality code. Used to fit the map
     metadata: { "queria:bbox": `${ORIGIN}/v1/extents.json` },
     sources: {
@@ -599,6 +695,18 @@ export const mapStyle = (
         attribution: OSM,
       },
       ...(theme === "photo" ? { photo: photoSource } : {}),
+      ...(landmark ? { "queria-landmark": vectorSource("landmark", landmark, 12, 16, POI) } : {}),
+      ...(building
+        ? {
+            "queria-building": vectorSource(
+              "building",
+              building,
+              BUILDING_MINZOOM,
+              16,
+              `${OVERTURE}, ${OSM}`,
+            ),
+          }
+        : {}),
       ...Object.fromEntries(
         Object.entries(BOUNDARY_ZOOMS).map(([area, [minzoom, maxzoom]]) => [
           `queria-${area}`,
@@ -615,11 +723,16 @@ export const mapStyle = (
     },
     layers: [
       ...(theme === "photo" ? [photoLayer] : []),
-      ...base.filter((l) => l.type !== "symbol"),
+      ...shapes,
       // Every overlay's shapes go under every overlay's labels, so a later overlay does not cover the poi names
       ...extra.flatMap((o) => o.layers).filter((l) => l.type !== "symbol"),
       ...extra.flatMap((o) => o.layers).filter((l) => l.type === "symbol"),
-      ...base.filter((l) => l.type === "symbol"),
+      // Labels placed last are placed first: public buildings go before the basemap's road and point labels and
+      // after its place names, and stations before everything, as on Japanese maps
+      ...base.filter((l) => l.type === "symbol" && !l.id.startsWith("places_")),
+      ...landmarks.filter((l) => l.id !== "queria-landmark-station"),
+      ...base.filter((l) => l.type === "symbol" && l.id.startsWith("places_")),
+      ...landmarks.filter((l) => l.id === "queria-landmark-station"),
     ],
   };
 };

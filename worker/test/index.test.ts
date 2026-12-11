@@ -3,7 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import worker, { makeHandler } from "../src/index";
-import { NotFoundError } from "@queria-io/fdl-js";
+import { NotFoundError } from "@queria-io/fdl";
 
 // Only z0-1 cut from the production map (`pmtiles extract … --maxzoom=1`).
 // Tiles have content at only two places: 0/0/0 and 1/1/0 (which includes Japan)
@@ -453,6 +453,15 @@ describe("Tiles of dataset assets", () => {
       `/v1/embed?q=${encodeURIComponent("東京駅")}&center=135.5,34.7`,
     );
     expect(await response.text()).toContain('"center":[139.767,35.681]');
+  });
+
+  it("embed's q that places does not find is looked up as an address in the geocoder", async () => {
+    const response = await fetchMaps(
+      `/v1/embed?q=${encodeURIComponent("東京都千代田区紀尾井町1-3")}`,
+    );
+    const html = await response.text();
+    expect(html).toContain('"center":[139.737,35.68]');
+    expect(html).toContain('"label":"東京都千代田区紀尾井町1-3"');
   });
 
   it("an embed page that places refused has no pin and is not put in the cache", async () => {

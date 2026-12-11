@@ -1,4 +1,4 @@
-// Home of the tilesets. Reads main.tiles (name and asset sha256 per tileset) of the version that
+// Home of the tilesets. Reads tilesets.tilesets (name and asset sha256 per tileset) of the version that
 // refs/heads/main of Queria's maps dataset points to, and reads PMTiles from assets by HTTP Range.
 // When the tiles are rebuilt and main advances, it points to the new tileset without a deploy
 import {
@@ -10,18 +10,23 @@ import {
   readRows,
   type Store,
   tableFiles,
-} from "@queria-io/fdl-js";
+} from "@queria-io/fdl";
 import type { Source } from "pmtiles";
 
-export const TILES_TABLE = "main.tiles";
-export const EXTENTS_TABLE = "main.extents";
+export const TILES_TABLE = "tilesets.tilesets";
+export const EXTENTS_TABLE = "tilesets.extents";
+/** Versions published before the rename hold the same tables under these names */
+const OLD_NAMES: Record<string, string> = {
+  [TILES_TABLE]: "main.tiles",
+  [EXTENTS_TABLE]: "main.extents",
+};
 
 /** [west, south, east, north] of a prefecture or municipality, by its code */
 export type Extents = Record<string, [number, number, number, number]>;
 
 export { NotFoundError };
 
-/** One row of main.tiles */
+/** One row of tilesets.tilesets */
 export type Tileset = { name: string; sha256: string };
 
 /** Cache for ranges read. Assets are named by content sha256, so range contents never change */
@@ -55,9 +60,14 @@ export const assetSource = (store: Store, sha256: string, cache?: RangeCache): S
   },
 });
 
-/** Read rows of main.tiles */
+type Version = Parameters<typeof tableFiles>[0];
+
+const filesOf = (version: Version, table: string) =>
+  tableFiles(version, table) ?? tableFiles(version, OLD_NAMES[table]);
+
+/** Read rows of tilesets.tilesets */
 const readTilesets = async (store: Store, version: Version) => {
-  const files = tableFiles(version, TILES_TABLE);
+  const files = filesOf(version, TILES_TABLE);
   if (!files) throw new Error(`${TILES_TABLE} is missing`);
   const rows = await Promise.all(
     files.map(async (f) =>
@@ -67,11 +77,9 @@ const readTilesets = async (store: Store, version: Version) => {
   return new Map(rows.flat().map((r) => [r.name, r]));
 };
 
-type Version = Parameters<typeof tableFiles>[0];
-
-/** Read main.extents into an index by code */
+/** Read tilesets.extents into an index by code */
 const readExtents = async (store: Store, version: Version): Promise<Extents> => {
-  const files = tableFiles(version, EXTENTS_TABLE);
+  const files = filesOf(version, EXTENTS_TABLE);
   if (!files) throw new Error(`${EXTENTS_TABLE} is missing`);
   type Row = { code: string; west: number; south: number; east: number; north: number };
   const rows = await Promise.all(

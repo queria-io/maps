@@ -18,7 +18,7 @@ export default defineConfig({
     pmtilesFixture,
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
-      // data-gateway, places and key checks are not in the tests, so replace them. data-gateway returns an empty response,
+      // data-gateway, places, the geocoder and key checks are not in the tests, so replace them. data-gateway returns an empty response,
       // and the key check passes every call as a trial (key tests swap env.KEYS)
       miniflare: {
         // places finds only "東京駅" and rejects "上限" with a limit (429)
@@ -39,6 +39,21 @@ export default defineConfig({
                   ]
                 : [];
             return Response.json({ places });
+          },
+          // The geocoder answers only an address that places does not have
+          GEOCODER: (request) => {
+            const address = new URL(request.url).searchParams.get("address");
+            const results =
+              address === "東京都千代田区紀尾井町1-3"
+                ? [
+                    {
+                      full_address: "東京都千代田区紀尾井町1-3",
+                      latitude: 35.68,
+                      longitude: 139.737,
+                    },
+                  ]
+                : [];
+            return Response.json({ address, results });
           },
         },
         workers: [

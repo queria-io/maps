@@ -15,6 +15,7 @@ Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missi
 import hashlib
 import json
 import logging
+import os
 import shutil
 import subprocess
 import urllib.request
@@ -32,9 +33,9 @@ BASEMAP_MAXZOOM = 14
 QUERIA = "https://data.queria.io/datasets/queria"
 # Layer name, table, area code column, zoom range
 BOUNDARIES = (
-    ("prefecture", "nlftp.boundary.prefecture", "prefecture_code", 0, 10),
-    ("city", "nlftp.boundary.municipality", "lg_code", 4, 12),
-    ("small_area", "e_stat.boundary.small_area", "key_code", 10, 13),
+    ("prefecture", "nlftp.boundary.prefectures", "prefecture_code", 0, 10),
+    ("city", "nlftp.boundary.municipalities", "city_code", 4, 12),
+    ("small_area", "e_stat.boundary.small_area_boundaries", "key_code", 10, 13),
 )
 BOUNDARY_SOURCES = ["https://queria.io/datasets/queria/nlftp", "https://queria.io/datasets/queria/e_stat"]
 BOUNDARY_ATTRIBUTION = (
@@ -71,6 +72,18 @@ POI_RANK_2 = (
 )  # fmt: skip
 # Not shops or facilities: left out of the layer
 POI_SKIP = ("bus_stop", "evacuation_site", "lake")
+# Places the basemap labels with their place_id: stations, and public buildings by type with their icon group.
+# Names in Latin letters only are left out: the basemap is labeled in Japanese
+LANDMARK_TYPES = {
+    "government_office": "public", "courthouse": "public", "police_station": "public", "fire_station": "public",
+    "library": "public", "hospital": "medical", "elementary_school": "education", "middle_school": "education",
+    "high_school": "education", "college_university": "education", "museum": "leisure",
+}  # fmt: skip
+LANDMARK_GROUP = (
+    "CASE WHEN kind = 'station' THEN 'station' "
+    + " ".join(f"WHEN primary_type = '{t}' THEN '{g}'" for t, g in LANDMARK_TYPES.items())
+    + " END"
+)
 # Overlay layers: name, source dataset, SQL, min and max zoom, extra tippecanoe arguments
 OVERLAYS = (
     (
@@ -86,7 +99,7 @@ OVERLAYS = (
         "land_price", ["reinfolib"],
         """SELECT point_id AS id, land_price_type_name AS kind, year, current_price AS price, change_rate,
             use_category AS use, location AS address, ST_Point(longitude, latitude) AS geometry
-        FROM reinfolib.main.mart_land_prices
+        FROM reinfolib.real_estate.land_prices
         QUALIFY year = max(year) OVER (PARTITION BY land_price_type)
         ORDER BY id, kind""",
         8, 14, ["--no-tile-size-limit", "-r1"],
@@ -97,7 +110,7 @@ OVERLAYS = (
         """SELECT mesh_code AS code, census_population AS population, census_households AS households,
             census_aged_65_over_rate AS aged_65_over_rate, facility_count,
             ST_MakeEnvelope(longitude - 1 / 640, latitude - 1 / 960, longitude + 1 / 640, latitude + 1 / 960) AS geometry
-        FROM area_profile.profile.mesh_250m ORDER BY code""",
+        FROM area_profile.profile.indicators_by_mesh_250m ORDER BY code""",
         9, 13, ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
     ),
     (
@@ -109,15 +122,39 @@ OVERLAYS = (
                 WHEN brand IS NOT NULL OR primary_type IN ({", ".join(map(repr, POI_RANK_2))}) THEN 2
                 ELSE 3
             END AS rank,
-            ST_Point(lng, lat) AS geometry
-        FROM places.main.place
-        WHERE kind = 'poi' AND primary_type NOT IN ({", ".join(map(repr, POI_SKIP))}) AND lng IS NOT NULL
+            ST_Point(longitude, latitude) AS geometry
+        FROM places.search.places
+        WHERE kind = 'poi' AND primary_type NOT IN ({", ".join(map(repr, POI_SKIP))}) AND longitude IS NOT NULL
         ORDER BY rank, id""",
         # Up to zoom 16: at 14, a tile of a dense city center holds twice the places a tile can keep
         10, 16,
         # Keep each rank to its zooms, and drop the densest places where a tile still gets too big
         ["-r1", "--drop-densest-as-needed", "-j", json.dumps({"poi": [
             "any", [">=", "$zoom", 14], ["all", [">=", "$zoom", 12], ["<=", "rank", 2]], ["==", "rank", 1],
+        ]})],
+    ),
+    (
+        # Not an overlay: every style draws it. Government offices are those of the national list of public
+        # offices and those with a Wikidata item: the municipal lists of public property also name closed roads,
+        # plots and storerooms, and the other sources name rooms, desks and events as offices.
+        # Rank 1 (stations) shows from zoom 12, 2 (offices, police, fire, courts, libraries, hospitals and
+        # universities) from 14 and 3 (schools and museums) from 15
+        "landmark", ["places"],
+        f"""SELECT place_id AS id, name, kind, primary_type AS type, {LANDMARK_GROUP} AS "group", lines,
+            CASE
+                WHEN kind = 'station' THEN 1
+                WHEN wikidata_id IS NOT NULL OR primary_type NOT IN
+                    ('elementary_school', 'middle_school', 'high_school', 'museum') THEN 2
+                ELSE 3
+            END AS rank,
+            ST_Point(lng, lat) AS geometry
+        FROM places.main.place
+        WHERE (kind = 'station' OR primary_type IN ({", ".join(map(repr, LANDMARK_TYPES))}))
+            AND (primary_type <> 'government_office' OR source = 'public' OR wikidata_id IS NOT NULL)
+            AND regexp_matches(name, '[\\p{{Han}}\\p{{Hiragana}}\\p{{Katakana}}]') AND lng IS NOT NULL
+        ORDER BY rank, coalesce(importance, 0) DESC, id""",
+        12, 16, ["-r1", "--drop-densest-as-needed", "-j", json.dumps({"landmark": [
+            "any", [">=", "$zoom", 15], ["all", [">=", "$zoom", 14], ["<=", "rank", 2]], ["==", "rank", 1],
         ]})],
     ),
 )  # fmt: skip
@@ -133,14 +170,16 @@ OVERLAY_ATTRIBUTION = {
     "land_price": '<a href="https://www.reinfolib.mlit.go.jp/">Real Estate Information Library (MLIT)</a>',
     "mesh_250m": '<a href="https://www.e-stat.go.jp/gis">2020 Population Census (Statistics Bureau of Japan)</a>',
     "poi": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
+    "landmark": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
 }
 OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "-P", "-q"]
 # Where a tile of areas gets too big, the smallest areas are merged into their neighbors or dropped
 AREAS = ["--coalesce-smallest-as-needed", "--drop-smallest-as-needed", "--detect-shared-borders"]
-# Tilesets of whole datasets: one per source dataset, named <dataset>_<schema>. Each table becomes a layer of the
-# same name, with the columns listed (the table's own codes and values, as named there), so a click can look the
-# feature up in the table. Tileset name, dataset, schema, min and max zoom, extra tippecanoe arguments, tables.
-# A table given as (columns, min zoom, max zoom, tippecanoe arguments) is tiled on its own and joined in
+# Tilesets of whole datasets: one per source dataset, named <dataset>_<schema>. Each layer has a fixed name of its
+# own, and the table it reads is given next to its columns. The attributes are those columns, named as in the table,
+# so a click can look the feature up in the table. Tileset name, dataset, schema, min and max zoom, extra tippecanoe
+# arguments, layers. A layer is {layer name: (table, columns)}, or (table, columns, min zoom, max zoom, tippecanoe
+# arguments) to be tiled on its own and joined in
 DATASET_TILESETS = (
     (
         # From zoom 10: below it the tiles of the whole country do not fit even with the smallest areas dropped
@@ -149,72 +188,72 @@ DATASET_TILESETS = (
         {
             # Tens of millions of small areas: keeping each tile to 500 KB takes hours of retries from zoom 10.
             # So they are tiled on their own from zoom 12, with no tile size limit (the largest tile is about 2.6 MB)
-            "flood_inundation": (["river_code", "river_name", "depth_rank"], 12, 14, ["--no-tile-size-limit", "--detect-shared-borders"]),
-            "multi_stage_flood_inundation": [
+            "flood_inundation": ("flood_inundation_areas", ["river_code", "river_name", "depth_rank"], 12, 14, ["--no-tile-size-limit", "--detect-shared-borders"]),
+            "multi_stage_flood_inundation": ("multi_stage_flood_inundation_areas", [
                 "river_system_code", "rainfall_probability_denominator", "depth_rank_6", "depth_min_m", "depth_max_m",
-            ],
-            "pluvial_flood_inundation": ["admin_code", "depth_min_m", "depth_max_m"],
-            "tsunami_inundation": ["prefecture_code", "depth_min_m", "depth_max_m"],
-            "storm_surge_inundation": ["prefecture_code", "depth_min_m", "depth_max_m"],
-            "landslide_hazard_area": ["prefecture_code", "phenomenon_code", "zone_code", "zone_number", "zone_name"],
-            "steep_slope_hazard_zone": ["municipality_code", "zone_name"],
-            "landslide_prevention_zone": ["municipality_code", "zone_name"],
-            "sabo_designated_area": ["municipality_code", "river_name"],
-            "disaster_risk_area": ["municipality_code", "zone_name"],
-            "large_fill_area": ["municipality_code", "fill_type_code", "fill_number"],
-            "low_lying_area": ["prefecture_code", "max_inundation_depth_m"],
+            ]),
+            "pluvial_flood_inundation": ("pluvial_flood_inundation_areas", ["city_code", "depth_min_m", "depth_max_m"]),
+            "tsunami_inundation": ("tsunami_inundation_areas", ["prefecture_code", "depth_min_m", "depth_max_m"]),
+            "storm_surge_inundation": ("storm_surge_inundation_areas", ["prefecture_code", "depth_min_m", "depth_max_m"]),
+            "landslide_hazard_area": ("landslide_hazard_areas", ["prefecture_code", "phenomenon_code", "zone_code", "zone_number", "zone_name"]),
+            "steep_slope_hazard_zone": ("steep_slope_hazard_zones", ["city_code", "zone_name"]),
+            "landslide_prevention_zone": ("landslide_prevention_zones", ["city_code", "zone_name"]),
+            "sabo_designated_area": ("sabo_designated_areas", ["city_code", "river_name"]),
+            "disaster_risk_area": ("disaster_risk_areas", ["city_code", "zone_name"]),
+            "large_fill_area": ("large_fill_areas", ["city_code", "fill_type_code", "fill_number"]),
+            "low_lying_area": ("low_lying_areas", ["prefecture_code", "max_inundation_depth_m"]),
         },
     ),
     (
         # The city planning decisions other than use districts, which the zoning tileset has
         "mlit_city_planning", "mlit", "city_planning", 8, 14, AREAS,
         {
-            "areas": ["layer", "type_code", "city_code"],
-            "districts": ["layer", "name", "city_code"],
-            "district_plans": ["name", "city_code"],
-            "facilities": ["layer", "name", "city_code"],
-            "land_readjustment": ["name", "city_code"],
-            "location_optimization": ["layer", "type_code", "city_code"],
-            "roads": ["type_code", "city_code"],
+            "areas": ("areas", ["layer", "type_code", "city_code"]),
+            "districts": ("districts", ["layer", "name", "city_code"]),
+            "district_plans": ("district_plans", ["name", "city_code"]),
+            "facilities": ("facilities", ["layer", "name", "city_code"]),
+            "land_readjustment": ("land_readjustment_projects", ["name", "city_code"]),
+            "location_optimization": ("location_optimization_areas", ["layer", "type_code", "city_code"]),
+            "roads": ("roads", ["type_code", "city_code"]),
         },
     ),
     (
         # Points: all kept at every zoom (-r1), the densest dropped only where a tile gets too big
         "nlftp_facility", "nlftp", "facility", 10, 14, ["-r1", "--drop-densest-as-needed"],
         {
-            "medical_institution": ["medical_class_code", "institution_name", "bed_count"],
-            "public_facility": ["admin_code", "facility_class_code", "facility_name"],
-            "school": ["admin_code", "school_code", "school_class_code", "school_name"],
-            "welfare": ["admin_code", "minor_class_code", "institution_name"],
+            "medical_institution": ("medical_institutions", ["medical_class_code", "institution_name", "bed_count"]),
+            "public_facility": ("public_facilities", ["city_code", "facility_class_code", "facility_name"]),
+            "school": ("schools", ["city_code", "school_code", "school_class_code", "school_name"]),
+            "welfare": ("welfare_facilities", ["city_code", "minor_class_code", "institution_name"]),
         },
     ),
     (
         "nlftp_education", "nlftp", "education", 8, 14, AREAS,
         {
-            "elementary_school_district": ["admin_code", "school_code", "school_name"],
-            "junior_high_school_district": ["admin_code", "school_code", "school_name"],
+            "elementary_school_district": ("elementary_school_districts", ["city_code", "school_code", "school_name"]),
+            "junior_high_school_district": ("junior_high_school_districts", ["city_code", "school_code", "school_name"]),
         },
     ),
     (
         # Densely inhabited districts. The other boundaries of the schema are in the boundaries tileset
         "nlftp_boundary", "nlftp", "boundary", 6, 14, AREAS,
-        {"did": ["did_code", "lg_code", "population", "area_km2", "census_year"]},
+        {"did": ("densely_inhabited_districts", ["did_code", "city_code", "population", "area_km2", "census_year"])},
     ),
     (
         # Mesh cells: kept as they are, like mesh_250m
         "nlftp_population", "nlftp", "population", 9, 13,
         ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
         {
-            "future_population_mesh_250m": [
-                "mesh_id", "city_code", "population_2025", "population_2050", "growth_rate_2025_2050",
+            "future_population_mesh_250m": ("future_population_by_mesh_250m", [
+                "mesh_code", "city_code", "population_2025", "population_2050", "growth_rate_2025_2050",
                 "elderly_ratio_2025", "elderly_ratio_2050",
-            ],
+            ]),
         },
     ),
     (
         "nlftp_landuse", "nlftp", "landuse", 10, 14,
         ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
-        {"mesh_100m": ["mesh_code", "landuse_code"]},
+        {"mesh_100m": ("land_use_by_mesh_100m", ["mesh_code", "landuse_code"])},
     ),
 )  # fmt: skip
 # tippecanoe attribute types (-T) by DuckDB column type
@@ -226,7 +265,8 @@ DATASET_ATTRIBUTION = {
     "mlit": OVERLAY_ATTRIBUTION["zoning"],
 }
 
-# The geocoder's coverage counts (geocoder.main.town_coverage), summed per area
+# The geocoder's coverage counts (geocoder_coverage.address.coverage_by_town), summed per area.
+# geocoder_coverage is built apart from the geocoder dataset, from the same code (its coverage/ folder)
 COVERAGE_COUNTS = (
     "parcel_count", "address_br_count", "municipal_count", "estimated_count", "parent_count", "street_address_count",
     "local_coordinates_count", "no_registry_point_count", "town_unmatched_count",
@@ -235,28 +275,28 @@ COVERAGE_SUMS = ", ".join(f"sum({c})::BIGINT AS {c}" for c in COVERAGE_COUNTS)
 # Share of the parcels resolved to a parcel's own point, for coloring the areas
 COVERAGE_SHARE = "round((address_br_count + municipal_count + estimated_count) / parcel_count, 3) AS parcel_share"
 COVERAGE_ATTRIBUTION = (
-    '<a href="https://queria.io/datasets/queria/geocoder">Queria Geocoder</a> '
+    '<a href="https://queria.io/datasets/queria/geocoder_coverage">Queria Geocoder</a> '
     '<a href="https://www.moj.go.jp/MINJI/minji05_00494.html">Land registry map data (Ministry of Justice)</a>'
 )
 # Layer, zoom range, extra tippecanoe arguments, SQL. Areas keep their shapes; parcels only from zoom 14
 COVERAGE_LAYERS = (
     (
         "city", 4, 9, AREAS,
-        f"""SELECT lg_code AS code, {", ".join(COVERAGE_COUNTS)}, {COVERAGE_SHARE},
+        f"""SELECT city_code AS code, {", ".join(COVERAGE_COUNTS)}, {COVERAGE_SHARE},
             ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, 3))) AS geometry
         -- The boundaries have the 5-digit municipality code; the geocoder's has the check digit
-        FROM (SELECT left(local_government_code, 5) AS lg_code, {COVERAGE_SUMS} FROM geocoder.main.town_coverage GROUP BY ALL)
-        JOIN nlftp.boundary.municipality USING (lg_code)""",
+        FROM (SELECT left(local_government_code, 5) AS city_code, {COVERAGE_SUMS} FROM geocoder_coverage.address.coverage_by_town GROUP BY ALL)
+        JOIN nlftp.boundary.municipalities USING (city_code)""",
     ),
     (
         "small_area", 10, 13, AREAS,
         f"""SELECT key_code AS code, {", ".join(COVERAGE_COUNTS)}, {COVERAGE_SHARE},
             ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, 3))) AS geometry
         FROM (
-            SELECT small_area_code AS key_code, {COVERAGE_SUMS} FROM geocoder.main.town_coverage
+            SELECT small_area_code AS key_code, {COVERAGE_SUMS} FROM geocoder_coverage.address.coverage_by_town
             WHERE small_area_code IS NOT NULL GROUP BY ALL
         )
-        JOIN e_stat.boundary.small_area USING (key_code)""",
+        JOIN e_stat.boundary.small_area_boundaries USING (key_code)""",
     ),
     (
         # The parcels with a shape: those of the public coordinate maps, and the estimated positions.
@@ -264,18 +304,20 @@ COVERAGE_LAYERS = (
         "parcel", 14, 14, ["--no-tile-size-limit", "--no-simplification-of-shared-nodes"],
         """SELECT c.land_number, c.coverage, c.point_source, c.reason,
             ST_Force2D(ST_Multi(ST_CollectionExtract(coalesce(e.geometry, g.geometry), 3))) AS geometry
-        FROM geocoder.main.parcel_coverage c
-        LEFT JOIN geospatial.chizu.parcel g USING (city_code, file, fude_id)
-        LEFT JOIN estimated_parcels.chizu.parcel e USING (city_code, file, fude_id)
+        FROM geocoder_coverage.address.parcel_coverages c
+        LEFT JOIN geospatial.cadastral_maps.parcels g
+            ON g.city_code = c.city_code AND g.file = c.file AND g.parcel_id = c.fude_id
+        LEFT JOIN estimated_parcels.cadastral_maps.parcels e
+            ON e.city_code = c.city_code AND e.file = c.file AND e.parcel_id = c.fude_id
         WHERE coalesce(e.geometry, g.geometry) IS NOT NULL""",
     ),
     (
         "point", 14, 14, ["--no-tile-size-limit", "-r1"],
         """SELECT land_number, coverage, point_source, ST_Point(longitude, latitude) AS geometry
-        FROM geocoder.main.parcel_coverage WHERE longitude IS NOT NULL""",
+        FROM geocoder_coverage.address.parcel_coverages WHERE longitude IS NOT NULL""",
     ),
 )  # fmt: skip
-COVERAGE_DATASETS = ("geocoder", "geospatial", "estimated_parcels", "nlftp", "e_stat")
+COVERAGE_DATASETS = ("geocoder_coverage", "geospatial", "estimated_parcels", "nlftp", "e_stat")
 
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 logger = logging.getLogger("maps")
@@ -332,8 +374,8 @@ def boundaries() -> tuple[Path, dict]:
             SELECT code, ST_XMin(e) AS west, ST_YMin(e) AS south, ST_XMax(e) AS east, ST_YMax(e) AS north
             FROM (
                 SELECT CAST(code AS VARCHAR) AS code, ST_Extent_Agg(geometry) AS e FROM (
-                    SELECT prefecture_code AS code, geometry FROM nlftp.boundary.prefecture
-                    UNION ALL SELECT lg_code, geometry FROM nlftp.boundary.municipality
+                    SELECT prefecture_code AS code, geometry FROM nlftp.boundary.prefectures
+                    UNION ALL SELECT city_code, geometry FROM nlftp.boundary.municipalities
                 ) GROUP BY ALL
             ) ORDER BY code
         ) TO '{DATA / "extents.csv"}' (HEADER)
@@ -372,7 +414,7 @@ def overlay(name: str, datasets: list[str], sql: str, minzoom: int, maxzoom: int
 
 
 def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom: int, args: list[str], tables: dict):
-    """Make one tileset of the tables of a schema of a Queria dataset, a layer per table"""
+    """Make one tileset of a schema of a Queria dataset, a layer per table read"""
 
     def make() -> tuple[Path, dict]:
         con = duckdb.connect()
@@ -380,9 +422,9 @@ def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom:
         con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
         con.sql("SET geometry_always_xy = true")
         files, types = {}, {}
-        for table, spec in tables.items():
-            logger.info("%s: %s.%s.%s", name, dataset, schema, table)
-            columns = spec if isinstance(spec, list) else spec[0]
+        for layer, spec in tables.items():
+            logger.info("%s: %s.%s.%s", name, dataset, schema, spec[0])
+            table, columns = spec[:2]
             # FlatGeobuf, as GeoJSON of millions of areas takes many times the space. tippecanoe reads one geometry
             # type only, so all are made 2D multi-geometries of the table's kind (points, lines or areas, as its first
             # shape), and the parts of that kind kept from a geometry collection.
@@ -391,14 +433,14 @@ def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom:
             [(dimension,)] = con.sql(
                 f"SELECT ST_Dimension(geometry) FROM {source} WHERE geometry IS NOT NULL LIMIT 1"
             ).fetchall()
-            fgb = DATA / f"{name}.{table}.fgb"
+            fgb = DATA / f"{name}.{layer}.fgb"
             con.sql(f"""COPY (
                 SELECT * FROM (
                     SELECT {", ".join(columns)}, ST_Force2D(ST_Multi(ST_CollectionExtract(geometry, {dimension + 1}))) AS geometry
                     FROM {source} WHERE geometry IS NOT NULL
                 ) WHERE NOT ST_IsEmpty(geometry)
             ) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE '{MULTI[dimension]}')""")
-            files[table] = fgb
+            files[layer] = fgb
             # tippecanoe reads the integers of FlatGeobuf as strings, so the numeric columns are typed again
             relation = con.sql(f"SELECT {', '.join(columns)} FROM {source} LIMIT 0")
             types.update(
@@ -408,8 +450,8 @@ def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom:
             )
         # One tippecanoe run for the tables with the tileset's zooms, and one for each table with its own
         runs = [
-            (minzoom, maxzoom, args, [t for t, spec in tables.items() if isinstance(spec, list)]),
-            *((*spec[1:], [t]) for t, spec in tables.items() if not isinstance(spec, list)),
+            (minzoom, maxzoom, args, [t for t, spec in tables.items() if len(spec) == 2]),
+            *((*spec[2:], [t]) for t, spec in tables.items() if len(spec) > 2),
         ]
         parts = []
         for i, (low, high, extra, names) in enumerate(r for r in runs if r[3]):
@@ -477,7 +519,7 @@ def sha256(path: Path) -> str:
 
 
 def store(name: str, path: Path, info: dict) -> dict:
-    """Put the tileset in assets and return one main.tiles row"""
+    """Put the tileset in assets and return one tilesets.tilesets row"""
     run("pmtiles", "verify", str(path))
     digest = sha256(path)
     target = DATA / "assets" / digest
@@ -492,14 +534,80 @@ def dbt_build() -> None:
             raise SystemExit(f"dbt {args[0]} failed")
 
 
+def published(only: set[str]) -> list[dict]:
+    """The rows of the published version for the tilesets not built this time, and its extents in data/extents.csv.
+    Their files are already assets of the dataset, so fdl push does not upload them again"""
+    con = duckdb.connect()
+    con.sql("INSTALL ducklake; INSTALL httpfs")
+    con.sql(f"ATTACH 'ducklake:{QUERIA}/maps/metadata.db' AS maps (READ_ONLY)")
+    schemas = {r[0] for r in con.sql("SELECT schema_name FROM duckdb_schemas() WHERE database_name = 'maps'").fetchall()}
+    # Versions before the tables were renamed hold main.tiles and main.extents
+    tiles, extents = ("tilesets.tilesets", "tilesets.extents") if "tilesets" in schemas else ("main.tiles", "main.extents")
+    if "boundaries" not in only:
+        con.sql(f"COPY (SELECT code, west, south, east, north FROM maps.{extents} ORDER BY code) TO '{DATA / 'extents.csv'}' (HEADER)")
+    rows = con.sql(f"SELECT name, sha256, bytes, CAST(source_date AS VARCHAR), source_urls FROM maps.{tiles} ORDER BY name")
+    return [
+        {"name": n, "sha256": h, "bytes": b, "source_date": d, "source_urls": u}
+        for n, h, b, d, u in rows.fetchall()
+        if n not in only
+    ]
+
+
+# Buildings of Overture (OpenStreetMap, Microsoft ML Buildings and others) with their GERS ID, which every style draws.
+# The ID is only in the tiles of zoom 16 (the map overzooms them): it is most of the bytes of a tile and nobody clicks
+# a building at zoom 14. Zoom 14 to 15 has the shapes only
+BUILDING_SQL = """SELECT building_id AS id, CAST(round(height) AS INTEGER) AS height,
+    ST_Force2D(ST_Multi(geometry)) AS geometry
+FROM overturemaps.buildings.building WHERE NOT is_underground AND geometry IS NOT NULL"""
+BUILDING_ATTRIBUTION = (
+    '<a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a>, '
+    '<a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap contributors</a>'
+)
+
+
+def buildings() -> tuple[Path, dict]:
+    """Make the tileset of buildings with their GERS ID"""
+    con = duckdb.connect()
+    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+    con.sql(f"ATTACH 'ducklake:{QUERIA}/overturemaps/metadata.db' AS overturemaps (READ_ONLY)")
+    con.sql("SET geometry_always_xy = true")
+    logger.info("building: overturemaps.buildings.building")
+    # FlatGeobuf, as GeoJSON of fifty million buildings takes many times the space. In the table's order
+    fgb = DATA / "building.fgb"
+    con.sql(f"COPY ({BUILDING_SQL}) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE 'MULTIPOLYGON')")
+    parts = [DATA / "building.0.pmtiles", DATA / "building.1.pmtiles"]
+    # Every building is kept at every zoom: no size limit, no dropping
+    common = [*OVERLAY_TIPPECANOE, "--no-tile-size-limit", "-Theight:int", "-l", "building", str(fgb)]
+    run("tippecanoe", "-o", str(parts[0]), "-Z14", "-z15", "-xid", *common)
+    run("tippecanoe", "-o", str(parts[1]), "-Z16", "-z16", *common)
+    fgb.unlink()
+    out = DATA / "building.pmtiles"
+    run(
+        "tile-join", "--force", "-q", "--no-tile-size-limit", "-n", "building", "-N", "",
+        "-A", BUILDING_ATTRIBUTION, "-o", str(out), *map(str, parts),
+    )  # fmt: skip
+    for part in parts:
+        part.unlink()
+    return out, {
+        "source_date": datetime.now(timezone.utc).date().isoformat(),
+        "source_urls": ["https://queria.io/datasets/queria/overturemaps"],
+    }
+
+
 def main() -> None:
     (DATA / "assets").mkdir(parents=True, exist_ok=True)
     makers = [
         ("basemap", basemap), ("boundaries", boundaries),
         *((o[0], overlay(*o)) for o in OVERLAYS), *((t[0], dataset_tileset(*t)) for t in DATASET_TILESETS),
-        ("geocoder_coverage", geocoder_coverage),
+        ("geocoder_coverage", geocoder_coverage), ("building", buildings),
     ]  # fmt: skip
-    rows = [store(name, *make()) for name, make in makers]
+    # MAPS_TILESETS="geocoder_coverage ..." builds only those tilesets and keeps the others as published
+    only = set(os.environ.get("MAPS_TILESETS", "").split())
+    unknown = only - {name for name, _ in makers}
+    if unknown:
+        raise SystemExit(f"MAPS_TILESETS names no tileset: {', '.join(sorted(unknown))}")
+    kept = published(only) if only else []
+    rows = sorted(kept + [store(name, *make()) for name, make in makers if not only or name in only], key=lambda r: r["name"])
     (DATA / "tiles.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     dbt_build()
 

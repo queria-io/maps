@@ -29,13 +29,15 @@
     { "binding": "KEYS", "service": "queria-api-keys" },
     // Look up embed's q (findPlace in src/index.ts)
     { "binding": "PLACES", "service": "queria-places" },
+    // Embed's q as an address when places finds no place (down to block and lot numbers)
+    { "binding": "GEOCODER", "service": "queria-geocoder" },
   ],
   // Browser that renders /v1/static images (Browser Rendering)
   "browser": { "binding": "BROWSER" },
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "queria-assets" }],
   "observability": { "enabled": true, "issues": { "enabled": true } },
   // stg (maps.stg.queria.io). Keys are checked by queria-api-keys-stg and embed's q by
-  // queria-places-stg. Reads the same public datasets on data.queria.io as production (read only).
+  // queria-places-stg and queria-geocoder-stg. Reads the same public datasets on data.queria.io as production (read only).
   // Named envs do not inherit bindings, so all are written again. No assets.queria.io routes in stg
   "env": {
     "stg": {
@@ -46,6 +48,7 @@
         { "binding": "DATA_GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
         { "binding": "KEYS", "service": "queria-api-keys-stg" },
         { "binding": "PLACES", "service": "queria-places-stg" },
+        { "binding": "GEOCODER", "service": "queria-geocoder-stg" },
       ],
       "browser": { "binding": "BROWSER" },
       "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "queria-assets" }],
