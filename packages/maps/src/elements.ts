@@ -1,23 +1,25 @@
 // HTML elements for a map without writing code, in the manner of Google's <gmp-map>:
 //
 //   <script type="module" src="https://cdn.jsdelivr.net/npm/@queria-io/maps/dist/queria-maps.js"></script>
-//   <queria-map center="139.767,35.681" zoom="14" search>
+//   <queria-map center="35.681,139.767" zoom="14" search>
 //     <queria-marker position="139.767,35.681" title="東京駅">東京駅の丸の内口</queria-marker>
 //   </queria-map>
 //
-// Attributes of queria-map: key, center ("lng,lat"), zoom, map-style (light, dark, photo), layers (public data to lay
+// Attributes of queria-map: key, center ("latitude,longitude"), zoom, map-style (light, dark, photo), layers (public data to lay
 // over, such as "zoning,flood"), search (a search box), click (what a click on the ground opens: "profile" for what
 // Queria knows of the point and its area, "nearby" for the places around it).
 // A queria-marker's text is opened on click.
 import { isClickAction } from "./click.js";
 import { isPublicLayer, Map, type MapStyle } from "./map.js";
 import { Marker } from "./marker.js";
+import type { Position } from "./position.js";
 import { isPoiGroup } from "./poi.js";
 import { SearchBox } from "./search.js";
 
-const position = (text: string | null): [number, number] | undefined => {
-  const [lng, lat] = (text ?? "").split(",").map(Number);
-  return Number.isFinite(lng) && Number.isFinite(lat) ? [lng, lat] : undefined;
+/** "latitude,longitude" */
+const position = (text: string | null): Position | undefined => {
+  const [latitude, longitude] = (text ?? "").split(",").map(Number);
+  return Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : undefined;
 };
 
 export class QueriaMapElement extends HTMLElement {

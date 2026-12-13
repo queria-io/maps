@@ -2,7 +2,7 @@
 // Without a key they work within the limits for anonymous use.
 import { places, type Suggestion } from "@queria-io/client/places";
 
-import { lngLat, type Position } from "./position.js";
+import type { Position } from "./position.js";
 
 export const PLACES_ORIGIN = "https://places.queria.io";
 export const ROUTES_ORIGIN = "https://routes.queria.io";
@@ -36,8 +36,7 @@ export const searchPlaces = async (
   q: string,
   { key, signal, near }: { key?: string; signal?: AbortSignal; near?: Position } = {},
 ): Promise<Place[]> => {
-  const at = near ? lngLat(near) : undefined;
-  const query = at ? { q, latitude: at[1], longitude: at[0] } : { q };
+  const query = near ? { q, latitude: near.latitude, longitude: near.longitude } : { q };
   return (await places({ key, api: PLACES_ORIGIN }).autocomplete(query, { signal })).places;
 };
 
@@ -46,15 +45,15 @@ export const findRoute = async (points: readonly Position[], { key, mode = "walk
   const res = await fetch(withKey(new URL(`${ROUTES_ORIGIN}/v1/route`), key), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ points: points.map((p) => ({ latitude: lngLat(p)[1], longitude: lngLat(p)[0] })), mode }),
+    body: JSON.stringify({ points: points.map(({ latitude, longitude }) => ({ latitude, longitude })), mode }),
   });
   return json<Route>(res);
 };
 
 /** The area from which the place can be reached within the minutes */
 export const findIsochrone = async (center: Position, { key, minutes, mode = "walk" }: { key?: string; minutes: number; mode?: TravelMode }): Promise<Isochrone> => {
-  const [lng, lat] = lngLat(center);
+  const { latitude, longitude } = center;
   const url = withKey(new URL(`${ROUTES_ORIGIN}/v1/isochrone`), key);
-  for (const [k, v] of Object.entries({ latitude: lat, longitude: lng, minutes, mode })) url.searchParams.set(k, String(v));
+  for (const [k, v] of Object.entries({ latitude, longitude, minutes, mode })) url.searchParams.set(k, String(v));
   return json<Isochrone>(await fetch(url));
 };

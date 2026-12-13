@@ -2,7 +2,7 @@
 // by code. The lower parts below (addMapLayers, colorScale, legendElement) draw rows on any MapLibre map.
 export { isPublicLayer, Map, MAPS_ORIGIN, PUBLIC_LAYERS, styleUrl, type Drawn, type PublicLayer, type GeoJSONOptions, type MapOptions, type MapStyle, type PaintAreasOptions } from "./map.js";
 export { InfoWindow, Marker, type InfoWindowOptions, type MarkerOptions } from "./marker.js";
-export { lngLat, type Position } from "./position.js";
+export type { Position } from "./position.js";
 export {
   addMapLayers,
   areaCode,

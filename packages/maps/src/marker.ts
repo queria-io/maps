@@ -1,7 +1,7 @@
 // Pins and popups, in the manner of Google Maps' Marker and InfoWindow
 import maplibregl, { type Marker as MapLibreMarker, type Popup } from "maplibre-gl";
 import type { Map } from "./map.js";
-import { lngLat, type Position } from "./position.js";
+import { fromLngLat, lngLat, type Position } from "./position.js";
 
 export type InfoWindowOptions = {
   /** Text, or an element for richer content. Text is shown as it is, not as HTML. */
@@ -66,9 +66,8 @@ export class Marker {
     return this;
   }
 
-  getPosition(): [number, number] {
-    const { lng, lat } = this.marker.getLngLat();
-    return [lng, lat];
+  getPosition(): Position {
+    return fromLngLat(this.marker.getLngLat());
   }
 
   setPosition(position: Position): this {
@@ -77,7 +76,7 @@ export class Marker {
   }
 
   /** Call back when a dragged marker is dropped */
-  onDragEnd(callback: (position: [number, number]) => void): this {
+  onDragEnd(callback: (position: Position) => void): this {
     this.marker.on("dragend", () => callback(this.getPosition()));
     return this;
   }

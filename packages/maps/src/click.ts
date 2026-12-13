@@ -6,13 +6,14 @@ import { addAreaLayers, featuresAtPixel, PLACE_LAYERS, type MapFeatures } from "
 import type { Map } from "./map.js";
 import { el, isJapanese, placeCard, PoiPanel } from "./poi.js";
 import { profileCard, readProfile } from "./profile.js";
+import { fromLngLat, type Position } from "./position.js";
 import { PLACES_ORIGIN } from "./services.js";
 
 /**
  * "profile": what Queria knows of the point and its small area (profile.queria.io, three answers a click).
  * "nearby": the places around the point, nearest first (places.queria.io). A function: the IDs there
  */
-export type ClickAction = "profile" | "nearby" | ((features: MapFeatures, at: [number, number]) => void);
+export type ClickAction = "profile" | "nearby" | ((features: MapFeatures, at: Position) => void);
 
 export const isClickAction = (name: string): name is "profile" | "nearby" => name === "profile" || name === "nearby";
 
@@ -53,7 +54,7 @@ export const watchClick = (map: Map, action: ClickAction, onError?: (error: unkn
     const placeLayers = PLACE_LAYERS.filter((id) => m.getLayer(id));
     // A click on a place opens its own card
     if (placeLayers.length > 0 && m.queryRenderedFeatures(e.point, { layers: placeLayers }).length > 0) return;
-    const at: [number, number] = [e.lngLat.lng, e.lngLat.lat];
+    const at = fromLngLat(e.lngLat);
     const features = featuresAtPixel(m, e.point);
     if (typeof action === "function") return action(features, at);
     if (!panel) return;
@@ -76,7 +77,7 @@ export const watchClick = (map: Map, action: ClickAction, onError?: (error: unkn
       if (p.placeId) api.place(p.placeId).then(({ place }) => mine === last && panel.open(placeCard(place)), fail);
     };
     show(nearbyList(null, open));
-    api.nearby({ latitude: at[1], longitude: at[0], radius: NEARBY_RADIUS }).then(
+    api.nearby({ latitude: at.latitude, longitude: at.longitude, radius: NEARBY_RADIUS }).then(
       // Stations and shops and facilities: not the towns and areas the point is in
       ({ places: found }) => show(nearbyList(found.filter((p) => p.kind === "poi" || p.kind === "station").slice(0, NEARBY_COUNT), open)),
       (error: unknown) => {

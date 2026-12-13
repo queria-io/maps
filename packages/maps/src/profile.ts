@@ -2,7 +2,7 @@
 // landslide, liquefaction, elevation) and of the small area it is in (/v1/areas: population, households, ageing,
 // nearest station, land prices) with its municipality's daytime population, on one card
 import { el, isJapanese } from "./poi.js";
-import { lngLat, type Position } from "./position.js";
+import type { Position } from "./position.js";
 
 export const PROFILE_ORIGIN = "https://profile.queria.io";
 
@@ -42,10 +42,9 @@ const read = async <T>(url: URL, key?: string): Promise<T> => {
 
 /** What profile knows of a point, and of the small area and municipality of the codes when they are given */
 export const readProfile = async (position: Position, { area: code = null, city: cityCode = null }: { area?: string | null; city?: string | null } = {}, key?: string): Promise<Profile> => {
-  const [lng, lat] = lngLat(position);
   const pointUrl = new URL(`${PROFILE_ORIGIN}/v1/points`);
-  pointUrl.searchParams.set("latitude", String(lat));
-  pointUrl.searchParams.set("longitude", String(lng));
+  pointUrl.searchParams.set("latitude", String(position.latitude));
+  pointUrl.searchParams.set("longitude", String(position.longitude));
   // An area profile does not have (a new or merged small area) is left out rather than failing the card
   const areaOf = (c: string | null) => (c ? read<AreaProfile>(new URL(`${PROFILE_ORIGIN}/v1/areas/${c}`), key).catch(() => null) : Promise.resolve(null));
   const [point, area, city] = await Promise.all([read<PointProfile>(pointUrl, key), areaOf(code), areaOf(cityCode)]);

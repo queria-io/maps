@@ -125,7 +125,7 @@ export class Map {
   readonly key?: string;
   readonly #loaded: Promise<void>;
 
-  constructor(container: HTMLElement | string, { key, center = [139.767, 35.681], zoom = 10, style = "light", layers = [], poi = {}, click, controls = true, maplibre = {} }: MapOptions = {}) {
+  constructor(container: HTMLElement | string, { key, center = { latitude: 35.681, longitude: 139.767 }, zoom = 10, style = "light", layers = [], poi = {}, click, controls = true, maplibre = {} }: MapOptions = {}) {
     linkCss(maplibregl.getVersion());
     this.key = key;
     this.maplibre = new maplibregl.Map({

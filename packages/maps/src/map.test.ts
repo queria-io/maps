@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isPublicLayer, styleUrl } from "./map.js";
-import { lngLat } from "./position.js";
+import { fromLngLat, lngLat } from "./position.js";
 
 describe("styleUrl", () => {
   it("names a style of maps.queria.io, with the key", () => {
@@ -19,9 +19,9 @@ describe("styleUrl", () => {
 });
 
 describe("lngLat", () => {
-  it("takes [lng, lat] and { lat, lng }", () => {
-    expect(lngLat([139.7, 35.6])).toEqual([139.7, 35.6]);
-    expect(lngLat({ lat: 35.6, lng: 139.7 })).toEqual([139.7, 35.6]);
+  it("turns { latitude, longitude } into [lng, lat] and back", () => {
+    expect(lngLat({ latitude: 35.6, longitude: 139.7 })).toEqual([139.7, 35.6]);
+    expect(fromLngLat({ lng: 139.7, lat: 35.6 })).toEqual({ latitude: 35.6, longitude: 139.7 });
   });
 });
 
