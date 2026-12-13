@@ -12,19 +12,19 @@ export type ProfileValue<T> = { value: T | null; covered?: boolean | null; as_of
 type Depth = { depth_label: string };
 
 export type PointProfile = {
-  point: { lng: number; lat: number };
+  point: { latitude: number; longitude: number };
   use_district: ProfileValue<{ use_district: string; floor_area_ratio: number | null; building_coverage_ratio: number | null }>;
   inundation: Record<"flood" | "pluvial_flood" | "storm_surge" | "tsunami", ProfileValue<Depth>>;
   landslide: ProfileValue<Record<string, unknown>[]>;
   liquefaction: ProfileValue<{ liquefaction_note: string }>;
   elevation: ProfileValue<{ elevation_m: number }>;
-  source: { attribution: string[] };
+  source: { attribution: string };
 };
 
 export type AreaProfile = {
   area: { code: string; level: string; name: string; prefecture_code: string; parent_code: string | null };
   indicators: Record<string, ProfileValue<number | string>>;
-  source: { attribution: string[] };
+  source: { attribution: string };
 };
 
 /**
@@ -44,8 +44,8 @@ const read = async <T>(url: URL, key?: string): Promise<T> => {
 export const readProfile = async (position: Position, { area: code = null, city: cityCode = null }: { area?: string | null; city?: string | null } = {}, key?: string): Promise<Profile> => {
   const [lng, lat] = lngLat(position);
   const pointUrl = new URL(`${PROFILE_ORIGIN}/v1/points`);
-  pointUrl.searchParams.set("lng", String(lng));
-  pointUrl.searchParams.set("lat", String(lat));
+  pointUrl.searchParams.set("latitude", String(lat));
+  pointUrl.searchParams.set("longitude", String(lng));
   // An area profile does not have (a new or merged small area) is left out rather than failing the card
   const areaOf = (c: string | null) => (c ? read<AreaProfile>(new URL(`${PROFILE_ORIGIN}/v1/areas/${c}`), key).catch(() => null) : Promise.resolve(null));
   const [point, area, city] = await Promise.all([read<PointProfile>(pointUrl, key), areaOf(code), areaOf(cityCode)]);
@@ -153,7 +153,7 @@ export const profileCard = (profile: Profile | null, { failed = false, ja = isJa
   if (profile.area) card.append(head(profile.area.area.name), table([...areaRows(profile.area, w), ...day]));
   else if (day.length > 0) card.append(head(profile.city?.area.name ?? ""), table(day));
   card.append(head(w.point), table(pointRows(profile.point, w)));
-  const sources = [...new Set([...profile.point.source.attribution, ...(profile.area?.source.attribution ?? []), ...(profile.city?.source.attribution ?? [])])];
+  const sources = [...new Set([profile.point, profile.area, profile.city].flatMap((p) => p?.source.attribution.split(" / ") ?? []))];
   const foot = el("details", "margin-top:6px;color:#888;font-size:11px");
   foot.append(el("summary", "cursor:pointer", w.source), ...sources.map((s) => el("div", "", s)));
   card.append(foot);

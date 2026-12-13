@@ -12,7 +12,7 @@ describe("styleUrl with the poi layer", () => {
 
 describe("placeCard", () => {
   it("shows the details it has, and links only to web pages and phones", () => {
-    const card = placeCard({ name: "東京駅前店", type_label: "コンビニ", phone: "03-1234-5678", websites: ["javascript:alert(1)"] });
+    const card = placeCard({ name: "東京駅前店", typeLabel: "コンビニ", phone: "03-1234-5678", websites: ["javascript:alert(1)"] });
     expect(card.textContent).toContain("東京駅前店");
     expect(card.textContent).toContain("コンビニ");
     expect(card.querySelector('a[href^="tel:"]')?.getAttribute("href")).toBe("tel:0312345678");

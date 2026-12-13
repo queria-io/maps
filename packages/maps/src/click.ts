@@ -32,7 +32,7 @@ export const nearbyList = (list: readonly Near[] | null, open: (place: Near) => 
   box.append(
     ...list.map((p) => {
       const row = el("button", "display:block;width:100%;text-align:left;border:0;border-top:1px solid #eee;background:none;padding:6px 0;cursor:pointer;font:inherit;color:inherit");
-      row.append(el("div", "font-weight:500", p.name), el("div", "color:#666;font-size:12px", `${p.type_label} ・ ${p.distance_m} m`));
+      row.append(el("div", "font-weight:500", p.name), el("div", "color:#666;font-size:12px", `${p.typeLabel} ・ ${p.distanceM} m`));
       row.addEventListener("click", () => open(p));
       return row;
     }),
@@ -73,10 +73,10 @@ export const watchClick = (map: Map, action: ClickAction, onError?: (error: unkn
     const open = (p: Near) => {
       const mine = ++last;
       panel.open(placeCard(p));
-      if (p.place_id) api.place(p.place_id).then(({ place }) => mine === last && panel.open(placeCard(place)), fail);
+      if (p.placeId) api.place(p.placeId).then(({ place }) => mine === last && panel.open(placeCard(place)), fail);
     };
     show(nearbyList(null, open));
-    api.nearby({ lng: at[0], lat: at[1], radius: NEARBY_RADIUS }).then(
+    api.nearby({ latitude: at[1], longitude: at[0], radius: NEARBY_RADIUS }).then(
       // Stations and shops and facilities: not the towns and areas the point is in
       ({ places: found }) => show(nearbyList(found.filter((p) => p.kind === "poi" || p.kind === "station").slice(0, NEARBY_COUNT), open)),
       (error: unknown) => {

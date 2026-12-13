@@ -2,8 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { isClickAction, nearbyList } from "./click.js";
 
-const near = (name: string, distance_m: number) => ({
-  place_id: name, name, address: null, kind: "poi" as const, type: "cafe", type_label: "カフェ", lat: 35.67, lng: 139.75, distance_m,
+const near = (name: string, distanceM: number) => ({
+  placeId: name, name, address: null, kind: "poi" as const, type: "cafe", typeLabel: "カフェ", latitude: 35.67, longitude: 139.75, distanceM,
 });
 
 describe("nearbyList", () => {

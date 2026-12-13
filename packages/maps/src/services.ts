@@ -37,7 +37,7 @@ export const searchPlaces = async (
   { key, signal, near }: { key?: string; signal?: AbortSignal; near?: Position } = {},
 ): Promise<Place[]> => {
   const at = near ? lngLat(near) : undefined;
-  const query = at ? { q, lng: at[0], lat: at[1] } : { q };
+  const query = at ? { q, latitude: at[1], longitude: at[0] } : { q };
   return (await places({ key, api: PLACES_ORIGIN }).autocomplete(query, { signal })).places;
 };
 
@@ -46,7 +46,7 @@ export const findRoute = async (points: readonly Position[], { key, mode = "walk
   const res = await fetch(withKey(new URL(`${ROUTES_ORIGIN}/v1/route`), key), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ points: points.map((p) => ({ lng: lngLat(p)[0], lat: lngLat(p)[1] })), mode }),
+    body: JSON.stringify({ points: points.map((p) => ({ latitude: lngLat(p)[1], longitude: lngLat(p)[0] })), mode }),
   });
   return json<Route>(res);
 };
@@ -55,6 +55,6 @@ export const findRoute = async (points: readonly Position[], { key, mode = "walk
 export const findIsochrone = async (center: Position, { key, minutes, mode = "walk" }: { key?: string; minutes: number; mode?: TravelMode }): Promise<Isochrone> => {
   const [lng, lat] = lngLat(center);
   const url = withKey(new URL(`${ROUTES_ORIGIN}/v1/isochrone`), key);
-  for (const [k, v] of Object.entries({ lng, lat, minutes, mode })) url.searchParams.set(k, String(v));
+  for (const [k, v] of Object.entries({ latitude: lat, longitude: lng, minutes, mode })) url.searchParams.set(k, String(v));
   return json<Isochrone>(await fetch(url));
 };
