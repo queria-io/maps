@@ -67,6 +67,15 @@ sources:
   - id: overturemaps
     title: 建物（Queria の overturemaps データセット。Overture Maps Foundation）
     url: https://queria.io/datasets/queria/overturemaps
+  - id: geocoder
+    title: 地番とアドレス・ベース・レジストリの地番 ID（Queria の geocoder・geocoder_coverage データセット）
+    url: https://queria.io/datasets/queria/geocoder
+  - id: geospatial
+    title: 登記所備付地図（Queria の geospatial データセット。法務省）
+    url: https://queria.io/datasets/queria/geospatial
+  - id: estimated_parcels
+    title: 任意座標系の筆の推定位置（Queria の estimated_parcels データセット）
+    url: https://queria.io/datasets/queria/estimated_parcels
 
 contributors:
   - id: osm

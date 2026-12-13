@@ -594,12 +594,53 @@ def buildings() -> tuple[Path, dict]:
     }
 
 
+# Parcels of the land registry maps with the ID of the Address Base Registry: the street address code (13 digits) and
+# the land ID (15 digits), as in geocoder's address.parcels. The shapes are those of geocoder_coverage's parcel layer:
+# the public coordinate maps, and the estimated positions of the maps in local coordinates (estimated is then true).
+# A parcel the registry does not list has no id. Zoom 16 only (the map overzooms it): every style draws it from there
+PARCEL_SQL = """SELECT p.street_address_code || p.land_id AS id, c.land_number, e.geometry IS NOT NULL AS estimated,
+    ST_Force2D(ST_Multi(ST_CollectionExtract(coalesce(e.geometry, g.geometry), 3))) AS geometry
+FROM geocoder_coverage.address.parcel_coverages c
+LEFT JOIN geospatial.cadastral_maps.parcels g
+    ON g.city_code = c.city_code AND g.file = c.file AND g.parcel_id = c.fude_id
+LEFT JOIN estimated_parcels.cadastral_maps.parcels e
+    ON e.city_code = c.city_code AND e.file = c.file AND e.parcel_id = c.fude_id
+LEFT JOIN geocoder.address.parcels p
+    ON p.local_government_code = c.local_government_code AND p.street_address_id = c.street_address_id
+    AND p.land_number = c.land_number
+WHERE coalesce(e.geometry, g.geometry) IS NOT NULL"""
+PARCEL_DATASETS = ("geocoder_coverage", "geospatial", "estimated_parcels", "geocoder")
+PARCEL_ATTRIBUTION = (
+    '<a href="https://www.moj.go.jp/MINJI/minji05_00494.html">Land registry map data (Ministry of Justice)</a>, '
+    '<a href="https://www.digital.go.jp/policies/base_registry_address">Address Base Registry (Digital Agency)</a>'
+)
+
+
+def parcels() -> tuple[Path, dict]:
+    """Make the tileset of parcels with their Address Base Registry ID"""
+    con = duckdb.connect()
+    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+    for dataset in PARCEL_DATASETS:
+        con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
+    con.sql("SET geometry_always_xy = true")
+    logger.info("parcel: %s", ", ".join(PARCEL_DATASETS))
+    fgb, out = DATA / "parcel.fgb", DATA / "parcel.pmtiles"
+    con.sql(f"COPY (SELECT * FROM ({PARCEL_SQL}) WHERE NOT ST_IsEmpty(geometry)) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE 'MULTIPOLYGON')")
+    run(
+        "tippecanoe", *OVERLAY_TIPPECANOE, "--no-tile-size-limit", "--no-simplification-of-shared-nodes",
+        "-Testimated:bool", "-l", "parcel", "-n", "parcel", "-A", PARCEL_ATTRIBUTION, "-o", str(out), "-Z16", "-z16", str(fgb),
+    )  # fmt: skip
+    fgb.unlink()
+    sources = [f"https://queria.io/datasets/queria/{d}" for d in PARCEL_DATASETS]
+    return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": sources}
+
+
 def main() -> None:
     (DATA / "assets").mkdir(parents=True, exist_ok=True)
     makers = [
         ("basemap", basemap), ("boundaries", boundaries),
         *((o[0], overlay(*o)) for o in OVERLAYS), *((t[0], dataset_tileset(*t)) for t in DATASET_TILESETS),
-        ("geocoder_coverage", geocoder_coverage), ("building", buildings),
+        ("geocoder_coverage", geocoder_coverage), ("building", buildings), ("parcel", parcels),
     ]  # fmt: skip
     # MAPS_TILESETS="geocoder_coverage ..." builds only those tilesets and keeps the others as published
     only = set(os.environ.get("MAPS_TILESETS", "").split())

@@ -50,6 +50,40 @@ const POI = link("https://queria.io/datasets/queria/places", "Queria Places");
 const OVERTURE = link("https://docs.overturemaps.org/attribution/", "Overture Maps Foundation");
 /** The zoom the building tileset starts at (main.py's buildings). Below it the basemap's own buildings are drawn */
 const BUILDING_MINZOOM = 14;
+const REGISTRY = `${link("https://www.moj.go.jp/MINJI/minji05_00494.html", "Land registry map data (Ministry of Justice)")}, ${link("https://www.digital.go.jp/policies/base_registry_address", "Address Base Registry (Digital Agency)")}`;
+/** The zoom the parcel tileset is made at (main.py's parcels). Parcels are drawn from there */
+const PARCEL_ZOOM = 16;
+
+/**
+ * Parcels of the land registry maps with their Address Base Registry ID (main.py's parcel tileset): thin lines, dashed
+ * where the position is estimated, and a fill that draws nothing so that a click inside a parcel finds it
+ */
+const parcelLayers = (flavor: "light" | "dark"): LayerSpecification[] => {
+  const common = {
+    source: "queria-parcel",
+    "source-layer": "parcel",
+    minzoom: PARCEL_ZOOM,
+  } as const;
+  const color = flavor === "light" ? "rgba(120, 100, 60, 0.45)" : "rgba(230, 210, 170, 0.4)";
+  const width: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 16, 0.5, 19, 1.2];
+  return [
+    { ...common, id: "queria-parcel", type: "fill", paint: { "fill-opacity": 0 } },
+    {
+      ...common,
+      id: "queria-parcel-line",
+      type: "line",
+      filter: ["!", ["get", "estimated"]],
+      paint: { "line-color": color, "line-width": width },
+    },
+    {
+      ...common,
+      id: "queria-parcel-line-estimated",
+      type: "line",
+      filter: ["get", "estimated"],
+      paint: { "line-color": color, "line-width": width, "line-dasharray": [3, 2] },
+    },
+  ] satisfies LayerSpecification[];
+};
 const NLFTP = link("https://nlftp.mlit.go.jp/ksj/", "National Land Numerical Information (MLIT)");
 
 /** Tilesets made of whole datasets (main.py's DATASET_TILESETS), a layer per table: zoom range and attribution */
@@ -658,6 +692,7 @@ export const mapStyle = (
   // Buildings with their GERS ID (main.py's building tileset) from zoom 14, drawn as the basemap draws its own.
   // Until the tileset is built, the basemap's own buildings stay at every zoom
   const building = tilesets.get("building");
+  const parcel = tilesets.get("parcel");
   const shapes = base
     .filter((l) => l.type !== "symbol")
     .flatMap((l): LayerSpecification[] =>
@@ -707,6 +742,11 @@ export const mapStyle = (
             ),
           }
         : {}),
+      ...(parcel
+        ? {
+            "queria-parcel": vectorSource("parcel", parcel, PARCEL_ZOOM, PARCEL_ZOOM, REGISTRY),
+          }
+        : {}),
       ...Object.fromEntries(
         Object.entries(BOUNDARY_ZOOMS).map(([area, [minzoom, maxzoom]]) => [
           `queria-${area}`,
@@ -724,6 +764,7 @@ export const mapStyle = (
     layers: [
       ...(theme === "photo" ? [photoLayer] : []),
       ...shapes,
+      ...(parcel ? parcelLayers(flavor) : []),
       // Every overlay's shapes go under every overlay's labels, so a later overlay does not cover the poi names
       ...extra.flatMap((o) => o.layers).filter((l) => l.type !== "symbol"),
       ...extra.flatMap((o) => o.layers).filter((l) => l.type === "symbol"),

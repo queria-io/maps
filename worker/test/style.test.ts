@@ -9,6 +9,7 @@ const NAMES = [
   "boundaries",
   "landmark",
   "building",
+  "parcel",
   "zoning",
   "land_price",
   "mesh_250m",
@@ -23,7 +24,7 @@ const NAMES = [
 ];
 const tilesets = new Map(NAMES.map((name) => [name, { name, sha256: "a".repeat(64) }]));
 const withoutLandmark = new Map(
-  [...tilesets].filter(([name]) => name !== "landmark" && name !== "building"),
+  [...tilesets].filter(([name]) => !["landmark", "building", "parcel"].includes(name)),
 );
 
 /** The basemap's layers as Protomaps makes them */
@@ -46,6 +47,25 @@ describe("Styles", () => {
       "source-layer": "building",
     });
     expect(ids.indexOf("queria-building")).toBe(ids.indexOf("buildings") + 1);
+  });
+
+  it("draws the parcels with their ID from zoom 16, dashed where estimated", () => {
+    const style = mapStyle("light", tilesets);
+    const ids = style.layers.map((l) => l.id);
+    expect(style.sources["queria-parcel"]).toMatchObject({
+      type: "vector",
+      minzoom: 16,
+      maxzoom: 16,
+    });
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "queria-parcel",
+        "queria-parcel-line",
+        "queria-parcel-line-estimated",
+      ]),
+    );
+    expect(ids.indexOf("queria-parcel")).toBeGreaterThan(ids.indexOf("queria-building"));
+    expect(mapStyle("light", withoutLandmark).sources["queria-parcel"]).toBeUndefined();
   });
 
   it("keeps the basemap's own buildings until the building tileset is built", () => {
