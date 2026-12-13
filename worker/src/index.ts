@@ -572,11 +572,8 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     const url = new URL(request.url);
     const search = new URLSearchParams(url.search);
     // Count map loads even on cache hit. Check before the cache
-    if (
-      COUNTED_PATH.test(url.pathname) &&
-      url.hostname === MAPS_HOST &&
-      !keylessBaseStyle(url, request)
-    ) {
+    // Every host that serves /v1/ (maps.queria.io and stg's maps.stg.queria.io) checks the key
+    if (COUNTED_PATH.test(url.pathname) && !keylessBaseStyle(url, request)) {
       let checked;
       try {
         checked = await checkKey(env.KEYS, "maps", request);

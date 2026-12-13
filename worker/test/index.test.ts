@@ -538,6 +538,16 @@ describe("Tiles of dataset assets", () => {
       ]);
     });
 
+    it("stg's host checks the key too", async () => {
+      calls.length = 0;
+      await handler.fetch(
+        new Request("https://maps.stg.queria.io/v1/styles/dark.json?layers=flood"),
+        { ...env, KEYS: keys },
+        createExecutionContext(),
+      );
+      expect(calls).toEqual([{ api: "maps", key: null }]);
+    });
+
     it("tiles are not counted", async () => {
       calls.length = 0;
       expect((await fetchWithKeys(`/v1/tiles/basemap/${SHA}/1/1/0.mvt?key=qa_bad`)).status).toBe(
