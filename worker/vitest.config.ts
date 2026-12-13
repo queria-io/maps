@@ -34,8 +34,8 @@ export default defineConfig({
                     {
                       name: "東京駅",
                       address: "東京都千代田区丸の内一丁目",
-                      lng: 139.767,
-                      lat: 35.681,
+                      longitude: 139.767,
+                      latitude: 35.681,
                     },
                   ]
                 : [];

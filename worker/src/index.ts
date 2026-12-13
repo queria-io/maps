@@ -290,7 +290,7 @@ type PlaceLookup = { ok: boolean; place: EmbedPlace | null };
 const PLACE_SKIPPED: PlaceLookup = { ok: true, place: null };
 
 type PlacesBody = {
-  places?: { name: string; address?: string | null; lng: number; lat: number }[];
+  places?: { name: string; address?: string | null; longitude: number; latitude: number }[];
 };
 type ForwardBody = {
   results?: { full_address: string; latitude: number | null; longitude: number | null }[];
@@ -348,7 +348,7 @@ async function findPlace(
   placesUrl.searchParams.set("limit", "1");
   const found = await lookup<PlacesBody>(places, placesUrl, request, (body) => {
     const p = body.places?.[0];
-    const lngLat = p ? finite(p.lng, p.lat) : null;
+    const lngLat = p ? finite(p.longitude, p.latitude) : null;
     return p && lngLat ? { lngLat, label: [p.name, p.address].filter(Boolean).join(" ") } : null;
   });
   if (!found.ok || found.place || !geocoder) return found;
