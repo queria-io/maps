@@ -1,5 +1,6 @@
 // Pins and popups, in the manner of Google Maps' Marker and InfoWindow
-import maplibregl, { type Marker as MapLibreMarker, type Popup } from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
+import type { Marker as MapLibreMarker, Popup } from "maplibre-gl";
 import type { Map } from "./map.js";
 import { fromLngLat, lngLat, type Position } from "./position.js";
 

@@ -12,7 +12,7 @@
 </queria-map>
 ```
 
-- `queria-map` の属性: `center`（緯度,経度）・`zoom`・`map-style`（`light`・`dark`・`photo`）・`layers`（重ねる公的データ。例 `zoning,flood`）・`poi`（店の業種を絞る。例 `food,medical`。人のいない設備〔ATM・駐車場など〕の `facility` は名指ししたときだけ出る）・`poi-card`（`panel` で店の詳細を地図の左の欄に出す）・`search`（検索欄を出す）・`click`（地面を押したときの動き。`profile` で地点と町丁目のカード、`nearby` で周りの場所の一覧）・`key`
+- `queria-map` の属性: `center`（緯度,経度）・`zoom`・`map-style`（`light`・`dark`・`photo`・`auto`。`auto` は端末のダークモードに合わせる。あとから変えるとピンと塗りを残したまま背景だけ替わる）・`loading`（`lazy` でページが地図の近くまでスクロールされてから作る。img の loading と同じ）・`layers`（重ねる公的データ。例 `zoning,flood`）・`poi`（店の業種を絞る。例 `food,medical`。人のいない設備〔ATM・駐車場など〕の `facility` は名指ししたときだけ出る）・`poi-card`（`panel` で店の詳細を地図の左の欄に出す）・`search`（検索欄を出す）・`click`（地面を押したときの動き。`profile` で地点と町丁目のカード、`nearby` で周りの場所の一覧）・`key`
 - `queria-marker` の属性: `position`・`title`・`color`。中の文字はクリックで吹き出しに出る
 
 ## JavaScript で使う
@@ -36,6 +36,10 @@ const { route } = await map.showRoute([[139.767, 35.681], [139.7528, 35.6852]], 
 console.log(route.properties.minutes, route.properties.distance_m);
 await map.showIsochrone([139.767, 35.681], { minutes: 10 });
 ```
+
+ページに明暗の切り替えがあるときは、地図を作り直さずに `map.setStyle("dark")` で背景だけを替えます。塗り分け・GeoJSON・経路と、`map.maplibre` に足したソースとレイヤーは残ります。ページの下の方の地図は `await nearViewport(element)` のあとで作ると、開いた時点で読み込みません。
+
+バンドラ（Vite など）で使うとき、MapLibre のワーカーのファイル（`maplibre-gl/dist/maplibre-gl-worker.mjs`）がバンドルの横に置かれない場合は、公開のフォルダに写して `setWorkerUrl("/maplibre-gl-worker.mjs")` を地図を作る前に呼んでください。CDN の `queria-maps.js` は同じフォルダのワーカーを読むので要りません。
 
 検索欄は失敗しても画面に何も出さず、理由をコンソールに出します。見せ方はページごとに決めてください。
 

@@ -1,6 +1,7 @@
 // A map of Japan in a few lines, in the manner of Google Maps' Map: new Map(element, { center, zoom }).
 // The MapLibre map underneath is `map.maplibre`, for anything this class does not cover.
-import maplibregl, { type IControl, type LngLatBoundsLike, type Map as MapLibreMap, type MapOptions as MapLibreOptions } from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
+import type { IControl, LngLatBoundsLike, Map as MapLibreMap, MapOptions as MapLibreOptions, StyleSpecification } from "maplibre-gl";
 import { addMapLayers, geometriesBounds, legendElement, linkCss, type AreaLevel, type MapLayer, type Rows } from "./layers.js";
 import { type Palette } from "./palette.js";
 import { lngLat, type Position } from "./position.js";
@@ -11,8 +12,8 @@ import { watchClick, type ClickAction } from "./click.js";
 
 export const MAPS_ORIGIN = "https://maps.queria.io";
 
-/** The styles of maps.queria.io: a light or dark map, or aerial photos with labels on top */
-export type MapStyle = "light" | "dark" | "photo";
+/** The styles of maps.queria.io: a light or dark map, aerial photos with labels on top, or light or dark as the device is set ("auto") */
+export type MapStyle = "light" | "dark" | "photo" | "auto";
 
 /**
  * Public data of Japan to lay over the map, under the labels: zoning (用途地域), land_price (地価公示・地価調査),
@@ -54,7 +55,7 @@ export type MapOptions = {
   key?: string;
   center?: Position;
   zoom?: number;
-  /** A style of maps.queria.io, or the URL of a style of your own. Light by default. */
+  /** A style of maps.queria.io, or the URL of a style of your own. Light by default; "auto" follows the device's dark mode. */
   style?: MapStyle | string;
   /** Public data to lay over a style of maps.queria.io */
   layers?: readonly PublicLayer[];
@@ -76,6 +77,7 @@ export type MapOptions = {
 
 /** The URL of a style of maps.queria.io, with the public layers and the key when there are some */
 export const styleUrl = (style: MapStyle | string = "light", key?: string, layers: readonly PublicLayer[] = [], poiGroups: readonly PoiGroup[] = []): string => {
+  if (style === "auto") return styleUrl(prefersDark().matches ? "dark" : "light", key, layers, poiGroups);
   // A relative URL of a style of your own is kept as it is; MapLibre reads it from the page's origin
   if (!/^https?:/.test(style) && /[/.]/.test(style)) return style;
   const url = /^https?:/.test(style) ? new URL(style) : new URL(`${MAPS_ORIGIN}/v1/styles/${style}.json`);
@@ -117,17 +119,50 @@ export type Drawn = { remove: () => void };
 
 let drawnCount = 0;
 
+const prefersDark = (): MediaQueryList => matchMedia("(prefers-color-scheme: dark)");
+
+/**
+ * The next style with what was added on top of the previous one (sources and layers not in its own style), each layer
+ * kept below the same layer of the style as before
+ */
+export const keepAdded = (previous: StyleSpecification | undefined, next: StyleSpecification, base: { sources: ReadonlySet<string>; layers: ReadonlySet<string> }): StyleSpecification => {
+  if (!previous) return next;
+  const added = previous.layers.filter((l) => !base.layers.has(l.id));
+  const nextIds = new Set(next.layers.map((l) => l.id));
+  // The first layer of the style above each added layer, if the next style has it too
+  const below = new globalThis.Map(added.map((l) => [l.id, previous.layers.slice(previous.layers.indexOf(l) + 1).find((above) => base.layers.has(above.id) && nextIds.has(above.id))?.id]));
+  const layers = next.layers.flatMap((l) => [...added.filter((a) => below.get(a.id) === l.id), l]);
+  return {
+    ...next,
+    sources: { ...next.sources, ...Object.fromEntries(Object.entries(previous.sources).filter(([id]) => !base.sources.has(id))) },
+    layers: [...layers, ...added.filter((a) => below.get(a.id) === undefined)],
+  };
+};
+
 /** [west, south, east, north] of a geometry, or null when it has no positions */
 const boundsOf = (geometry: GeoJSON.Geometry): [number, number, number, number] | null => geometriesBounds([geometry]);
+
+const baseOf = (style: StyleSpecification): { sources: Set<string>; layers: Set<string> } => ({ sources: new Set(Object.keys(style.sources)), layers: new Set(style.layers.map((l) => l.id)) });
 
 export class Map {
   readonly maplibre: MapLibreMap;
   readonly key?: string;
   readonly #loaded: Promise<void>;
+  readonly #layers: readonly PublicLayer[];
+  readonly #poiGroups?: readonly PoiGroup[];
+  #style: MapStyle | string;
+  /** The sources and layers of the style itself, not added to it */
+  #base = { sources: new Set<string>(), layers: new Set<string>() };
+  readonly #followDevice = (): void => {
+    if (this.#style === "auto") this.setStyle("auto");
+  };
 
   constructor(container: HTMLElement | string, { key, center = { latitude: 35.681, longitude: 139.767 }, zoom = 10, style = "light", layers = [], poi = {}, click, controls = true, maplibre = {} }: MapOptions = {}) {
     linkCss(maplibregl.getVersion());
     this.key = key;
+    this.#style = style;
+    this.#layers = layers;
+    this.#poiGroups = poi.groups;
     this.maplibre = new maplibregl.Map({
       container,
       style: styleUrl(style, key, layers, poi.groups),
@@ -137,6 +172,9 @@ export class Map {
       localIdeographFontFamily: "sans-serif",
       ...maplibre,
     });
+    // Before anything is added on top: what is in the style now is the style's own
+    this.maplibre.once("style.load", () => (this.#base = baseOf(this.maplibre.getStyle())));
+    prefersDark().addEventListener("change", this.#followDevice);
     if (controls) this.maplibre.addControl(new maplibregl.NavigationControl({ showCompass: false }));
     watchPoi(this, poi);
     if (click) watchClick(this, click, poi.onError);
@@ -158,6 +196,22 @@ export class Map {
   /** Resolves when the style has loaded and layers can be added */
   ready(): Promise<void> {
     return this.#loaded;
+  }
+
+  /**
+   * Change the style, keeping what was drawn on the map (areas, GeoJSON, routes, and sources and layers added to
+   * `map.maplibre`). For a page with a dark mode of its own: map.setStyle(dark ? "dark" : "light")
+   */
+  setStyle(style: MapStyle | string): this {
+    this.#style = style;
+    this.maplibre.setStyle(styleUrl(style, this.key, this.#layers, this.#poiGroups), {
+      transformStyle: (previous, next) => {
+        const kept = keepAdded(previous, next, this.#base);
+        this.#base = baseOf(next);
+        return kept;
+      },
+    });
+    return this;
   }
 
   setCenter(center: Position): this {
@@ -261,6 +315,7 @@ export class Map {
   }
 
   remove(): void {
+    prefersDark().removeEventListener("change", this.#followDevice);
     this.maplibre.remove();
   }
 }

@@ -5,7 +5,9 @@
 //     <queria-marker position="139.767,35.681" title="東京駅">東京駅の丸の内口</queria-marker>
 //   </queria-map>
 //
-// Attributes of queria-map: key, center ("latitude,longitude"), zoom, map-style (light, dark, photo), layers (public data to lay
+// Attributes of queria-map: key, center ("latitude,longitude"), zoom, map-style (light, dark, photo, auto; changing it
+// changes the style and keeps the markers and what was drawn), loading ("lazy": make the map only once the page is
+// scrolled near it, as an img's loading), layers (public data to lay
 // over, such as "zoning,flood"), search (a search box), click (what a click on the ground opens: "profile" for what
 // Queria knows of the point and its area, "nearby" for the places around it).
 // A queria-marker's text is opened on click.
@@ -16,6 +18,20 @@ import type { Position } from "./position.js";
 import { isPoiGroup } from "./poi.js";
 import { SearchBox } from "./search.js";
 
+/** Resolves once the element comes within the margin of the viewport: for maps far down a page, made only when needed */
+export const nearViewport = (element: Element, rootMargin = "400px"): Promise<void> =>
+  new Promise((resolve) => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        observer.disconnect();
+        resolve();
+      },
+      { rootMargin },
+    );
+    observer.observe(element);
+  });
+
 /** "latitude,longitude" */
 const position = (text: string | null): Position | undefined => {
   const [latitude, longitude] = (text ?? "").split(",").map(Number);
@@ -23,11 +39,16 @@ const position = (text: string | null): Position | undefined => {
 };
 
 export class QueriaMapElement extends HTMLElement {
+  static observedAttributes = ["map-style"];
   map?: Map;
   #container?: HTMLElement;
 
-  connectedCallback(): void {
-    if (this.map) return;
+  attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
+    if (name === "map-style" && previous !== value) this.map?.setStyle(value ?? "light");
+  }
+
+  async connectedCallback(): Promise<void> {
+    if (this.map || this.#container) return;
     if (!this.style.display) this.style.display = "block";
     if (!this.style.height) this.style.height = "400px";
     this.style.position ||= "relative";
@@ -35,6 +56,9 @@ export class QueriaMapElement extends HTMLElement {
     container.style.cssText = "position:absolute;inset:0";
     this.append(container);
     this.#container = container;
+    if (this.getAttribute("loading") === "lazy") await nearViewport(this);
+    // Taken off the page while waiting
+    if (this.#container !== container) return;
     const zoom = Number(this.getAttribute("zoom"));
     const click = this.getAttribute("click") ?? "";
     this.map = new Map(container, {

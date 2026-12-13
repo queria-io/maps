@@ -44,4 +44,6 @@ export { placeCard, POI_GROUPS, type PoiGroup, type PoiOptions } from "./poi.js"
 export { SearchBox, type SearchBoxOptions } from "./search.js";
 export { PlacesError } from "@queria-io/client/places";
 export { findIsochrone, findRoute, searchPlaces, PLACES_ORIGIN, ROUTES_ORIGIN, type Isochrone, type Place, type Route, type TravelMode } from "./services.js";
-export { defineElements, QueriaMapElement, QueriaMarkerElement } from "./elements.js";
+export { defineElements, nearViewport, QueriaMapElement, QueriaMarkerElement } from "./elements.js";
+// Where MapLibre's worker is, for bundlers that do not copy it next to maplibre-gl.mjs: setWorkerUrl("/maplibre-gl-worker.mjs")
+export { setWorkerUrl } from "maplibre-gl";
