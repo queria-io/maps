@@ -147,11 +147,11 @@ OVERLAYS = (
                     ('elementary_school', 'middle_school', 'high_school', 'museum') THEN 2
                 ELSE 3
             END AS rank,
-            ST_Point(lng, lat) AS geometry
-        FROM places.main.place
+            ST_Point(longitude, latitude) AS geometry
+        FROM places.search.places
         WHERE (kind = 'station' OR primary_type IN ({", ".join(map(repr, LANDMARK_TYPES))}))
             AND (primary_type <> 'government_office' OR source = 'public' OR wikidata_id IS NOT NULL)
-            AND regexp_matches(name, '[\\p{{Han}}\\p{{Hiragana}}\\p{{Katakana}}]') AND lng IS NOT NULL
+            AND regexp_matches(name, '[\\p{{Han}}\\p{{Hiragana}}\\p{{Katakana}}]') AND longitude IS NOT NULL
         ORDER BY rank, coalesce(importance, 0) DESC, id""",
         12, 16, ["-r1", "--drop-densest-as-needed", "-j", json.dumps({"landmark": [
             "any", [">=", "$zoom", 15], ["all", [">=", "$zoom", 14], ["<=", "rank", 2]], ["==", "rank", 1],
