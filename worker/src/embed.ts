@@ -2,7 +2,7 @@
 //
 //   <iframe src="https://maps.queria.io/v1/embed?q=東京駅" width="600" height="450"></iframe>
 //
-// Parameters: q (a place to search for and mark), center (lng,lat), zoom, marker (lng,lat), style (light, dark,
+// Parameters: q (a place to search for and mark), center (latitude,longitude), zoom, marker (latitude,longitude), style (light, dark,
 // photo), layers (public data to lay over the map, as in /v1/styles), poi (groups of the poi layer, as in /v1/styles), key. The style is written into the page, so a view of the page is one map load. The page draws the map
 // with MapLibre in the browser.
 import { type Overlay, type PoiGroup, parseOverlays, parsePoiGroups } from "./style";
@@ -21,9 +21,13 @@ export type EmbedOptions = {
   key: string | null;
 };
 
+/**
+ * "latitude,longitude" as [longitude, latitude] for MapLibre. A longitude first (139.7,35.6) is past 90 and
+ * refused, so a URL in the old order does not draw the wrong place
+ */
 export const position = (text: string | null): [number, number] | null => {
   if (!text) return null;
-  const [lng, lat] = text.split(",").map(Number);
+  const [lat, lng] = text.split(",").map(Number);
   return Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lng) <= 180 && Math.abs(lat) <= 90
     ? [lng, lat]
     : null;
@@ -42,9 +46,9 @@ export const embedOptions = (params: URLSearchParams): EmbedOptions | string => 
   const zoom = zoomText === null ? null : zoomText.trim() === "" ? NaN : Number(zoomText);
   if (zoom !== null && !(zoom >= 0 && zoom <= 22)) return "zoom must be 0 to 22";
   const center = position(params.get("center"));
-  if (params.has("center") && !center) return "center must be lng,lat";
+  if (params.has("center") && !center) return "center must be latitude,longitude";
   const marker = position(params.get("marker"));
-  if (params.has("marker") && !marker) return "marker must be lng,lat";
+  if (params.has("marker") && !marker) return "marker must be latitude,longitude";
   const q = params.get("q")?.trim().slice(0, 100) || null;
   return { q, center, zoom, marker, style, layers, poi, key: params.get("key") };
 };

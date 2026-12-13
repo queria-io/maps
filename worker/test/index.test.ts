@@ -54,10 +54,10 @@ describe("Tiles", () => {
     expect((await response.arrayBuffer()).byteLength).toBe(0);
   });
 
-  it("returns 502 with CORS headers when the archive cannot be read", async () => {
+  it("returns 500 with CORS headers when the archive cannot be read", async () => {
     await env.BUCKET.put("basemap/japan-broken.pmtiles", new Uint8Array(200));
     const response = await exports.default.fetch(`${BASE}/japan-broken/0/0/0.mvt`);
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
@@ -179,7 +179,7 @@ describe("maps.queria.io", () => {
     expect(response.headers.get("ETag")).toBeTruthy();
   });
 
-  it("returns 502 with CORS when R2 cannot be read", async () => {
+  it("returns 500 with CORS when R2 cannot be read", async () => {
     const broken = {
       get: () => Promise.reject(new Error("unavailable")),
       head: () => Promise.reject(new Error("unavailable")),
@@ -193,7 +193,7 @@ describe("maps.queria.io", () => {
       { BUCKET: broken },
       ctx,
     );
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
@@ -416,13 +416,13 @@ describe("Tiles of dataset assets", () => {
     ).toBe("location_optimization");
   });
 
-  it("unknown layers is 400, layers with no tileset is 502", async () => {
+  it("unknown layers is 400, layers with no tileset is 500", async () => {
     expect((await fetchMaps("/v1/styles/light.json?layers=nothing")).status).toBe(400);
-    expect((await fetchMaps("/v1/styles/light.json?layers=land_price")).status).toBe(502);
+    expect((await fetchMaps("/v1/styles/light.json?layers=land_price")).status).toBe(500);
     expect((await fetchMaps("/v1/embed?layers=nothing")).status).toBe(400);
   });
 
-  it("the style is 502 when the tileset cannot be read", async () => {
+  it("the style is 500 when the tileset cannot be read", async () => {
     const broken = makeHandler(() => ({
       store,
       tilesets: () => Promise.reject(new Error("unavailable")),
@@ -433,7 +433,7 @@ describe("Tiles of dataset assets", () => {
       env,
       createExecutionContext(),
     );
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
   });
 
   it("the embed page returns with the style written in", async () => {
@@ -450,7 +450,7 @@ describe("Tiles of dataset assets", () => {
 
   it("a place found by embed's q is centered before center", async () => {
     const response = await fetchMaps(
-      `/v1/embed?q=${encodeURIComponent("東京駅")}&center=135.5,34.7`,
+      `/v1/embed?q=${encodeURIComponent("東京駅")}&center=34.7,135.5`,
     );
     expect(await response.text()).toContain('"center":[139.767,35.681]');
   });
@@ -547,7 +547,7 @@ describe("Tiles of dataset assets", () => {
     });
   });
 
-  it.each(["size=5000x10", "zoom=30", "markers=abc", "", "scale=3&center=139,35"])(
+  it.each(["size=5000x10", "zoom=30", "markers=abc", "", "scale=3&center=35,139"])(
     "unreadable static image argument %s is 400",
     async (query) => {
       const response = await fetchMaps(`/v1/static?${query}`);

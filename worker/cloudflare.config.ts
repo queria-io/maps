@@ -13,7 +13,8 @@ const compatibilityDate = "2025-12-01";
 // @cloudflare/puppeteer in /v1/static reads node:fs etc.
 const compatibilityFlags = ["nodejs_compat"];
 const entrypoint = "src/index.ts";
-const observability = { enabled: true, issues: { enabled: true } };
+// 呼び出しのログ (URL に場所の名前や地点が入る) は残さない
+const observability = { enabled: true, logs: { invocationLogs: false }, issues: { enabled: true } };
 // Tileset dataset. Reads the version that refs/heads/main of data.queria.io/datasets/queria/maps/ points to (src/dataset.ts)
 const DATASET = bindings.text("queria/maps");
 // data.queria.io is a Worker route in the same zone, so call it by service binding, not fetch.
@@ -71,7 +72,7 @@ export default defineConfig(({ mode }) => {
           env: {
             DATASET,
             DATA_GATEWAY,
-            // API key check (src/keys.ts). Calls without a key are counted against a per-IP trial limit
+            // API key check (@queria-io/api-kit). Calls without a key are counted against a per-IP trial limit
             KEYS: bindings.worker({ worker: "queria-api-keys" }),
             // Look up embed's q (findPlace in src/index.ts)
             PLACES: bindings.worker({ worker: "queria-places" }),

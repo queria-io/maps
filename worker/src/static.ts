@@ -1,7 +1,7 @@
 // /v1/static: a map as one PNG, in the manner of Google's Maps Static API. Cloudflare's headless browser draws the
 // map with MapLibre and takes a screenshot; the same URL is kept in the cache for 30 days.
 //
-//   https://maps.queria.io/v1/static?center=139.767,35.681&zoom=14&size=600x400&markers=139.767,35.681
+//   https://maps.queria.io/v1/static?center=35.681,139.767&zoom=14&size=600x400&markers=35.681,139.767
 import puppeteer, { type BrowserWorker } from "@cloudflare/puppeteer";
 
 import { MAPLIBRE, position, scriptJson } from "./embed";
@@ -44,9 +44,10 @@ export const staticOptions = (params: URLSearchParams): StaticOptions | string =
   const markerTexts = (params.get("markers") ?? "").split("|").filter(Boolean);
   if (markerTexts.length > MAX_MARKERS) return `at most ${MAX_MARKERS} markers`;
   const markers = markerTexts.map(position).filter((m): m is [number, number] => m !== null);
-  if (markers.length !== markerTexts.length) return "markers must be lng,lat joined by |";
+  if (markers.length !== markerTexts.length)
+    return "markers must be latitude,longitude joined by |";
   const center = position(params.get("center"));
-  if (params.has("center") && !center) return "center must be lng,lat";
+  if (params.has("center") && !center) return "center must be latitude,longitude";
   if (!center && markers.length === 0) return "center or markers is required";
   return { center, zoom, width, height, scale, style, layers, poi, markers };
 };

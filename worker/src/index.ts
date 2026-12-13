@@ -31,7 +31,7 @@ import type { Store } from "@queria-io/fdl";
 import { mapStyle, parseOverlays, parsePoiGroups, type Theme } from "./style";
 import { POI_SPRITE } from "./poi-sprite";
 import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
-import { checkKey, keyOf, type KeyService } from "./keys";
+import { checkKey, errorBody, keyOf, type KeyService } from "@queria-io/api-kit";
 import { renderPng, staticHtml, staticOptions } from "./static";
 import type { BrowserWorker } from "@cloudflare/puppeteer";
 
@@ -150,9 +150,9 @@ function tileResponse(body: ArrayBuffer): Response {
   });
 }
 
-/** Do not cache 404 and 502. Avoids caching a 404 long when a file name is requested before it is put */
-function errorResponse(status: 404 | 502): Response {
-  return new Response(status === 404 ? "Not Found" : "Bad Gateway", {
+/** Do not cache 404 and 500. Avoids caching a 404 long when a file name is requested before it is put */
+function errorResponse(status: 404 | 500): Response {
+  return new Response(status === 404 ? "Not Found" : "Internal Server Error", {
     status,
     headers: { "Cache-Control": "no-store", ...CORS },
   });
@@ -179,7 +179,7 @@ async function serveTile(pathname: string, env: Env): Promise<Response> {
     }
     // Transient R2 failure or a broken archive. Throwing gives an error page without CORS headers
     console.error(`${dir}: ${name}/${z}/${x}/${y}`, e);
-    return errorResponse(502);
+    return errorResponse(500);
   }
 }
 
@@ -208,7 +208,7 @@ async function serveAssetTile(match: RegExpExecArray, source: Datasource): Promi
       return errorResponse(404);
     }
     console.error(`${name}: ${sha256}/${z}/${x}/${y}`, e);
-    return errorResponse(502);
+    return errorResponse(500);
   }
 }
 
@@ -240,7 +240,7 @@ async function serveTileset(
     });
   } catch (e) {
     console.error(`tileset: ${name}`, e);
-    return errorResponse(502);
+    return errorResponse(500);
   }
 }
 
@@ -278,7 +278,7 @@ async function serveEmbed(
     });
   } catch (e) {
     console.error("embed", e);
-    return errorResponse(502);
+    return errorResponse(500);
   }
 }
 
@@ -385,13 +385,13 @@ async function serveStatic(
     });
   } catch (e) {
     console.error("static", e);
-    return errorResponse(502);
+    return errorResponse(500);
   }
 }
 
 /** Return the reason for rejection as JSON. Same shape as other APIs */
 function errorJson(status: number, code: string, message: string): Response {
-  return new Response(JSON.stringify({ error: { code, message } }), {
+  return new Response(JSON.stringify(errorBody(code, message)), {
     status,
     headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...CORS },
   });
@@ -418,7 +418,7 @@ async function serveStyle(
     });
   } catch (e) {
     console.error(`style: ${theme}`, e);
-    return errorResponse(502);
+    return errorResponse(500);
   }
 }
 
@@ -435,7 +435,7 @@ async function serveFile(
   } catch (e) {
     // Throwing gives an error page without CORS headers
     console.error(`file: ${key}`, e);
-    return errorResponse(502);
+    return errorResponse(500);
   }
   if (!object) return errorResponse(404);
   const headers = new Headers(CORS);
@@ -506,7 +506,7 @@ async function serveExtents(
     });
   } catch (e) {
     console.error("extents", e);
-    return errorResponse(502);
+    return errorResponse(500);
   }
 }
 
@@ -583,7 +583,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
       } catch (e) {
         // Even if the check Worker is down, reject with JSON with CORS (throwing gives 1101 with no CORS)
         console.error("keys", e);
-        return errorJson(503, "unavailable", "Could not check the API key");
+        return errorJson(500, "internal", "Could not check the API key");
       }
       if (!checked.ok) return errorJson(checked.status, checked.code, checked.message);
     }
@@ -615,7 +615,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
       : hostname === MAPS_HOST
         ? errorResponse(404)
         : await serveTile(pathname, env);
-    // The Cache API accepts only GET responses. Do not store 404, 502 or no-store responses. Static images are drawn and have a body even for HEAD, so store them
+    // The Cache API accepts only GET responses. Do not store 404, 500 or no-store responses. Static images are drawn and have a body even for HEAD, so store them
     // (otherwise every HEAD redraws in the browser)
     if (
       (!head || pathname === "/v1/static") &&

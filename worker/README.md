@@ -10,8 +10,8 @@ https://maps.queria.io/v1/tilesets/<タイルセット名>.json
 https://maps.queria.io/v1/extents.json
 https://maps.queria.io/v1/tiles/<タイルセット名>/<sha256>/<z>/<x>/<y>.mvt
 https://maps.queria.io/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt
-https://maps.queria.io/v1/embed?q=<場所の名前>&center=<経度,緯度>&zoom=<ズーム>&marker=<経度,緯度>&style=<light|dark|photo>&layers=<…>&poi=<…>
-https://maps.queria.io/v1/static?center=<経度,緯度>&zoom=<ズーム>&size=<幅x高さ>&scale=<1|2>&markers=<経度,緯度|…>&style=<light|dark|photo>&layers=<…>&poi=<…>
+https://maps.queria.io/v1/embed?q=<場所の名前>&center=<緯度,経度>&zoom=<ズーム>&marker=<緯度,経度>&style=<light|dark|photo>&layers=<…>&poi=<…>
+https://maps.queria.io/v1/static?center=<緯度,経度>&zoom=<ズーム>&size=<幅x高さ>&scale=<1|2>&markers=<緯度,経度|…>&style=<light|dark|photo>&layers=<…>&poi=<…>
 https://maps.queria.io/v1/fonts/<fontstack>/<range>.pbf
 https://maps.queria.io/v1/sprites/<名前>
 ```
@@ -46,8 +46,8 @@ R2 に置いた日付入りの PMTiles のタイルは `/v1/tiles/{basemap,bound
 - スタイルは 5 分、フォントとスプライトは 1 日キャッシュさせる。`If-None-Match` が `ETag` と同じなら 304
 - タイルの実体が無い場所 (海・範囲外) は本文の空な 200
 - 無いアーカイブ、`/v1/` の外の道は 404 (`Cache-Control: no-store`)
-- アーカイブが読めないときは 502 (`Cache-Control: no-store`)
-- 地図の読み込み（スタイル・TileJSON・埋め込み）は 1 回ごとに API キーを照合して数える（`key` の問い合わせか `Authorization: Bearer`）。キーなしは IP アドレスごとの試用の上限（1 分 10 回・1 日 100 回）で使える。断るときは 401・403・429 と `{"error":{"code","message"}}`。タイル・フォント・スプライトは数えない
+- アーカイブが読めないときは 500 (`Cache-Control: no-store`)
+- 地図の読み込み（スタイル・TileJSON・埋め込み）は 1 回ごとに API キーを照合して数える（`Authorization: Bearer`。`key` の問い合わせは Origin を登録したブラウザ用のキーだけ）。重ねる層（`layers`・`poi`）の無い背景地図のスタイルはキーなしで読める。断るときは 401・403・429 と `{"error":{"code","message"}}`。タイル・フォント・スプライトは数えない
 - どの応答にも `Access-Control-Allow-Origin: *` を付ける
 
 ## 開発とデプロイ
@@ -59,4 +59,4 @@ pnpm run deploy       # 本番（maps.queria.io）
 pnpm run deploy:stg   # stg（maps.stg.queria.io）
 ```
 
-Cloudflare の Workers Builds が、`production` ブランチへの push で本番（`queria-basemap`）に、`main` への push で stg（`queria-basemap-stg`、https://maps.stg.queria.io）にデプロイします。stg は誰でも呼べますが、キーなしの試用はなく、stg の Queria で発行した API キーが要ります。キーは stg の Queria で照合し、場所の検索は `queria-places-stg` を呼びます。データは本番と同じ data.queria.io の公開データセットを読みます。stg は assets.queria.io の経路を持ちません。
+Cloudflare の Workers Builds が、`production` ブランチへの push で本番（`queria-basemap`）に、`main` への push で stg（`queria-basemap-stg`、https://maps.stg.queria.io）にデプロイします。stg は誰でも呼べますが、stg の Queria で発行した API キーが要ります。キーは stg の Queria で照合し、場所の検索は `queria-places-stg` を呼びます。データは本番と同じ data.queria.io の公開データセットを読みます。stg は assets.queria.io の経路を持ちません。
