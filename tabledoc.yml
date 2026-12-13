@@ -9,12 +9,16 @@ description:
 
     maps.queria.io は、このデータセットのタイルを `{z}/{x}/{y}` のタイルとして返します。PMTiles のファイルをそのまま読むこともできます。
 
+    筆のポリゴンと地番ごとの照合範囲は `parcel` に、市区町村・小地域ごとの照合範囲の集計と照合に使う点は `geocoder_coverage` に収録しています。
+
     出典：© OpenStreetMap contributors（ODbL 1.0、Protomaps の日次ビルド）、国土数値情報（行政区域・災害の区域・公共施設・学区・人口集中地区・将来推計人口・土地利用）、e-Stat（国勢調査の小地域の境界）、「都市計画決定GISデータ」（国土交通省、用途地域ほかの都市計画）、「不動産情報ライブラリ」（国土交通省）、「国勢調査」（総務省統計局、令和2年）、店舗・施設の数（Queria の poi）、駅と公共施設（Queria の places）。Queria が加工したものです。
     このサービスは、国土交通省の不動産情報ライブラリのAPI機能を使用していますが、提供情報の最新性、正確性、完全性等が保証されたものではありません。
   en: |-
     Vector tilesets (PMTiles) for web maps. They include a base map of Japan, boundary tiles for coloring prefectures, municipalities, and towns (chome) by area code, and tiles to overlay on a map: zoning, land prices, 250 m mesh population, stores, disaster zones, city planning, public facilities, school districts, densely inhabited districts, projected population, and land use. The tilesets are rebuilt every month.
 
     maps.queria.io serves the tiles of this dataset as `{z}/{x}/{y}` tiles. You can also read the PMTiles files directly.
+
+    `parcel` contains parcel polygons and their geocoding match levels. `geocoder_coverage` contains summaries by municipality and census small area, along with points used for geocoding.
 
     Source: © OpenStreetMap contributors (ODbL 1.0, Protomaps daily build), National Land Numerical Information (administrative areas, disaster zones, public facilities, school districts, densely inhabited districts, projected population, land use), e-Stat (boundaries of census small areas), "City Planning Decision GIS Data" (Ministry of Land, Infrastructure, Transport and Tourism; zoning and other city planning), "Real Estate Information Library" (Ministry of Land, Infrastructure, Transport and Tourism), "Population Census" (Statistics Bureau of Japan, 2020), numbers of stores and facilities (Queria poi), and stations and public buildings (Queria places). Processed by Queria.
     This service uses the API function of the Real Estate Information Library of the Ministry of Land, Infrastructure, Transport and Tourism, but the timeliness, accuracy, and completeness of the provided information are not guaranteed.
@@ -68,8 +72,11 @@ sources:
     title: 建物（Queria の overturemaps データセット。Overture Maps Foundation）
     url: https://queria.io/datasets/queria/overturemaps
   - id: geocoder
-    title: 地番とアドレス・ベース・レジストリの地番 ID（Queria の geocoder・geocoder_coverage データセット）
+    title: 地番とアドレス・ベース・レジストリの地番 ID（Queria の geocoder データセット）
     url: https://queria.io/datasets/queria/geocoder
+  - id: geocoder_coverage
+    title: 筆ごとの照合範囲と点の出典（Queria の geocoder_coverage データセット）
+    url: https://queria.io/datasets/queria/geocoder_coverage
   - id: geospatial
     title: 登記所備付地図（Queria の geospatial データセット。法務省）
     url: https://queria.io/datasets/queria/geospatial

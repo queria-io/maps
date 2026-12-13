@@ -49,21 +49,25 @@ describe("Styles", () => {
     expect(ids.indexOf("queria-building")).toBe(ids.indexOf("buildings") + 1);
   });
 
-  it("draws the parcels with their ID from zoom 16, dashed where estimated", () => {
+  it("overscales zoom 14 parcel tiles for display from zoom 16, dashed where estimated", () => {
     const style = mapStyle("light", tilesets);
     const ids = style.layers.map((l) => l.id);
     expect(style.sources["queria-parcel"]).toMatchObject({
       type: "vector",
-      minzoom: 16,
-      maxzoom: 16,
+      minzoom: 14,
+      maxzoom: 14,
     });
-    expect(ids).toEqual(
-      expect.arrayContaining([
-        "queria-parcel",
-        "queria-parcel-line",
-        "queria-parcel-line-estimated",
-      ]),
-    );
+    const parcels = style.layers.filter((l) => l.id.startsWith("queria-parcel"));
+    expect(parcels).toMatchObject([
+      { id: "queria-parcel", minzoom: 16, "source-layer": "parcel" },
+      { id: "queria-parcel-line", minzoom: 16, filter: ["!", ["get", "estimated"]] },
+      {
+        id: "queria-parcel-line-estimated",
+        minzoom: 16,
+        filter: ["get", "estimated"],
+        paint: { "line-dasharray": [3, 2] },
+      },
+    ]);
     expect(ids.indexOf("queria-parcel")).toBeGreaterThan(ids.indexOf("queria-building"));
     expect(mapStyle("light", withoutLandmark).sources["queria-parcel"]).toBeUndefined();
   });

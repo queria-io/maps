@@ -6,8 +6,9 @@
 3. zoning, land_price, mesh_250m, poi: make tiles of public data to overlay on the map, from Queria's mlit, reinfolib, area_profile and places
 4. <dataset>_<schema> (nlftp_hazard and so on): make one tileset of a schema of a Queria dataset, a layer per table
 5. geocoder_coverage: how far the geocoder resolves the land number of each parcel of the land registry map,
-      by municipality and small area (shares) and by parcel (shapes and the points the geocoder returns)
-6. Put the tilesets in data/assets/<sha256>, list them in data/tiles.jsonl and make a table with dbt
+      by municipality and small area (shares) and by geocoded point
+6. parcel: land registry map polygons with Address Base Registry IDs and geocoder coverage attributes
+7. Put the tilesets in data/assets/<sha256>, list them in data/tiles.jsonl and make a table with dbt
 
 Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missing).
 """
@@ -278,7 +279,7 @@ COVERAGE_ATTRIBUTION = (
     '<a href="https://queria.io/datasets/queria/geocoder_coverage">Queria Geocoder</a> '
     '<a href="https://www.moj.go.jp/MINJI/minji05_00494.html">Land registry map data (Ministry of Justice)</a>'
 )
-# Layer, zoom range, extra tippecanoe arguments, SQL. Areas keep their shapes; parcels only from zoom 14
+# Layer, zoom range, extra tippecanoe arguments, SQL
 COVERAGE_LAYERS = (
     (
         "city", 4, 9, AREAS,
@@ -299,25 +300,12 @@ COVERAGE_LAYERS = (
         JOIN e_stat.boundary.small_area_boundaries USING (key_code)""",
     ),
     (
-        # The parcels with a shape: those of the public coordinate maps, and the estimated positions.
-        # The parcels filled from municipal maps have only their points (the point layer)
-        "parcel", 14, 14, ["--no-tile-size-limit", "--no-simplification-of-shared-nodes"],
-        """SELECT c.land_number, c.coverage, c.point_source, c.reason,
-            ST_Force2D(ST_Multi(ST_CollectionExtract(coalesce(e.geometry, g.geometry), 3))) AS geometry
-        FROM geocoder_coverage.address.parcel_coverages c
-        LEFT JOIN geospatial.cadastral_maps.parcels g
-            ON g.city_code = c.city_code AND g.file = c.file AND g.parcel_id = c.fude_id
-        LEFT JOIN estimated_parcels.cadastral_maps.parcels e
-            ON e.city_code = c.city_code AND e.file = c.file AND e.parcel_id = c.fude_id
-        WHERE coalesce(e.geometry, g.geometry) IS NOT NULL""",
-    ),
-    (
         "point", 14, 14, ["--no-tile-size-limit", "-r1"],
         """SELECT land_number, coverage, point_source, ST_Point(longitude, latitude) AS geometry
         FROM geocoder_coverage.address.parcel_coverages WHERE longitude IS NOT NULL""",
     ),
 )  # fmt: skip
-COVERAGE_DATASETS = ("geocoder_coverage", "geospatial", "estimated_parcels", "nlftp", "e_stat")
+COVERAGE_DATASETS = ("geocoder_coverage", "nlftp", "e_stat")
 
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 logger = logging.getLogger("maps")
@@ -595,10 +583,10 @@ def buildings() -> tuple[Path, dict]:
 
 
 # Parcels of the land registry maps with the ID of the Address Base Registry: the street address code (13 digits) and
-# the land ID (15 digits), as in geocoder's address.parcels. The shapes are those of geocoder_coverage's parcel layer:
-# the public coordinate maps, and the estimated positions of the maps in local coordinates (estimated is then true).
-# A parcel the registry does not list has no id. Zoom 16 only (the map overzooms it): every style draws it from there
+# the land ID (15 digits), as in geocoder's address.parcels. The shapes come from public coordinate maps or
+# estimated positions of maps in local coordinates (estimated is then true). A parcel may have no registry ID.
 PARCEL_SQL = """SELECT p.street_address_code || p.land_id AS id, c.land_number, e.geometry IS NOT NULL AS estimated,
+    c.coverage, c.point_source, c.reason,
     ST_Force2D(ST_Multi(ST_CollectionExtract(coalesce(e.geometry, g.geometry), 3))) AS geometry
 FROM geocoder_coverage.address.parcel_coverages c
 LEFT JOIN geospatial.cadastral_maps.parcels g
@@ -617,7 +605,7 @@ PARCEL_ATTRIBUTION = (
 
 
 def parcels() -> tuple[Path, dict]:
-    """Make the tileset of parcels with their Address Base Registry ID"""
+    """Make the parcel tileset with Address Base Registry IDs and geocoder coverage attributes"""
     con = duckdb.connect()
     con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
     for dataset in PARCEL_DATASETS:
@@ -626,9 +614,10 @@ def parcels() -> tuple[Path, dict]:
     logger.info("parcel: %s", ", ".join(PARCEL_DATASETS))
     fgb, out = DATA / "parcel.fgb", DATA / "parcel.pmtiles"
     con.sql(f"COPY (SELECT * FROM ({PARCEL_SQL}) WHERE NOT ST_IsEmpty(geometry)) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE 'MULTIPOLYGON')")
+    # Two extra bits of tile detail keep the coordinate resolution of zoom 16 when overzooming from 14.
     run(
         "tippecanoe", *OVERLAY_TIPPECANOE, "--no-tile-size-limit", "--no-simplification-of-shared-nodes",
-        "-Testimated:bool", "-l", "parcel", "-n", "parcel", "-A", PARCEL_ATTRIBUTION, "-o", str(out), "-Z16", "-z16", str(fgb),
+        "-Testimated:bool", "-l", "parcel", "-n", "parcel", "-A", PARCEL_ATTRIBUTION, "-o", str(out), "-Z14", "-z14", "-d14", str(fgb),
     )  # fmt: skip
     fgb.unlink()
     sources = [f"https://queria.io/datasets/queria/{d}" for d in PARCEL_DATASETS]
