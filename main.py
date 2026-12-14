@@ -7,8 +7,8 @@
 4. <dataset>_<schema> (nlftp_hazard and so on): make one tileset of a schema of a Queria dataset, a layer per table
 5. geocoder_coverage: how far the geocoder resolves the land number of each parcel of the land registry map,
       by municipality and small area (shares) and by geocoded point
-6. parcel: land registry map polygons with Address Base Registry IDs and geocoder coverage attributes
-7. Put the tilesets in data/assets/<sha256>, list them in data/tiles.jsonl and make a table with dbt
+6. parcel and building: make one PMTiles archive per zoom-6 cell
+7. Put the archives in data/assets/<sha256>, list them in data/tiles.jsonl and make a table with dbt
 
 Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missing).
 """
@@ -16,12 +16,15 @@ Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missi
 import hashlib
 import json
 import logging
+import math
 import os
 import shutil
 import subprocess
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Callable
 
 import duckdb
 from dbt.cli.main import dbtRunner
@@ -31,6 +34,10 @@ PROTOMAPS = "https://build.protomaps.com"
 # South to Okinotorishima, east to Minamitorishima. Sea tiles have no content, so a wide extent adds almost nothing
 BBOX = "122.5,20.2,154.1,45.7"
 BASEMAP_MAXZOOM = 14
+CELL_ZOOM = 6
+CELL_COUNT = 1 << CELL_ZOOM
+MERCATOR_MAX_LAT = math.degrees(math.atan(math.sinh(math.pi)))
+TIPPECANOE_NO_DATA = 110
 QUERIA = "https://data.queria.io/datasets/queria"
 # Layer name, table, area code column, zoom range
 BOUNDARIES = (
@@ -311,8 +318,8 @@ logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 logger = logging.getLogger("maps")
 
 
-def run(*args: str) -> None:
-    subprocess.run(args, check=True)
+def run(*args: str, cwd: Path | None = None) -> None:
+    subprocess.run(args, check=True, cwd=cwd)
 
 
 def exists(url: str) -> bool:
@@ -507,12 +514,12 @@ def sha256(path: Path) -> str:
 
 
 def store(name: str, path: Path, info: dict) -> dict:
-    """Put the tileset in assets and return one tilesets.tilesets row"""
+    """Put a PMTiles archive in assets and return one tilesets.tilesets row"""
     run("pmtiles", "verify", str(path))
     digest = sha256(path)
     target = DATA / "assets" / digest
     shutil.move(path, target)
-    return {"name": name, "sha256": digest, "bytes": target.stat().st_size, **info}
+    return {"name": name, "part": None, "sha256": digest, "bytes": target.stat().st_size, **info}
 
 
 def dbt_build() -> None:
@@ -533,12 +540,100 @@ def published(only: set[str]) -> list[dict]:
     tiles, extents = ("tilesets.tilesets", "tilesets.extents") if "tilesets" in schemas else ("main.tiles", "main.extents")
     if "boundaries" not in only:
         con.sql(f"COPY (SELECT code, west, south, east, north FROM maps.{extents} ORDER BY code) TO '{DATA / 'extents.csv'}' (HEADER)")
-    rows = con.sql(f"SELECT name, sha256, bytes, CAST(source_date AS VARCHAR), source_urls FROM maps.{tiles} ORDER BY name")
+    part = "part" if "part" in con.table(f"maps.{tiles}").columns else "NULL::VARCHAR AS part"
+    rows = con.sql(f"""
+        SELECT name, {part}, sha256, bytes, CAST(source_date AS VARCHAR), source_urls
+        FROM maps.{tiles} ORDER BY name, part
+    """)
     return [
-        {"name": n, "sha256": h, "bytes": b, "source_date": d, "source_urls": u}
-        for n, h, b, d, u in rows.fetchall()
+        {"name": n, "part": p, "sha256": h, "bytes": b, "source_date": d, "source_urls": u}
+        for n, p, h, b, d, u in rows.fetchall()
         if n not in only
     ]
+
+
+def cell_bounds(x: int, y: int) -> tuple[float, float, float, float]:
+    """Return a zoom-6 cell's west, south, east and north edges in degrees."""
+
+    def latitude(row: int) -> float:
+        return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * row / CELL_COUNT))))
+
+    return 360 * x / CELL_COUNT - 180, latitude(y + 1), 360 * (x + 1) / CELL_COUNT - 180, latitude(y)
+
+
+def partition_cells(con: duckdb.DuckDBPyConnection, sql: str, path: Path) -> None:
+    """Read the source once and write each feature to every cell touched by its bounding box."""
+
+    def x_cell(lon: str) -> str:
+        return f"least({CELL_COUNT - 1}, greatest(0, floor(({lon} + 180) / 360 * {CELL_COUNT})))::BIGINT"
+
+    def y_cell(lat: str) -> str:
+        radians = f"radians(least({MERCATOR_MAX_LAT}, greatest(-{MERCATOR_MAX_LAT}, {lat})))"
+        row = f"floor((1 - asinh(tan({radians})) / pi()) * {CELL_COUNT} / 2)"
+        return f"least({CELL_COUNT - 1}, greatest(0, {row}))::BIGINT"
+
+    # Expanding one axis at a time gives the Cartesian product of the two cell ranges.
+    con.execute(f"""
+        COPY (
+            SELECT * EXCLUDE (west, south, east, north),
+                unnest(range({y_cell('north')}, {y_cell('south')} + 1)) AS cell_y
+            FROM (
+                SELECT *, unnest(range({x_cell('west')}, {x_cell('east')} + 1)) AS cell_x
+                FROM (
+                    SELECT *, ST_XMin(geometry) AS west, ST_YMin(geometry) AS south,
+                        ST_XMax(geometry) AS east, ST_YMax(geometry) AS north
+                    FROM ({sql}) WHERE geometry IS NOT NULL AND NOT ST_IsEmpty(geometry)
+                )
+            )
+        ) TO ? (FORMAT PARQUET, COMPRESSION ZSTD, PARTITION_BY (cell_x, cell_y))
+    """, [str(path)])
+
+
+def build_cells(
+    con: duckdb.DuckDBPyConnection,
+    name: str,
+    sql: str,
+    make_cell: Callable[[Path, Path, str], Path | None],
+    sources: list[str],
+) -> list[dict]:
+    """Make and store one archive at a time, discarding the cell's temporary files."""
+    con.sql("SET geometry_always_xy = true")
+    rows = []
+    info = {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": sources}
+    with TemporaryDirectory(prefix=f"{name}-", dir=DATA) as scratch:
+        partitions = Path(scratch) / "parquet"
+        partition_cells(con, sql, partitions)
+        for partition in sorted(partitions.glob("cell_x=*/cell_y=*")):
+            x = int(partition.parent.name.split("=")[1])
+            y = int(partition.name.split("=")[1])
+            part = f"{CELL_ZOOM}/{x}/{y}"
+            logger.info("%s: %s", name, part)
+            with TemporaryDirectory(prefix="cell-", dir=scratch) as work:
+                work_dir = Path(work)
+                fgb = work_dir / "source.fgb"
+                # Sort the local input so parallel source reads do not change the PMTiles bytes.
+                con.execute("""
+                    COPY (SELECT * FROM read_parquet(?, hive_partitioning = false) ORDER BY ALL)
+                    TO ? (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326',
+                          GEOMETRY_TYPE 'MULTIPOLYGON', LAYER_CREATION_OPTIONS ('SPATIAL_INDEX=NO'))
+                """, [str(partition / "*.parquet"), str(fgb)])
+                shutil.rmtree(partition)
+                bbox = ",".join(map(str, cell_bounds(x, y)))
+                out = make_cell(fgb, work_dir, bbox)
+                if out is not None:
+                    rows.append(store(name, out, {**info, "part": part}))
+    return rows
+
+
+def tippecanoe_cell(work_dir: Path, bbox: str, *args: str) -> bool:
+    # PMTiles metadata records the command line. Relative paths keep it independent of scratch names.
+    command = ("tippecanoe", "--temporary-directory=.", f"--clip-bounding-box={bbox}", *args)
+    result = subprocess.run(command, cwd=work_dir)
+    # A cell covered by the bounding box may contain no geometry after clipping.
+    if result.returncode == TIPPECANOE_NO_DATA:
+        return False
+    result.check_returncode()
+    return True
 
 
 # Buildings of Overture (OpenStreetMap, Microsoft ML Buildings and others) with their GERS ID, which every style draws.
@@ -553,33 +648,35 @@ BUILDING_ATTRIBUTION = (
 )
 
 
-def buildings() -> tuple[Path, dict]:
-    """Make the tileset of buildings with their GERS ID"""
-    con = duckdb.connect()
-    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
-    con.sql(f"ATTACH 'ducklake:{QUERIA}/overturemaps/metadata.db' AS overturemaps (READ_ONLY)")
-    con.sql("SET geometry_always_xy = true")
-    logger.info("building: overturemaps.buildings.building")
-    # FlatGeobuf, as GeoJSON of fifty million buildings takes many times the space. In the table's order
-    fgb = DATA / "building.fgb"
-    con.sql(f"COPY ({BUILDING_SQL}) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE 'MULTIPOLYGON')")
-    parts = [DATA / "building.0.pmtiles", DATA / "building.1.pmtiles"]
+def building_cell(fgb: Path, work_dir: Path, bbox: str) -> Path | None:
     # Every building is kept at every zoom: no size limit, no dropping
-    common = [*OVERLAY_TIPPECANOE, "--no-tile-size-limit", "-Theight:int", "-l", "building", str(fgb)]
-    run("tippecanoe", "-o", str(parts[0]), "-Z14", "-z15", "-xid", *common)
-    run("tippecanoe", "-o", str(parts[1]), "-Z16", "-z16", *common)
+    common = [*OVERLAY_TIPPECANOE, "--no-tile-size-limit", "-Theight:int", "-l", "building", fgb.name]
+    parts = [
+        filename
+        for filename, options in (
+            ("low.pmtiles", ["-Z14", "-z15", "-xid"]),
+            ("high.pmtiles", ["-Z16", "-z16"]),
+        )
+        if tippecanoe_cell(work_dir, bbox, "-o", filename, *options, *common)
+    ]
     fgb.unlink()
-    out = DATA / "building.pmtiles"
+    if not parts:
+        return None
     run(
         "tile-join", "--force", "-q", "--no-tile-size-limit", "-n", "building", "-N", "",
-        "-A", BUILDING_ATTRIBUTION, "-o", str(out), *map(str, parts),
+        "-A", BUILDING_ATTRIBUTION, "-o", "building.pmtiles", *parts, cwd=work_dir,
     )  # fmt: skip
-    for part in parts:
-        part.unlink()
-    return out, {
-        "source_date": datetime.now(timezone.utc).date().isoformat(),
-        "source_urls": ["https://queria.io/datasets/queria/overturemaps"],
-    }
+    return work_dir / "building.pmtiles"
+
+
+def buildings() -> list[dict]:
+    """Make the building archives with their GERS IDs."""
+    with duckdb.connect() as con:
+        con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+        con.sql(f"ATTACH 'ducklake:{QUERIA}/overturemaps/metadata.db' AS overturemaps (READ_ONLY)")
+        return build_cells(
+            con, "building", BUILDING_SQL, building_cell, ["https://queria.io/datasets/queria/overturemaps"]
+        )
 
 
 # Parcels of the land registry maps with the ID of the Address Base Registry: the street address code (13 digits) and
@@ -604,24 +701,25 @@ PARCEL_ATTRIBUTION = (
 )
 
 
-def parcels() -> tuple[Path, dict]:
-    """Make the parcel tileset with Address Base Registry IDs and geocoder coverage attributes"""
-    con = duckdb.connect()
-    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
-    for dataset in PARCEL_DATASETS:
-        con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
-    con.sql("SET geometry_always_xy = true")
-    logger.info("parcel: %s", ", ".join(PARCEL_DATASETS))
-    fgb, out = DATA / "parcel.fgb", DATA / "parcel.pmtiles"
-    con.sql(f"COPY (SELECT * FROM ({PARCEL_SQL}) WHERE NOT ST_IsEmpty(geometry)) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE 'MULTIPOLYGON')")
+def parcel_cell(fgb: Path, work_dir: Path, bbox: str) -> Path | None:
     # Two extra bits of tile detail keep the coordinate resolution of zoom 16 when overzooming from 14.
-    run(
-        "tippecanoe", *OVERLAY_TIPPECANOE, "--no-tile-size-limit", "--no-simplification-of-shared-nodes",
-        "-Testimated:bool", "-l", "parcel", "-n", "parcel", "-A", PARCEL_ATTRIBUTION, "-o", str(out), "-Z14", "-z14", "-d14", str(fgb),
+    made = tippecanoe_cell(
+        work_dir, bbox, *OVERLAY_TIPPECANOE, "--no-tile-size-limit", "--no-simplification-of-shared-nodes",
+        "-Testimated:bool", "-l", "parcel", "-n", "parcel", "-A", PARCEL_ATTRIBUTION,
+        "-o", "parcel.pmtiles", "-Z14", "-z14", "-d14", fgb.name,
     )  # fmt: skip
     fgb.unlink()
+    return work_dir / "parcel.pmtiles" if made else None
+
+
+def parcels() -> list[dict]:
+    """Make the parcel archives with Address Base Registry IDs and geocoder coverage attributes."""
     sources = [f"https://queria.io/datasets/queria/{d}" for d in PARCEL_DATASETS]
-    return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": sources}
+    with duckdb.connect() as con:
+        con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+        for dataset in PARCEL_DATASETS:
+            con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
+        return build_cells(con, "parcel", PARCEL_SQL, parcel_cell, sources)
 
 
 def main() -> None:
@@ -629,15 +727,20 @@ def main() -> None:
     makers = [
         ("basemap", basemap), ("boundaries", boundaries),
         *((o[0], overlay(*o)) for o in OVERLAYS), *((t[0], dataset_tileset(*t)) for t in DATASET_TILESETS),
-        ("geocoder_coverage", geocoder_coverage), ("building", buildings), ("parcel", parcels),
+        ("geocoder_coverage", geocoder_coverage),
     ]  # fmt: skip
+    cell_makers = {"building": buildings, "parcel": parcels}
     # MAPS_TILESETS="geocoder_coverage ..." builds only those tilesets and keeps the others as published
     only = set(os.environ.get("MAPS_TILESETS", "").split())
-    unknown = only - {name for name, _ in makers}
+    unknown = only - ({name for name, _ in makers} | cell_makers.keys())
     if unknown:
         raise SystemExit(f"MAPS_TILESETS names no tileset: {', '.join(sorted(unknown))}")
     kept = published(only) if only else []
-    rows = sorted(kept + [store(name, *make()) for name, make in makers if not only or name in only], key=lambda r: r["name"])
+    rows = kept + [store(name, *make()) for name, make in makers if not only or name in only]
+    for name, make in cell_makers.items():
+        if not only or name in only:
+            rows.extend(make())
+    rows.sort(key=lambda row: (row["name"], row["part"] or ""))
     (DATA / "tiles.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     dbt_build()
 
