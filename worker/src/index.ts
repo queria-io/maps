@@ -141,12 +141,12 @@ function archive(env: Env, key: string): PMTiles {
 // the browser cannot see the status code and shows only a CORS error
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
-function tileResponse(body: ArrayBuffer): Response {
+function tileResponse(body: ArrayBuffer, cacheControl = IMMUTABLE): Response {
   return new Response(body, {
     status: 200,
     headers: {
       "Content-Type": "application/vnd.mapbox-vector-tile",
-      "Cache-Control": IMMUTABLE,
+      "Cache-Control": cacheControl,
       ...CORS,
     },
   });
@@ -192,6 +192,7 @@ type AssetTile = {
   x: number;
   y: number;
   partitioned: boolean;
+  cacheControl: string;
 };
 
 /** Resolve partitioned versions before checking the response cache. */
@@ -205,14 +206,14 @@ async function resolveAssetTile(
   if (z > MAX_ZOOM || x >= 2 ** z || y >= 2 ** z) return errorResponse(404);
   const tileset = (await source.tilesets(waitUntil).catch(() => undefined))?.get(name);
   if (tileset && "parts" in tileset) {
-    if (version !== tileset.version) return errorResponse(404);
+    const cacheControl = version === tileset.version ? IMMUTABLE : STYLE_CACHE;
     const part = tilePart(z, x, y);
     const sha256 = part === undefined ? undefined : tileset.parts.get(part);
-    if (!sha256) return tileResponse(new ArrayBuffer(0));
-    return { name, sha256, z, x, y, partitioned: true };
+    if (!sha256) return tileResponse(new ArrayBuffer(0), cacheControl);
+    return { name, sha256, z, x, y, partitioned: true, cacheControl };
   }
   // Asset-addressed URLs also work for previous datasets and while the manifest is unavailable.
-  return { name, sha256: version, z, x, y, partitioned: false };
+  return { name, sha256: version, z, x, y, partitioned: false, cacheControl: IMMUTABLE };
 }
 
 /** Return a tile from a dataset asset. 404 if the sha256 asset is missing */
@@ -220,7 +221,7 @@ async function serveAssetTile(tile: AssetTile, source: Datasource): Promise<Resp
   const { name, sha256, z, x, y } = tile;
   try {
     const result = await assetArchive(source, sha256).getZxy(z, x, y);
-    return tileResponse(result?.data ?? new ArrayBuffer(0));
+    return tileResponse(result?.data ?? new ArrayBuffer(0), tile.cacheControl);
   } catch (e) {
     if (e instanceof NotFoundError) {
       forgetAsset(sha256);
@@ -631,14 +632,15 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
       ).toString();
       url.search = kept ? `?${kept}` : "";
     } else if (!QUERY_PATHS.has(url.pathname)) url.search = "";
-    // Asset routes take priority over archive names. Partitioned tiles can only use a cache entry
-    // after checking the current version, including when the tileset has been removed.
+    // Asset routes take priority over archive names. Resolve the current asset before checking the cache.
     const asset = ASSET_TILE_PATH.exec(pathname);
     const source = asset ? sourceOf(env) : undefined;
     const waitUntil = (p: Promise<unknown>) => ctx.waitUntil(p);
     const tile = asset && source ? await resolveAssetTile(asset, source, waitUntil) : undefined;
     if (tile instanceof Response) return tile;
     if (tile?.partitioned) url.searchParams.set("asset", tile.sha256);
+    // The URL can become stale while the requested part's content stays the same.
+    if (tile?.cacheControl === STYLE_CACHE) url.searchParams.set("stale", "1");
     const cacheKey = new Request(url, { method: "GET" });
     const cached = await caches.default.match(cacheKey);
     if (cached) return notModified(request, cached) ?? cached;

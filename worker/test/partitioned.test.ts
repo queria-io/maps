@@ -98,17 +98,48 @@ describe("Partitioned dataset tilesets", () => {
     expect(new Set(reads)).toEqual(new Set([`assets/${EAST}`]));
   });
 
-  it("returns 404 for a superseded version even when its tile is cached", async () => {
+  it("serves and caches the current part for a superseded version with a cached tile", async () => {
     const path = `${url}/14/14563/6489.mvt`;
-    expect((await fetchMaps(path)).status).toBe(200);
-    const cached = await caches.default.match(`${path}?asset=${WEST}`);
-    expect(cached?.status).toBe(200);
+    const expected = await fetchMaps(path);
+    expect(expected.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    const tile = await expected.arrayBuffer();
+    expect(tile.byteLength).toBeGreaterThan(0);
     const before = current;
     try {
-      current = await indexTilesets(ROWS.slice(1));
-      const old = await fetchMaps(path);
-      expect(old.status).toBe(404);
-      expect(old.headers.get("Cache-Control")).toBe("no-store");
+      current = await indexTilesets(
+        ROWS.map((row) => (row.part === "6/56/25" ? { ...row, sha256: EAST } : row)),
+      );
+      const previous = current.get("parcel");
+      if (!previous || !("version" in previous)) throw new Error("Missing partitioned fixture");
+      const previousPath = path.replace(VERSION, previous.version);
+      const old = await fetchMaps(previousPath);
+      expect(old.status).toBe(200);
+      expect((await old.arrayBuffer()).byteLength).toBe(0);
+      expect(await caches.default.match(`${previousPath}?asset=${EAST}`)).toBeDefined();
+
+      current = before;
+      const updated = await fetchMaps(previousPath);
+      expect(updated.status).toBe(200);
+      expect(updated.headers.get("Cache-Control")).toBe("public, max-age=300");
+      expect(await updated.arrayBuffer()).toEqual(tile);
+      const cached = await caches.default.match(`${previousPath}?asset=${WEST}&stale=1`);
+      expect(cached?.headers.get("Cache-Control")).toBe("public, max-age=300");
+      expect(await cached?.arrayBuffer()).toEqual(tile);
+    } finally {
+      current = before;
+    }
+  });
+
+  it("uses the short cache lifetime for a superseded version with the same part", async () => {
+    const path = `${url}/14/14563/6489.mvt`;
+    const original = await fetchMaps(path);
+    expect(original.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    const before = current;
+    try {
+      current = await indexTilesets(ROWS.filter((row) => row.part !== "6/57/25"));
+      const stale = await fetchMaps(path);
+      expect(stale.headers.get("Cache-Control")).toBe("public, max-age=300");
+      expect(await stale.arrayBuffer()).toEqual(await original.arrayBuffer());
     } finally {
       current = before;
     }

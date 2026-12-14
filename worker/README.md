@@ -39,7 +39,8 @@ https://maps.queria.io/v1/sprites/<名前>
 - `/v1/static` は地図の PNG。Cloudflare の Browser Rendering で MapLibre に描かせて撮る。大きさは 50〜1280、ピンは 50 個まで。同じ URL は 30 日キャッシュする
 - `/v1/tilesets/<タイルセット名>.json` は TileJSON 3.0.0。`tiles` は公開中のバージョンの URL を指す。区画に分けたタイルセットのズーム範囲と地理的範囲は各 PMTiles のヘッダーから集約する。データセットの main が進めば、デプロイなしで新しいバージョンを指す
 - `/v1/extents.json` は都道府県・市区町村コードごとの範囲 `[西, 南, 東, 北]`（データセットの tilesets.extents）。スタイルの `metadata["queria:bbox"]` がこれを指し、ライブラリがコードで地図を寄せるのに使う
-- 単一ファイルのタイルセットのバージョンはアセットの SHA-256。`parcel` と `building` のバージョンは、`6/<x>/<y> <sha256>` を辞書順に並べ、改行で結合した文字列の SHA-256。区画に分けたタイルセットでは、公開中のバージョンと一致しない URL は 404、対応する区画が無い座標やズーム 6 未満は本文が空の 200 を返す
+- 単一ファイルのタイルセットのバージョンはアセットの SHA-256。`parcel` と `building` のバージョンは、`6/<x>/<y> <sha256>` を辞書順に並べ、改行で結合した文字列の SHA-256
+- 区画に分けたタイルは公開中の区画から返す。URL のバージョンが公開中のバージョンと一致すれば `immutable`、異なればスタイルと同じ `max-age=300`。Worker のキャッシュキーには公開中の区画の SHA-256 を含める。対応する区画が無い座標やズーム 6 未満は本文が空の 200 を返す
 - アセットは `https://data.queria.io/datasets/queria/maps/assets/<sha256>` にある。PMTiles を Range で読み、読んだ範囲は拠点のキャッシュに置く
 
 R2 に置いた日付入りの PMTiles のタイルは `/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt` で返す。同じタイルは `https://assets.queria.io/{basemap,boundaries}/tiles/<アーカイブ名>/<z>/<x>/<y>.mvt` でも返す。
