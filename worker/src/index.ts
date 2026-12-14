@@ -20,15 +20,17 @@ import {
   type RangeCache,
   type Tileset,
   NotFoundError,
-  assetSource,
   httpOptionsOf,
   storeOf,
+  tilePart,
+  tileTemplate,
   tilesetsOf,
   extentsOf,
   type Extents,
 } from "./dataset";
+import { assetArchive, forgetAsset, tileExtent, tileMetadata } from "./asset-tilesets";
 import type { Store } from "@queria-io/fdl";
-import { mapStyle, parseOverlays, parsePoiGroups, type Theme } from "./style";
+import { mapStyle, parseOverlays, parsePoiGroups, type StyleTileset, type Theme } from "./style";
 import { POI_SPRITE } from "./poi-sprite";
 import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
 import { checkKey, errorBody, keyOf, type KeyService } from "@queria-io/api-kit";
@@ -37,7 +39,7 @@ import type { BrowserWorker } from "@cloudflare/puppeteer";
 
 export interface Env {
   BUCKET: R2Bucket;
-  /** Tileset dataset (handle/name). tilesets.tilesets holds names and asset sha256 */
+  /** Tileset dataset (handle/name). tilesets.tilesets holds names, parts and asset sha256 */
   DATASET?: string;
   /** data-gateway that reads data.queria.io (entrypoint Internal). Without it, the public URL is read with fetch */
   DATA_GATEWAY?: Fetcher;
@@ -65,7 +67,7 @@ const TILE_PATH =
 const MAX_ZOOM = 22;
 // Routes of maps.queria.io. Tiles are remapped to assets.queria.io routes and handled the same way
 const MAPS_TILE_PATH = /^\/v1\/tiles\/(basemap|boundaries)\/(.+)$/;
-// Tiles of dataset assets. The sha256 is in the URL, so the content of a URL never changes
+// Tiles of dataset assets, addressed by an asset sha256 or a partitioned tileset version
 const ASSET_TILE_PATH =
   /^\/v1\/tiles\/([a-z0-9_]+)\/([0-9a-f]{64})\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.mvt$/;
 const TILESET_PATH = /^\/v1\/tilesets\/([a-z0-9_]+)\.json$/;
@@ -183,28 +185,45 @@ async function serveTile(pathname: string, env: Env): Promise<Response> {
   }
 }
 
-// Reuse asset PMTiles within an isolate. Same sha256 means same content
-const assetArchives = new Map<string, PMTiles>();
-
-const assetArchive = (source: Datasource, sha256: string): PMTiles => {
-  const found =
-    assetArchives.get(sha256) ??
-    new PMTiles(assetSource(source.store, sha256, source.cache), cache);
-  assetArchives.set(sha256, found);
-  return found;
+type AssetTile = {
+  name: string;
+  sha256: string;
+  z: number;
+  x: number;
+  y: number;
+  partitioned: boolean;
 };
 
-/** Return a tile from a dataset asset. 404 if the sha256 asset is missing */
-async function serveAssetTile(match: RegExpExecArray, source: Datasource): Promise<Response> {
-  const [, name, sha256, zs, xs, ys] = match;
+/** Resolve partitioned versions before checking the response cache. */
+async function resolveAssetTile(
+  match: RegExpExecArray,
+  source: Datasource,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<AssetTile | Response> {
+  const [, name, version, zs, xs, ys] = match;
   const [z, x, y] = [Number(zs), Number(xs), Number(ys)];
   if (z > MAX_ZOOM || x >= 2 ** z || y >= 2 ** z) return errorResponse(404);
+  const tileset = (await source.tilesets(waitUntil).catch(() => undefined))?.get(name);
+  if (tileset && "parts" in tileset) {
+    if (version !== tileset.version) return errorResponse(404);
+    const part = tilePart(z, x, y);
+    const sha256 = part === undefined ? undefined : tileset.parts.get(part);
+    if (!sha256) return tileResponse(new ArrayBuffer(0));
+    return { name, sha256, z, x, y, partitioned: true };
+  }
+  // Asset-addressed URLs also work for previous datasets and while the manifest is unavailable.
+  return { name, sha256: version, z, x, y, partitioned: false };
+}
+
+/** Return a tile from a dataset asset. 404 if the sha256 asset is missing */
+async function serveAssetTile(tile: AssetTile, source: Datasource): Promise<Response> {
+  const { name, sha256, z, x, y } = tile;
   try {
-    const tile = await assetArchive(source, sha256).getZxy(z, x, y);
-    return tileResponse(tile?.data ?? new ArrayBuffer(0));
+    const result = await assetArchive(source, sha256).getZxy(z, x, y);
+    return tileResponse(result?.data ?? new ArrayBuffer(0));
   } catch (e) {
     if (e instanceof NotFoundError) {
-      assetArchives.delete(sha256);
+      forgetAsset(sha256);
       return errorResponse(404);
     }
     console.error(`${name}: ${sha256}/${z}/${x}/${y}`, e);
@@ -212,7 +231,7 @@ async function serveAssetTile(match: RegExpExecArray, source: Datasource): Promi
   }
 }
 
-/** TileJSON of a tileset. Returns the tile URL of the current main asset and the PMTiles zoom, bounds and layers */
+/** TileJSON of a tileset. Returns the current tile URL and the PMTiles zoom, bounds and layers. */
 async function serveTileset(
   name: string,
   source: Datasource,
@@ -221,17 +240,13 @@ async function serveTileset(
   try {
     const tileset = (await source.tilesets(waitUntil)).get(name);
     if (!tileset) return errorResponse(404);
-    const archive = assetArchive(source, tileset.sha256);
-    const [header, metadata] = await Promise.all([archive.getHeader(), archive.getMetadata()]);
-    const meta = (metadata ?? {}) as { vector_layers?: unknown; attribution?: string };
+    const extent = await tileExtent(tileset, source);
+    const meta = await tileMetadata(tileset, source);
     const body = {
       tilejson: "3.0.0",
       name,
-      tiles: [`https://${MAPS_HOST}/v1/tiles/${name}/${tileset.sha256}/{z}/{x}/{y}.mvt`],
-      minzoom: header.minZoom,
-      maxzoom: header.maxZoom,
-      bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat],
-      center: [header.centerLon, header.centerLat, header.centerZoom],
+      tiles: [tileTemplate(tileset)],
+      ...extent,
       vector_layers: meta.vector_layers ?? [],
       ...(meta.attribution ? { attribution: meta.attribution } : {}),
     };
@@ -242,6 +257,21 @@ async function serveTileset(
     console.error(`tileset: ${name}`, e);
     return errorResponse(500);
   }
+}
+
+/** Load the shared PMTiles extent for each partitioned style source. */
+async function styleTilesets(
+  source: Datasource,
+  tilesets: ReadonlyMap<string, Tileset>,
+): Promise<Map<string, StyleTileset>> {
+  const result = new Map<string, StyleTileset>();
+  for (const [name, tileset] of tilesets) {
+    result.set(
+      name,
+      "parts" in tileset ? { ...tileset, extent: await tileExtent(tileset, source) } : tileset,
+    );
+  }
+  return result;
 }
 
 /**
@@ -267,7 +297,12 @@ async function serveEmbed(
         ? findPlace(env.PLACES, env.GEOCODER, request, options.q as string)
         : PLACE_SKIPPED,
     ]);
-    const style = mapStyle(options.style as Theme, tilesets, options.layers, options.poi);
+    const style = mapStyle(
+      options.style as Theme,
+      await styleTilesets(source, tilesets),
+      options.layers,
+      options.poi,
+    );
     return new Response(embedHtml(options, style, found.place), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
@@ -375,7 +410,7 @@ async function serveStatic(
   try {
     const style = mapStyle(
       options.style as Theme,
-      await source.tilesets(waitUntil),
+      await styleTilesets(source, await source.tilesets(waitUntil)),
       options.layers,
       options.poi,
     );
@@ -412,7 +447,12 @@ async function serveStyle(
   const poiGroups = parsePoiGroups(search.get("poi"));
   if (typeof poiGroups === "string") return errorJson(400, "invalid_request", poiGroups);
   try {
-    const style = mapStyle(theme, await source.tilesets(waitUntil), overlays, poiGroups);
+    const style = mapStyle(
+      theme,
+      await styleTilesets(source, await source.tilesets(waitUntil)),
+      overlays,
+      poiGroups,
+    );
     return new Response(JSON.stringify(style), {
       headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
     });
@@ -458,9 +498,6 @@ async function serveMaps(
   source: () => Datasource,
   waitUntil: (p: Promise<unknown>) => void,
 ): Promise<Response | undefined> {
-  // Check asset routes first. A sha256 also matches the old archive name shape
-  const asset = ASSET_TILE_PATH.exec(pathname);
-  if (asset) return serveAssetTile(asset, source());
   const tileset = TILESET_PATH.exec(pathname);
   if (tileset) return serveTileset(tileset[1], source(), waitUntil);
   const tile = MAPS_TILE_PATH.exec(pathname);
@@ -570,6 +607,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     // Query strings other than embed, static and style layers do not affect the response, so remove them from the cache key. If every added one
     // made a new entry, the same tile would reread R2
     const url = new URL(request.url);
+    const { hostname, pathname } = url;
     const search = new URLSearchParams(url.search);
     // Count map loads even on cache hit. Check before the cache
     // Every host that serves /v1/ (maps.queria.io and stg's maps.stg.queria.io) checks the key
@@ -593,25 +631,35 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
       ).toString();
       url.search = kept ? `?${kept}` : "";
     } else if (!QUERY_PATHS.has(url.pathname)) url.search = "";
+    // Asset routes take priority over archive names. Partitioned tiles can only use a cache entry
+    // after checking the current version, including when the tileset has been removed.
+    const asset = ASSET_TILE_PATH.exec(pathname);
+    const source = asset ? sourceOf(env) : undefined;
+    const waitUntil = (p: Promise<unknown>) => ctx.waitUntil(p);
+    const tile = asset && source ? await resolveAssetTile(asset, source, waitUntil) : undefined;
+    if (tile instanceof Response) return tile;
+    if (tile?.partitioned) url.searchParams.set("asset", tile.sha256);
     const cacheKey = new Request(url, { method: "GET" });
     const cached = await caches.default.match(cacheKey);
     if (cached) return notModified(request, cached) ?? cached;
-    const { hostname, pathname } = new URL(request.url);
     const head = request.method === "HEAD";
     // maps.queria.io serves only under /v1/. assets.queria.io routes are received at assets.queria.io
-    const response = pathname.startsWith("/v1/")
-      ? ((await serveMaps(
-          pathname,
-          search,
-          request,
-          env,
-          head,
-          () => sourceOf(env),
-          (p) => ctx.waitUntil(p),
-        )) ?? errorResponse(404))
-      : hostname === MAPS_HOST
-        ? errorResponse(404)
-        : await serveTile(pathname, env);
+    const response =
+      tile && source
+        ? await serveAssetTile(tile, source)
+        : pathname.startsWith("/v1/")
+          ? ((await serveMaps(
+              pathname,
+              search,
+              request,
+              env,
+              head,
+              () => sourceOf(env),
+              waitUntil,
+            )) ?? errorResponse(404))
+          : hostname === MAPS_HOST
+            ? errorResponse(404)
+            : await serveTile(pathname, env);
     // The Cache API accepts only GET responses. Do not store 404, 500 or no-store responses. Static images are drawn and have a body even for HEAD, so store them
     // (otherwise every HEAD redraws in the browser)
     if (
