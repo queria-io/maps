@@ -1,0 +1,42 @@
+$schema: https://tabledoc.queria.io/schemas/table/v1.json
+title:
+  ja: タイルセットの区画
+  en: Tileset sections
+description:
+  ja: |-
+    `building` と `parcel` の区画別 PMTiles の一覧です。1 行につき 1 区画です。
+    `tilesets.tilesets` の本体 PMTiles の `sections` メタデータからも、区画とアセットの対応を取得できます。
+  en: |-
+    PMTiles assets for the `building` and `parcel` tilesets, with one row per section.
+    The corresponding tileset archive in `tilesets.tilesets` also maps sections to assets in its `sections` metadata.
+primary_key: [name, section]
+columns:
+  - name: name
+    title:
+      ja: タイルセット名
+      en: Tileset name
+    description:
+      ja: "`tilesets.tilesets` のタイルセット名です。"
+      en: The tileset name in `tilesets.tilesets`.
+  - name: section
+    title:
+      ja: 区画
+      en: Section
+    description:
+      ja: Web メルカトルのズーム 8 のタイル座標です。形式は `8/<x>/<y>` です。
+      en: Zoom-8 Web Mercator tile coordinates in the form `8/<x>/<y>`.
+  - name: sha256
+    title:
+      ja: 区画のファイル
+      en: Section file
+    description:
+      ja: 区画のタイルを収めた PMTiles アセットの SHA-256 です。
+      en: SHA-256 of the PMTiles asset containing the section’s tiles.
+    asset: true
+  - name: bytes
+    title:
+      ja: バイト数
+      en: Bytes
+    description:
+      ja: PMTiles アセットの大きさをバイトで表します。
+      en: Size of the PMTiles asset in bytes.

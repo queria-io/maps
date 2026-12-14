@@ -1,23 +1,33 @@
 import type { Store } from "@queria-io/fdl";
-import { type Header, PMTiles, ResolvedValueCache } from "pmtiles";
-import { assetSource, type PartitionedTileset, type RangeCache, type Tileset } from "./dataset";
+import { PMTiles, ResolvedValueCache } from "pmtiles";
+import { assetSource, type RangeCache } from "./dataset";
 
 type AssetStore = { store: Store; cache?: RangeCache };
+type Asset = { archive: PMTiles; metadata?: Metadata };
 
-// Same sha256 means the same archive content. Keep recently read directories in the isolate.
-const assetArchives = new Map<string, PMTiles>();
-const cache = new ResolvedValueCache(25);
-
-export const assetArchive = (source: AssetStore, sha256: string): PMTiles => {
-  const found = assetArchives.get(sha256);
-  if (found) return found;
-  const archive = new PMTiles(assetSource(source.store, sha256, source.cache), cache);
-  assetArchives.set(sha256, archive);
-  return archive;
+type Metadata = {
+  vector_layers?: unknown;
+  attribution?: string;
+  sections?: ReadonlyMap<string, string>;
 };
 
+// Same sha256 means the same archive content. Only share completed reads between Worker requests.
+const assets = new Map<string, Asset>();
+const cache = new ResolvedValueCache(25);
+
+function assetOf(source: AssetStore, sha256: string): Asset {
+  const found = assets.get(sha256);
+  if (found) return found;
+  const asset = { archive: new PMTiles(assetSource(source.store, sha256, source.cache), cache) };
+  assets.set(sha256, asset);
+  return asset;
+}
+
+export const assetArchive = (source: AssetStore, sha256: string): PMTiles =>
+  assetOf(source, sha256).archive;
+
 export const forgetAsset = (sha256: string): void => {
-  assetArchives.delete(sha256);
+  assets.delete(sha256);
 };
 
 export type TileExtent = {
@@ -27,100 +37,40 @@ export type TileExtent = {
   center: [number, number, number];
 };
 
-const extentOf = (header: Header): TileExtent => ({
-  minzoom: header.minZoom,
-  maxzoom: header.maxZoom,
-  bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat],
-  center: [header.centerLon, header.centerLat, header.centerZoom],
-});
-
-const unionExtent = (left: TileExtent, right: TileExtent): TileExtent => ({
-  minzoom: Math.min(left.minzoom, right.minzoom),
-  maxzoom: Math.max(left.maxzoom, right.maxzoom),
-  bounds: [
-    Math.min(left.bounds[0], right.bounds[0]),
-    Math.min(left.bounds[1], right.bounds[1]),
-    Math.max(left.bounds[2], right.bounds[2]),
-    Math.max(left.bounds[3], right.bounds[3]),
-  ],
-  center: left.center,
-});
-
-/** Read parts in a stable order, with bounded concurrent range reads. */
-const readParts = async <T>(
-  tileset: PartitionedTileset,
-  source: AssetStore,
-  read: (archive: PMTiles) => Promise<T>,
-): Promise<T[]> => {
-  const digests = [...new Set(tileset.parts.values())].sort();
-  const results: T[] = [];
-  for (let i = 0; i < digests.length; i += 4) {
-    const batch = await Promise.all(
-      digests.slice(i, i + 4).map((sha256) => read(assetArchive(source, sha256))),
-    );
-    results.push(...batch);
-  }
-  return results;
-};
-
-const extents = new WeakMap<PartitionedTileset, TileExtent>();
-
-export async function tileExtent(tileset: Tileset, source: AssetStore): Promise<TileExtent> {
-  if (!("parts" in tileset))
-    return extentOf(await assetArchive(source, tileset.sha256).getHeader());
-  const cached = extents.get(tileset);
-  if (cached) return cached;
-  const headers = await readParts(tileset, source, (archive) => archive.getHeader());
-  const extent = headers.map(extentOf).reduce(unionExtent);
-  extents.set(tileset, extent);
-  return extent;
+export async function tileExtent(source: AssetStore, sha256: string): Promise<TileExtent> {
+  const header = await assetArchive(source, sha256).getHeader();
+  return {
+    minzoom: header.minZoom,
+    maxzoom: header.maxZoom,
+    bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat],
+    center: [header.centerLon, header.centerLat, header.centerZoom],
+  };
 }
 
-type Metadata = { vector_layers?: unknown; attribution?: string };
-type VectorLayer = {
-  id: string;
-  minzoom?: number;
-  maxzoom?: number;
-  fields?: Record<string, string>;
-};
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
-const metadataOf = async (archive: PMTiles): Promise<Metadata> =>
-  ((await archive.getMetadata()) ?? {}) as Metadata;
-
-const layerZoom = (
-  left: number | undefined,
-  right: number | undefined,
-  combine: (a: number, b: number) => number,
-): number | undefined =>
-  left === undefined || right === undefined ? (left ?? right) : combine(left, right);
-
-const metadata = new WeakMap<PartitionedTileset, Metadata>();
-
-export async function tileMetadata(tileset: Tileset, source: AssetStore): Promise<Metadata> {
-  if (!("parts" in tileset)) return metadataOf(assetArchive(source, tileset.sha256));
-  const cached = metadata.get(tileset);
-  if (cached) return cached;
-  const layers = new Map<string, VectorLayer>();
-  const attributions = new Set<string>();
-  for (const { vector_layers, attribution } of await readParts(tileset, source, metadataOf)) {
-    if (attribution) attributions.add(attribution);
-    if (!Array.isArray(vector_layers)) continue;
-    for (const layer of vector_layers as VectorLayer[]) {
-      const prev = layers.get(layer.id);
-      layers.set(
-        layer.id,
-        prev
-          ? {
-              ...prev,
-              minzoom: layerZoom(prev.minzoom, layer.minzoom, Math.min),
-              maxzoom: layerZoom(prev.maxzoom, layer.maxzoom, Math.max),
-              fields: { ...prev.fields, ...layer.fields },
-            }
-          : layer,
-      );
+export async function assetMetadata(source: AssetStore, sha256: string): Promise<Metadata> {
+  const asset = assetOf(source, sha256);
+  if (asset.metadata) return asset.metadata;
+  const raw = await asset.archive.getMetadata();
+  const { vector_layers, attribution, sections } = isRecord(raw) ? raw : {};
+  let entries: Map<string, string> | undefined;
+  if (sections !== undefined) {
+    if (!isRecord(sections)) throw new Error("Invalid PMTiles sections");
+    entries = new Map();
+    for (const [section, digest] of Object.entries(sections)) {
+      if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) {
+        throw new Error(`Invalid PMTiles section digest: ${section}`);
+      }
+      entries.set(section, digest);
     }
   }
-  const merged = { vector_layers: [...layers.values()], attribution: [...attributions].join(", ") };
-  metadata.set(tileset, merged);
-  return merged;
+  const metadata = {
+    vector_layers,
+    attribution: typeof attribution === "string" ? attribution : undefined,
+    sections: entries,
+  };
+  asset.metadata = metadata;
+  return metadata;
 }

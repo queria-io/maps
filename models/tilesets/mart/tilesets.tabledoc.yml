@@ -4,7 +4,7 @@ title:
   en: Tilesets
 description:
   ja: |-
-    地図のタイルセット（PMTiles）の一覧です。1 行が 1 つのファイルで、各ファイルはこのデータセットのアセットです。`building` と `parcel` はズーム 6 の区画ごとに 1 行、ほかのタイルセットは 1 タイルセットにつき 1 行です。
+    地図のタイルセット（PMTiles）の一覧です。1 タイルセットにつき 1 行です。`building` と `parcel` の本体 PMTiles はズーム 8 の区画別アセットへの索引を持ちます。各区画のファイルは `tilesets.tileset_sections` にあります。
 
     - `basemap` は日本の背景地図です。Protomaps の日次ビルドから日本の範囲（東経 122.5〜154.1 度、北緯 20.2〜45.7 度）をズーム 14 まで切り出しています。レイヤーは Protomaps の basemap の形式です
     - `boundaries` は地域コードで塗り分けるための境界です。レイヤーは `prefecture`（ズーム 0〜10、code は都道府県コード 2 桁）、`city`（4〜12、地方公共団体コード 6 桁）、`small_area`（10〜13、小地域の KEY_CODE）で、属性は `code` だけです。塗り分けに使うので、地物は間引いていません
@@ -21,7 +21,7 @@ description:
     - `nlftp_facility`・`nlftp_education`・`nlftp_boundary`・`nlftp_population`・`nlftp_landuse` も同じ作りで、Queria の nlftp の facility・education・boundary・population・landuse スキーマの表を、1 つのレイヤーにしています。レイヤーの名前はレイヤーごとに決まっていて、読む表の名前とは別です。`nlftp_facility`（ズーム 10〜14、点）は `medical_institution`（`medical_class_code`・`institution_name`・`bed_count`）・`public_facility`（`city_code`・`facility_class_code`・`facility_name`）・`school`（`city_code`・`school_code`・`school_class_code`・`school_name`）・`welfare`（`city_code`・`minor_class_code`・`institution_name`）。`nlftp_education`（8〜14）は `elementary_school_district`・`junior_high_school_district`（`city_code`・`school_code`・`school_name`）。`nlftp_boundary`（6〜14）は人口集中地区の `did`（`did_code`・`city_code`・`population`・`area_km2`・`census_year`。ほかの境界は `boundaries` にある）。`nlftp_population`（9〜13）は `future_population_mesh_250m`（`mesh_code`・`city_code`・`population_2025`・`population_2050`・`growth_rate_2025_2050`・`elderly_ratio_2025`・`elderly_ratio_2050`）。`nlftp_landuse`（10〜14）は `mesh_100m`（`mesh_code`・`landuse_code`）。メッシュは間引かず、形も単純化していません
     - ファイルは `https://data.queria.io/datasets/queria/maps/assets/<sha256>` から取得できます。タイルは `https://maps.queria.io/v1/tilesets/<name>.json`（TileJSON）が指す URL から取得できます
   en: |-
-    A list of the map tilesets (PMTiles). Each row identifies one file stored as an asset of this dataset. The `building` and `parcel` tilesets have one row per zoom-6 cell. All other tilesets have one row per tileset.
+    A list of map tilesets (PMTiles), with one row per tileset. The main `building` and `parcel` PMTiles index their zoom-8 assets. The section files are listed in `tilesets.tileset_sections`.
 
     - `basemap` is the base map of Japan. It is cut from the Protomaps daily build to the extent of Japan (longitude 122.5 to 154.1 degrees east, latitude 20.2 to 45.7 degrees north) up to zoom 14. The layers follow the format of the Protomaps basemap
     - `boundaries` are the boundaries for coloring by area code. The layers are `prefecture` (zoom 0 to 10, code is the 2-digit prefecture code), `city` (4 to 12, 6-digit local government code), and `small_area` (10 to 13, KEY_CODE of the census small area). The only attribute is `code`. Features are not thinned, because the layers are used for coloring
@@ -37,7 +37,7 @@ description:
     - `mlit_city_planning` is the city planning decision GIS data other than zoning (which is in `zoning`). Each table of the city_planning schema of Queria mlit becomes one layer. A layer has its own fixed name, which is separate from the name of the table it reads. The zoom range is 8 to 14. The attributes keep the column names of the original table: `areas` (city planning areas, urbanization and urbanization control areas, quasi-city planning areas: `layer`, `type_code`, `city_code`), `districts` (special use districts such as fire prevention, height, and scenic districts: `layer`, `name`, `city_code`), `district_plans` (district plans: `name`, `city_code`), `facilities` (urban facilities such as parks: `layer`, `name`, `city_code`), `land_readjustment` (land readjustment projects: `name`, `city_code`), `location_optimization` (location normalization plans: `layer`, `type_code`, `city_code`), and `roads` (city planning roads, lines: `type_code`, `city_code`)
     - `nlftp_facility`, `nlftp_education`, `nlftp_boundary`, `nlftp_population`, and `nlftp_landuse` are built the same way: each table of the facility, education, boundary, population, and landuse schemas of Queria nlftp becomes one layer. A layer has its own fixed name, which is separate from the name of the table it reads. `nlftp_facility` (zoom 10 to 14, points) has `medical_institution` (`medical_class_code`, `institution_name`, `bed_count`), `public_facility` (`city_code`, `facility_class_code`, `facility_name`), `school` (`city_code`, `school_code`, `school_class_code`, `school_name`), and `welfare` (`city_code`, `minor_class_code`, `institution_name`). `nlftp_education` (8 to 14) has `elementary_school_district` and `junior_high_school_district` (`city_code`, `school_code`, `school_name`). `nlftp_boundary` (6 to 14) has `did`, the densely inhabited districts (`did_code`, `city_code`, `population`, `area_km2`, `census_year`; the other boundaries are in `boundaries`). `nlftp_population` (9 to 13) has `future_population_mesh_250m` (`mesh_code`, `city_code`, `population_2025`, `population_2050`, `growth_rate_2025_2050`, `elderly_ratio_2025`, `elderly_ratio_2050`). `nlftp_landuse` (10 to 14) has `mesh_100m` (`mesh_code`, `landuse_code`). Meshes are not thinned and their shapes are not simplified
     - Download a file from `https://data.queria.io/datasets/queria/maps/assets/<sha256>`. Tiles are retrieved from the URL that the TileJSON at `https://maps.queria.io/v1/tilesets/<name>.json` points to
-primary_key: [name, part]
+primary_key: [name]
 sources:
   - id: protomaps
   - id: nlftp
@@ -55,16 +55,9 @@ columns:
   - name: name
     title: タイルセット名
     description: basemap・boundaries・zoning・land_price・mesh_250m・poi・landmark・nlftp_hazard・mlit_city_planning・nlftp_facility・nlftp_education・nlftp_boundary・nlftp_population・nlftp_landuse・geocoder_coverage・building・parcel のどれか
-  - name: part
-    title:
-      ja: 区画
-      en: Cell
-    description:
-      ja: Web メルカトルのズーム 6 のタイル座標を `6/<x>/<y>` で表します。単一ファイルのタイルセットでは NULL です。
-      en: Zoom-6 Web Mercator tile coordinates in the form `6/<x>/<y>`. NULL for single-file tilesets.
   - name: sha256
     title: ファイル
-    description: PMTiles の SHA-256。ファイルはアセットとして保存している
+    description: 本体 PMTiles アセットの SHA-256。区画に分けたタイルセットでは本体が区画の索引を持つ
     asset: true
   - name: bytes
     title: バイト数

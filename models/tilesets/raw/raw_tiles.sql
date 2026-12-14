@@ -5,6 +5,6 @@ from read_json(
     'data/tiles.jsonl',
     format = 'newline_delimited',
     columns = {
-        name: 'varchar', part: 'varchar', sha256: 'varchar', bytes: 'bigint', source_date: 'varchar', source_urls: 'varchar[]'
+        name: 'varchar', sha256: 'varchar', bytes: 'bigint', source_date: 'varchar', source_urls: 'varchar[]'
     }
 )

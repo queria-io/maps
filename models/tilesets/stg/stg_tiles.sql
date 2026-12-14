@@ -2,7 +2,6 @@
 
 select
     name,
-    part,
     sha256,
     bytes,
     cast(source_date as date) as source_date,

@@ -9,12 +9,10 @@ import type {
   StyleSpecification,
 } from "@maplibre/maplibre-gl-style-spec";
 
-import { tileTemplate, type PartitionedTileset, type Tileset } from "./dataset";
+import { tileTemplate, type Tileset } from "./dataset";
 import type { TileExtent } from "./asset-tilesets";
 
-export type StyleTileset =
-  | Exclude<Tileset, PartitionedTileset>
-  | (PartitionedTileset & { extent: TileExtent });
+export type StyleTileset = Tileset & { extent?: TileExtent; attribution?: string };
 
 export const THEMES = ["light", "dark", "photo"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -348,14 +346,14 @@ const vectorSource = (
 ): SourceSpecification => ({
   type: "vector",
   tiles: [tileTemplate(tileset)],
-  ...("extent" in tileset
+  ...(tileset.extent
     ? {
         minzoom: tileset.extent.minzoom,
         maxzoom: tileset.extent.maxzoom,
         bounds: tileset.extent.bounds,
       }
     : { ...(minzoom === undefined ? {} : { minzoom }), maxzoom }),
-  attribution,
+  attribution: tileset.attribution ?? attribution,
 });
 
 /** Kinds of the basemap's own points of interest that the landmark layer draws from places instead */

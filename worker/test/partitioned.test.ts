@@ -1,63 +1,50 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { NotFoundError } from "@queria-io/fdl";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-import { indexTilesets, tilePart, type Tileset } from "../src/dataset";
+import { tileSection } from "../src/dataset";
 import { makeHandler } from "../src/index";
 
-// Synthetic points in adjacent parts, near (140, 35) at zoom 14 and (141, 36) at zoom 16.
-import west from "./fixture-part-west.pmtiles";
+// Real section archives near (140, 35) and (141, 36), and the bodies that reference them.
 import east from "./fixture-part-east.pmtiles";
+import updatedWest from "./fixture-part-west-new.pmtiles";
+import west from "./fixture-part-west.pmtiles";
+import currentBody from "./fixture-section-body-current.pmtiles";
+import oldBody from "./fixture-section-body-old.pmtiles";
 
 const WEST = "cb87bab0215226180f07a4a274e32a46b2a487322e08261d944212d962a83557";
 const EAST = "48e0ea5da670c4764ddf3807b8981633f96101f52a7674a25ab7c1fd89ff9a84";
-const VERSION = "b813e3f8acf47dd694dc0d9f9426bf4072842713576727a2b98755b7e13e4221";
-const ROWS = [
-  { name: "parcel", part: "6/56/25", sha256: WEST },
-  { name: "parcel", part: "6/57/25", sha256: EAST },
-  { name: "basemap", sha256: "a".repeat(64) },
-  { name: "boundaries", part: null, sha256: "b".repeat(64) },
-];
+const UPDATED_WEST = "87916c75473488bd29faf3903d03b230539c95cc459a31ad3ab5a56dbb64493b";
+const OLD = "cbd2c63f6041eb36a64fa729a55668db074a45cd2ab5dbac695cc93fe1533db9";
+const CURRENT = "1849f608393751b3eabf67968ef035e30ea26020ae67bb59cb31b0c402bb96a2";
 
-describe("Zoom-6 parts", () => {
+describe("Zoom-8 sections", () => {
   it.each([
-    [5, 28, 12, undefined],
-    [6, 56, 25, "6/56/25"],
-    [14, 14591, 6655, "6/56/25"],
-    [14, 14592, 6656, "6/57/26"],
-    [22, 4194303, 4194303, "6/63/63"],
-  ])("maps tile %i/%i/%i to its part", (z, x, y, part) => {
-    expect(tilePart(z, x, y)).toBe(part);
-  });
-
-  it("indexes parts and derives the same version in either row order", async () => {
-    const expected = {
-      name: "parcel",
-      version: VERSION,
-      parts: new Map([
-        ["6/56/25", WEST],
-        ["6/57/25", EAST],
-      ]),
-    };
-    const indexed = await indexTilesets(ROWS);
-    expect(indexed.get("parcel")).toEqual(expected);
-    expect((await indexTilesets([...ROWS].reverse())).get("parcel")).toEqual(expected);
-    expect(indexed.get("basemap")).toEqual({ name: "basemap", sha256: "a".repeat(64) });
-    expect(indexed.get("boundaries")).toEqual({ name: "boundaries", sha256: "b".repeat(64) });
-    expect((await indexTilesets(ROWS.slice(1))).get("parcel")).not.toMatchObject({
-      version: VERSION,
-    });
+    [7, 113, 50, undefined],
+    [8, 227, 101, "8/227/101"],
+    [14, 14591, 6527, "8/227/101"],
+    [14, 14592, 6528, "8/228/102"],
+    [22, 4194303, 4194303, "8/255/255"],
+  ])("maps tile %i/%i/%i to its section", (z, x, y, section) => {
+    expect(tileSection(z, x, y)).toBe(section);
   });
 });
 
-describe("Partitioned dataset tilesets", () => {
-  const url = `https://maps.queria.io/v1/tiles/parcel/${VERSION}`;
+describe("Sectioned PMTiles assets", () => {
+  const origin = "https://maps.sections.test";
+  const tileURL = (digest: string, coordinate: string) =>
+    `${origin}/v1/tiles/parcel/${digest}/${coordinate}.mvt`;
+  const westTile = "14/14563/6489";
+  const eastTile = "16/58436/25735";
   const reads: string[] = [];
-  let current: Map<string, Tileset>;
+  let tilesetReads = 0;
   const assets = new Map([
     [`assets/${WEST}`, west],
     [`assets/${EAST}`, east],
+    [`assets/${UPDATED_WEST}`, updatedWest],
+    [`assets/${CURRENT}`, currentBody],
+    [`assets/${OLD}`, oldBody],
   ]);
   const store = {
     text: async () => null,
@@ -71,7 +58,14 @@ describe("Partitioned dataset tilesets", () => {
   };
   const handler = makeHandler(() => ({
     store,
-    tilesets: async () => current,
+    tilesets: async () => {
+      tilesetReads++;
+      return new Map([
+        ["parcel", { name: "parcel", sha256: CURRENT }],
+        ["basemap", { name: "basemap", sha256: "a".repeat(64) }],
+        ["boundaries", { name: "boundaries", sha256: "b".repeat(64) }],
+      ]);
+    },
     extents: async () => ({}),
   }));
   const fetchMaps = async (url: string) => {
@@ -81,86 +75,72 @@ describe("Partitioned dataset tilesets", () => {
     return response;
   };
 
-  beforeAll(async () => {
-    current = await indexTilesets(ROWS);
+  beforeEach(() => {
+    reads.length = 0;
+    tilesetReads = 0;
   });
 
-  it("reads a tile from the asset of each part", async () => {
-    reads.length = 0;
-    const first = await fetchMaps(`${url}/14/14563/6489.mvt`);
+  it("follows the body metadata and reuses its section map for other tiles", async () => {
+    const first = await fetchMaps(tileURL(CURRENT, westTile));
     expect(first.status).toBe(200);
     expect((await first.arrayBuffer()).byteLength).toBeGreaterThan(0);
-    expect(new Set(reads)).toEqual(new Set([`assets/${WEST}`]));
+    expect(reads).toContain(`assets/${UPDATED_WEST}`);
+    expect(
+      reads.every((key) => [CURRENT, UPDATED_WEST].some((sha) => key === `assets/${sha}`)),
+    ).toBe(true);
+
     reads.length = 0;
-    const second = await fetchMaps(`${url}/16/58436/25735.mvt`);
+    const second = await fetchMaps(tileURL(CURRENT, eastTile));
     expect(second.status).toBe(200);
     expect((await second.arrayBuffer()).byteLength).toBeGreaterThan(0);
     expect(new Set(reads)).toEqual(new Set([`assets/${EAST}`]));
+    expect(tilesetReads).toBe(0);
   });
 
-  it("serves and caches the current part for a superseded version with a cached tile", async () => {
-    const path = `${url}/14/14563/6489.mvt`;
-    const expected = await fetchMaps(path);
-    expect(expected.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
-    const tile = await expected.arrayBuffer();
-    expect(tile.byteLength).toBeGreaterThan(0);
-    const before = current;
-    try {
-      current = await indexTilesets(
-        ROWS.map((row) => (row.part === "6/56/25" ? { ...row, sha256: EAST } : row)),
-      );
-      const previous = current.get("parcel");
-      if (!previous || !("version" in previous)) throw new Error("Missing partitioned fixture");
-      const previousPath = path.replace(VERSION, previous.version);
-      const old = await fetchMaps(previousPath);
-      expect(old.status).toBe(200);
-      expect((await old.arrayBuffer()).byteLength).toBe(0);
-      expect(await caches.default.match(`${previousPath}?asset=${EAST}`)).toBeDefined();
+  it("returns the old section at its immutable URL after the current body changes", async () => {
+    const historicalURL = tileURL(OLD, westTile);
+    const previous = await fetchMaps(historicalURL);
+    expect(previous.status).toBe(200);
+    expect(previous.headers.get("Cache-Control")).toContain("immutable");
+    const original = Array.from(new Uint8Array(await previous.arrayBuffer()));
+    expect(original.length).toBeGreaterThan(0);
+    expect(reads).toContain(`assets/${OLD}`);
+    expect(reads).toContain(`assets/${WEST}`);
 
-      current = before;
-      const updated = await fetchMaps(previousPath);
-      expect(updated.status).toBe(200);
-      expect(updated.headers.get("Cache-Control")).toBe("public, max-age=300");
-      expect(await updated.arrayBuffer()).toEqual(tile);
-      const cached = await caches.default.match(`${previousPath}?asset=${WEST}&stale=1`);
-      expect(cached?.headers.get("Cache-Control")).toBe("public, max-age=300");
-      expect(await cached?.arrayBuffer()).toEqual(tile);
-    } finally {
-      current = before;
-    }
+    const current = await fetchMaps(tileURL(CURRENT, westTile));
+    expect(current.status).toBe(200);
+    expect(current.headers.get("Cache-Control")).toContain("immutable");
+    expect(Array.from(new Uint8Array(await current.arrayBuffer()))).not.toEqual(original);
+    const cached = await caches.default.match(historicalURL);
+    expect(Array.from(new Uint8Array((await cached?.arrayBuffer()) ?? new ArrayBuffer(0)))).toEqual(
+      original,
+    );
+    expect(tilesetReads).toBe(0);
   });
 
-  it("uses the short cache lifetime for a superseded version with the same part", async () => {
-    const path = `${url}/14/14563/6489.mvt`;
-    const original = await fetchMaps(path);
-    expect(original.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
-    const before = current;
-    try {
-      current = await indexTilesets(ROWS.filter((row) => row.part !== "6/57/25"));
-      const stale = await fetchMaps(path);
-      expect(stale.headers.get("Cache-Control")).toBe("public, max-age=300");
-      expect(await stale.arrayBuffer()).toEqual(await original.arrayBuffer());
-    } finally {
-      current = before;
-    }
-  });
-
-  it.each(["14/0/0.mvt", "5/28/12.mvt"])(
-    "returns an empty tile at %s without reading an asset",
-    async (path) => {
-      reads.length = 0;
-      const response = await fetchMaps(`${url}/${path}`);
+  it.each(["14/0/0", "7/113/50"])(
+    "returns an empty tile at %s without reading any section",
+    async (coordinate) => {
+      const response = await fetchMaps(tileURL(CURRENT, coordinate));
       expect(response.status).toBe(200);
       expect(response.headers.get("Content-Type")).toBe("application/vnd.mapbox-vector-tile");
+      expect(response.headers.get("Cache-Control")).toContain("immutable");
       expect((await response.arrayBuffer()).byteLength).toBe(0);
-      expect(reads).toEqual([]);
+      expect(reads.every((key) => key === `assets/${CURRENT}`)).toBe(true);
     },
   );
 
-  it("combines the parts' zoom and bounds in TileJSON and the style source", async () => {
+  it("reads a standalone PMTiles asset on a section-capable tileset's URL", async () => {
+    const response = await fetchMaps(tileURL(WEST, westTile));
+    expect(response.status).toBe(200);
+    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    expect(new Set(reads)).toEqual(new Set([`assets/${WEST}`]));
+  });
+
+  it("uses the body header and metadata for TileJSON and the style without reading sections", async () => {
     const extent = { minzoom: 14, maxzoom: 16, bounds: [140, 35, 141, 36] };
-    const tiles = [`${url}/{z}/{x}/{y}.mvt`];
-    const tileJSON = await fetchMaps("https://maps.queria.io/v1/tilesets/parcel.json");
+    const tiles = [`https://maps.queria.io/v1/tiles/parcel/${CURRENT}/{z}/{x}/{y}.mvt`];
+    const tileJSON = await fetchMaps(`${origin}/v1/tilesets/parcel.json`);
     expect(tileJSON.status).toBe(200);
     expect(await tileJSON.json()).toMatchObject({
       ...extent,
@@ -175,10 +155,13 @@ describe("Partitioned dataset tilesets", () => {
         },
       ],
     });
-    const style = await fetchMaps("https://maps.partitions.test/v1/styles/light.json");
+    const style = await fetchMaps(`${origin}/v1/styles/light.json`);
     expect(style.status).toBe(200);
     expect(await style.json()).toMatchObject({
-      sources: { "queria-parcel": { ...extent, tiles, type: "vector" } },
+      sources: {
+        "queria-parcel": { ...extent, tiles, attribution: "Fixture attribution", type: "vector" },
+      },
     });
+    expect(reads.every((key) => key === `assets/${CURRENT}`)).toBe(true);
   });
 });
