@@ -5,7 +5,7 @@ title:
   en: Map tilesets
 description:
   ja: |-
-    Web 地図に使うベクトルタイルのタイルセット（PMTiles）です。日本の背景地図と、都道府県・市区町村・町丁目を地域コードで塗り分けるための境界のタイル、地図に重ねる用途地域・地価・250m メッシュの人口・店舗・災害の区域・都市計画・公共施設・学区・人口集中地区・将来推計人口・土地利用のタイルがあります。毎月作り直しています。
+    Web 地図に使うベクトルタイルのタイルセット（PMTiles）です。日本の背景地図と、都道府県・市区町村・町丁目を地域コードで塗り分けるための境界のタイル、地図に重ねる用途地域・地価・250m メッシュの人口・店舗・災害の区域・都市計画・公共施設・学区・人口集中地区・将来推計人口・土地利用のタイルがあります。筆と建物は毎月、入力が変わった区画を更新します。
 
     maps.queria.io は、このデータセットのタイルを `{z}/{x}/{y}` のタイルとして返します。PMTiles は `tilesets.tilesets` にあり、`parcel` と `building` のズーム 8 の区画別 PMTiles は `tilesets.tileset_sections` から取得できます。
 
@@ -14,7 +14,7 @@ description:
     出典：© OpenStreetMap contributors（ODbL 1.0、Protomaps の日次ビルド）、国土数値情報（行政区域・災害の区域・公共施設・学区・人口集中地区・将来推計人口・土地利用）、e-Stat（国勢調査の小地域の境界）、「都市計画決定GISデータ」（国土交通省、用途地域ほかの都市計画）、「不動産情報ライブラリ」（国土交通省）、「国勢調査」（総務省統計局、令和2年）、店舗・施設の数（Queria の poi）、駅と公共施設（Queria の places）。Queria が加工したものです。
     このサービスは、国土交通省の不動産情報ライブラリのAPI機能を使用していますが、提供情報の最新性、正確性、完全性等が保証されたものではありません。
   en: |-
-    Vector tilesets (PMTiles) for web maps. They include a base map of Japan, boundary tiles for coloring prefectures, municipalities, and towns (chome) by area code, and tiles to overlay on a map: zoning, land prices, 250 m mesh population, stores, disaster zones, city planning, public facilities, school districts, densely inhabited districts, projected population, and land use. The tilesets are rebuilt every month.
+    Vector tilesets (PMTiles) for web maps. They include a base map of Japan, boundary tiles for coloring prefectures, municipalities, and towns (chome) by area code, and tiles to overlay on a map: zoning, land prices, 250 m mesh population, stores, disaster zones, city planning, public facilities, school districts, densely inhabited districts, projected population, and land use. Parcel and building sections with changed inputs are updated monthly.
 
     maps.queria.io serves this dataset's tiles at `{z}/{x}/{y}` URLs. Find the PMTiles archives in `tilesets.tilesets` and the zoom-8 section archives for `parcel` and `building` in `tilesets.tileset_sections`.
 
