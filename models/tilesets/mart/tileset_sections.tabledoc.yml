@@ -40,3 +40,10 @@ columns:
     description:
       ja: PMTiles アセットの大きさをバイトで表します。
       en: Size of the PMTiles asset in bytes.
+  - name: input_digest
+    title:
+      ja: 区画の入力の SHA-256
+      en: Section input digest
+    description:
+      ja: 区画、筆に使う市区町村コード、入力表のファイルとスキーマ、抽出 SQL、タイル作成の設定とツールのバージョンから計算します。入力が同じ区画の再利用に使います。
+      en: SHA-256 of the section, municipality codes for parcels, source files and schemas, extraction SQL, tile options and tool versions. Used to reuse sections with unchanged inputs.

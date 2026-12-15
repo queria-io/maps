@@ -4,6 +4,7 @@ import gzip
 import json
 import math
 import struct
+import urllib.request
 from pathlib import Path
 from typing import BinaryIO
 
@@ -32,12 +33,28 @@ def has_tiles(path: Path) -> bool:
     return addressed_tiles > 0
 
 
-def _section_info(path: Path) -> tuple[int, int, list[int], dict]:
-    with path.open("rb") as stream:
-        header = _read_header(stream)
-        metadata_offset, metadata_size = struct.unpack_from("<2Q", header, 24)
-        stream.seek(metadata_offset)
-        metadata = stream.read(metadata_size)
+def _read_range(url: str, offset: int, size: int) -> bytes:
+    request = urllib.request.Request(url, headers={"Range": f"bytes={offset}-{offset + size - 1}"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        if response.status != 206 or len(data := response.read(size)) != size:
+            raise ValueError(f"Expected {size} bytes at {offset} from {url}")
+        return data
+
+
+def _section_info(path: Path, remote: str | None = None) -> tuple[int, int, list[int], dict]:
+    if remote and not path.exists():
+        url = f"{remote}/{path.name}"
+        header = _read_range(url, 0, HEADER.size)
+        if not header.startswith(MAGIC):
+            raise ValueError(f"{url}: expected PMTiles v3")
+        offset, size = struct.unpack_from("<2Q", header, 24)
+        metadata = _read_range(url, offset, size)
+    else:
+        with path.open("rb") as stream:
+            header = _read_header(stream)
+            metadata_offset, metadata_size = struct.unpack_from("<2Q", header, 24)
+            stream.seek(metadata_offset)
+            metadata = stream.read(metadata_size)
     compression = header[97]
     if compression == GZIP:
         metadata = gzip.decompress(metadata)
@@ -86,7 +103,7 @@ def _varint(value: int) -> bytes:
     return bytes(data)
 
 
-def write_section_archive(path: Path, sections: dict[str, str], assets: Path) -> None:
+def write_section_archive(path: Path, sections: dict[str, str], assets: Path, remote: str | None = None) -> None:
     """Write the extent and vector metadata for the sections at their asset digests."""
     if not sections:
         raise ValueError("A section archive needs at least one section")
@@ -97,7 +114,7 @@ def write_section_archive(path: Path, sections: dict[str, str], assets: Path) ->
     layers: dict[str, dict] = {}
     attributions: set[str] = set()
     for digest in sorted(set(sections.values())):
-        low, high, bounds, meta = _section_info(assets / digest)
+        low, high, bounds, meta = _section_info(assets / digest, remote)
         minzoom, maxzoom = min(minzoom, low), max(maxzoom, high)
         west, south = min(west, bounds[0]), min(south, bounds[1])
         east, north = max(east, bounds[2]), max(north, bounds[3])
