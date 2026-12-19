@@ -11,7 +11,7 @@ import {
   type Store,
   tableFiles,
 } from "@queria-io/fdl";
-import type { Source } from "pmtiles";
+import type { RangeCache } from "@queria-io/api-kit";
 
 export const TILES_TABLE = "tilesets.tilesets";
 export const EXTENTS_TABLE = "tilesets.extents";
@@ -39,9 +39,6 @@ export const tileSection = (z: number, x: number, y: number): string | undefined
 export const tileTemplate = (tileset: Tileset): string =>
   `https://maps.queria.io/v1/tiles/${tileset.name}/${tileset.sha256}/{z}/{x}/{y}.mvt`;
 
-/** Cache for ranges read. Assets are named by content sha256, so range contents never change */
-export type RangeCache = Pick<Cache, "match" | "put">;
-
 /**
  * How to read data.queria.io. In production, via service binding to data-gateway (entrypoint Internal).
  * Without the binding (local, self-hosted), read the public URL with plain fetch
@@ -52,23 +49,7 @@ export const httpOptionsOf = (gateway?: Fetcher): HttpOptions =>
 export const storeOf = (dataset: string, options: HttpOptions): Store =>
   httpStore(`https://data.queria.io/datasets/${dataset}/`, options);
 
-/** Source that reads asset PMTiles by Range. Read ranges go in the local data center cache, so other isolates don't reread them */
-export const assetSource = (store: Store, sha256: string, cache?: RangeCache): Source => ({
-  getKey: () => sha256,
-  getBytes: async (offset, length) => {
-    const url = `https://maps.invalid/assets/${sha256}/${offset}-${length}`;
-    const hit = await cache?.match(url).catch(() => undefined);
-    if (hit) return { data: await hit.arrayBuffer() };
-    const data = await store.range(`assets/${sha256}`, offset, length);
-    await cache
-      ?.put(
-        url,
-        new Response(data.slice(0), { headers: { "Cache-Control": "public, max-age=2592000" } }),
-      )
-      .catch(() => {});
-    return { data };
-  },
-});
+export type { RangeCache };
 
 type Version = Parameters<typeof tableFiles>[0];
 

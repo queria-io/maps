@@ -1,6 +1,6 @@
 import type { Store } from "@queria-io/fdl";
 import { PMTiles, ResolvedValueCache } from "pmtiles";
-import { assetSource, type RangeCache } from "./dataset";
+import { assetSource, type RangeCache } from "@queria-io/api-kit";
 
 type AssetStore = { store: Store; cache?: RangeCache };
 type Asset = { archive: PMTiles; metadata?: Metadata };
@@ -18,7 +18,12 @@ const cache = new ResolvedValueCache(25);
 function assetOf(source: AssetStore, sha256: string): Asset {
   const found = assets.get(sha256);
   if (found) return found;
-  const asset = { archive: new PMTiles(assetSource(source.store, sha256, source.cache), cache) };
+  const asset = {
+    archive: new PMTiles(
+      assetSource(source.store, sha256, source.cache, "https://maps.invalid/"),
+      cache,
+    ),
+  };
   assets.set(sha256, asset);
   return asset;
 }
