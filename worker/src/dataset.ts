@@ -6,12 +6,11 @@ import {
   httpStore,
   NotFoundError,
   openParquet,
-  openRef,
   readRows,
   type Store,
   tableFiles,
 } from "@queria-io/fdl";
-import type { RangeCache } from "@queria-io/api-kit";
+import { followMainAsync, type RangeCache } from "@queria-io/api-kit";
 
 export const TILES_TABLE = "tilesets.tilesets";
 export const EXTENTS_TABLE = "tilesets.extents";
@@ -84,21 +83,13 @@ const readExtents = async (store: Store, version: Version): Promise<Extents> => 
 };
 
 /**
- * Make a function that returns what `read` makes from the version main points to. Remember it per version,
- * and reread refs with waitUntil
+ * Make a function that returns what `read` makes from the version main points to. Only finished reads are
+ * remembered per version (Worker requests can only share completed reads), and refs are reread with waitUntil
  */
 const latestOf = <T>(store: Store, read: (store: Store, version: Version) => Promise<T>) => {
-  const main = openRef(store, "refs/heads/main");
-  let last: { id: string; value: T } | undefined;
-  return async (waitUntil?: (p: Promise<unknown>) => void): Promise<T> => {
-    const v = await main.current();
-    if (waitUntil) waitUntil(main.refresh().catch(console.error));
-    if (last?.id === v.record.id) return last.value;
-    // Worker requests can only share completed reads.
-    const value = await read(store, v);
-    last = { id: v.record.id, value };
-    return value;
-  };
+  const follow = followMainAsync(store, (v) => read(store, v));
+  return async (waitUntil?: (p: Promise<unknown>) => void): Promise<T> =>
+    (await follow(waitUntil)).value;
 };
 
 /** The dataset's main tilesets */
