@@ -9,6 +9,8 @@ https://maps.queria.io/v1/styles/{light,dark,photo}.json?layers=<zoning,land_pri
 https://maps.queria.io/v1/tilesets/<タイルセット名>.json
 https://maps.queria.io/v1/extents.json
 https://maps.queria.io/v1/tiles/<タイルセット名>/<sha256>/<z>/<x>/<y>.mvt
+https://maps.queria.io/v1/tiles/<タイルセット名>/<z>/<x>/<y>.mvt
+https://maps.queria.io/v1/arcgis/<レイヤー名>/VectorTileServer
 https://maps.queria.io/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt
 https://maps.queria.io/v1/embed?q=<場所の名前>&center=<経度,緯度>&zoom=<ズーム>&marker=<経度,緯度>&style=<light|dark|photo>&layers=<…>&poi=<…>
 https://maps.queria.io/v1/static?center=<経度,緯度>&zoom=<ズーム>&size=<幅x高さ>&scale=<1|2>&markers=<経度,緯度|…>&style=<light|dark|photo>&layers=<…>&poi=<…>
@@ -37,12 +39,14 @@ https://maps.queria.io/v1/sprites/<名前>
 - `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places に無いとき（丁目・番地までの住所）は geocoder の `/v1/forward` で引く。places・geocoder の呼び出しは要求のキーと IP で数える（キャッシュに当たったページは呼ばない）。places か geocoder が断った・答えなかったページはピンなしで返し、キャッシュに置かない。地図はブラウザの MapLibre が描く。`layers=poi` の店は押すと名前を出す。引数が読めなければ 400
 - `/v1/static` は地図の PNG。Cloudflare の Browser Rendering で MapLibre に描かせて撮る。大きさは 50〜1280、ピンは 50 個まで。同じ URL は 30 日キャッシュする
 - `/v1/tilesets/<タイルセット名>.json` は TileJSON 3.0.0。`tiles` は今のファイルの `<sha256>` 入りの URL を指す。データセットの main が進めば、デプロイなしで新しいファイルを指す
+- `/v1/tiles/<タイルセット名>/<z>/<x>/<y>.mvt`（`.pbf` も可）は `<sha256>` を含まない固定の URL で、今の main のタイルを返す。QGIS などデスクトップの GIS に登録して使う。タイルセットを作り直すと中身が変わるので 5 分だけキャッシュさせる
+- `/v1/arcgis/<レイヤー名>/VectorTileServer` は `layers` のレイヤー 1 つを ArcGIS のベクタータイルサービスとして返す。ArcGIS Pro・ArcGIS Online に URL で足せる。`…/VectorTileServer` がサービスの説明（キーを照合して数える）、`…/tile/<z>/<y>/<x>.pbf` がタイル（y と x の順に注意）、`…/resources/styles/root.json` がそのレイヤーだけのスタイル（Queria の地図と同じ色）。ArcGIS ではキーを「カスタムパラメーター」の `key` で渡す
 - `/v1/extents.json` は都道府県・市区町村コードごとの範囲 `[西, 南, 東, 北]`（データセットの tilesets.extents）。スタイルの `metadata["queria:bbox"]` がこれを指し、ライブラリがコードで地図を寄せるのに使う
 - `<sha256>` はデータセットのアセット（`https://data.queria.io/datasets/queria/maps/assets/<sha256>`）。PMTiles を Range で読み、読んだ範囲は拠点のキャッシュに置く
 
 R2 に置いた日付入りの PMTiles のタイルは `/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt` で返す。同じタイルは `https://assets.queria.io/{basemap,boundaries}/tiles/<アーカイブ名>/<z>/<x>/<y>.mvt` でも返す。
 
-- `<アーカイブ名>` は日付入りの PMTiles の名前。同じ URL の中身は変わらないので、タイルは `immutable` で返す
+- `<アーカイブ名>` は日付入りの PMTiles の名前。同じ URL の中身は変わらないので、タイルは `immutable` で返す（`<sha256>` 入りのタイルも同じ）
 - スタイルは 5 分、フォントとスプライトは 1 日キャッシュさせる。`If-None-Match` が `ETag` と同じなら 304
 - タイルの実体が無い場所 (海・範囲外) は本文の空な 200
 - 無いアーカイブ、`/v1/` の外の道は 404 (`Cache-Control: no-store`)
