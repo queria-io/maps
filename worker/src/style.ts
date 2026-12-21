@@ -764,3 +764,34 @@ export const mapStyle = (
     ],
   };
 };
+
+/** The tileset an overlay is drawn from */
+export const overlayTileset = (name: Overlay): string =>
+  isDatasetLayer(name) ? DATASET_LAYERS[name][0] : name;
+
+/**
+ * Style of one overlay alone, with its tiles read from `source` (for clients that bring their own tile source,
+ * such as ArcGIS's VectorTileServer). Throws if the tileset is missing
+ */
+export const overlayStyle = (
+  name: Overlay,
+  tilesets: ReadonlyMap<string, StyleTileset>,
+  source: SourceSpecification,
+): StyleSpecification => {
+  const { sources, layers } = overlay(name, tilesets, []);
+  const attribution = Object.values(sources)
+    .flatMap((s) => ("attribution" in s && s.attribution ? [s.attribution] : []))
+    .join(", ");
+  return {
+    version: 8,
+    glyphs: `${ORIGIN}/v1/fonts/{fontstack}/{range}.pbf`,
+    // One sprite, as ArcGIS reads no sprite list: the poi icons lose their "poi:" prefix
+    sprite: `${ORIGIN}/v1/sprites/poi`,
+    sources: {
+      esri: { ...source, ...(attribution ? { attribution } : {}) } as SourceSpecification,
+    },
+    layers: (
+      JSON.parse(JSON.stringify(layers).replaceAll('"poi:"', '""')) as LayerSpecification[]
+    ).map((l) => ({ ...l, source: "esri" }) as LayerSpecification),
+  };
+};

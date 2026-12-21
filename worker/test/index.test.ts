@@ -221,6 +221,7 @@ describe("Tiles of dataset assets", () => {
         ["mlit_city_planning", { name: "mlit_city_planning", sha256: "9".repeat(64) }],
         ["nlftp_facility", { name: "nlftp_facility", sha256: "8".repeat(64) }],
         ["nlftp_education", { name: "nlftp_education", sha256: "7".repeat(64) }],
+        ["nlftp_boundary", { name: "nlftp_boundary", sha256: SHA }],
       ]),
     extents: async () => ({ "13": [136.0692, 20.4253, 153.9867, 35.8984] }),
   }));
@@ -242,6 +243,45 @@ describe("Tiles of dataset assets", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toContain("immutable");
     expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+  });
+
+  it("returns a tile of the current asset at a URL without the sha256, cached briefly", async () => {
+    for (const ext of ["mvt", "pbf"]) {
+      const response = await fetchMaps(`/v1/tiles/nlftp_boundary/1/1/0.${ext}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
+      expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    }
+    expect((await fetchMaps("/v1/tiles/nothing/1/1/0.mvt")).status).toBe(404);
+  });
+
+  it("serves an overlay as an ArcGIS VectorTileServer", async () => {
+    const response = await fetchMaps("/v1/arcgis/did/VectorTileServer?f=json");
+    expect(response.status).toBe(200);
+    const service = (await response.json()) as {
+      type: string;
+      tiles: string[];
+      maxzoom: number;
+      tileInfo: { rows: number; lods: { level: number; scale: number }[] };
+    };
+    expect(service.type).toBe("indexedVector");
+    expect(service.tiles).toEqual(["tile/{z}/{y}/{x}.pbf"]);
+    expect(service.maxzoom).toBe(1);
+    expect(service.tileInfo.rows).toBe(512);
+    expect(service.tileInfo.lods[0]).toMatchObject({ level: 0, scale: 295828763.7957775 });
+    // Tiles are z/y/x: 1/0/1 is x=1, y=0
+    const tile = await fetchMaps("/v1/arcgis/did/VectorTileServer/tile/1/0/1.pbf");
+    expect(tile.status).toBe(200);
+    expect((await tile.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    const style = (await (
+      await fetchMaps("/v1/arcgis/did/VectorTileServer/resources/styles/root.json")
+    ).json()) as { sources: Record<string, { url: string }>; layers: { source: string }[] };
+    expect(style.sources).toEqual({
+      esri: expect.objectContaining({ type: "vector", url: "../../" }),
+    });
+    expect(style.layers.length).toBeGreaterThan(0);
+    expect(style.layers.every((l) => l.source === "esri")).toBe(true);
+    expect((await fetchMaps("/v1/arcgis/nothing/VectorTileServer")).status).toBe(404);
   });
 
   it("a missing asset is 404", async () => {
@@ -546,6 +586,34 @@ describe("Tiles of dataset assets", () => {
         createExecutionContext(),
       );
       expect(calls).toEqual([{ api: "maps", key: null }]);
+    });
+
+    it("tiles at fixed URLs need a key and are counted by session", async () => {
+      const seen: unknown[] = [];
+      const recording = {
+        check: async (input: { key: string | null; session?: string | null }) => {
+          seen.push({ key: input.key, session: input.session });
+          return keys.check({ api: "maps", key: input.key });
+        },
+      };
+      const fetchRecorded = (path: string) =>
+        handler.fetch(
+          new Request(`https://maps.queria.io${path}`),
+          { ...env, KEYS: recording },
+          createExecutionContext(),
+        );
+      expect((await fetchRecorded("/v1/tiles/nlftp_boundary/1/1/0.pbf?key=qa_ok")).status).toBe(
+        200,
+      );
+      expect(
+        (await fetchRecorded("/v1/arcgis/did/VectorTileServer/tile/1/0/1.pbf?key=qa_bad")).status,
+      ).toBe(401);
+      expect((await fetchRecorded("/v1/arcgis/did/VectorTileServer?key=qa_ok")).status).toBe(200);
+      expect(seen).toEqual([
+        { key: "qa_ok", session: "desktop-tiles" },
+        { key: "qa_bad", session: "desktop-tiles" },
+        { key: "qa_ok", session: undefined },
+      ]);
     });
 
     it("tiles are not counted", async () => {

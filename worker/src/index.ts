@@ -30,7 +30,17 @@ import {
 } from "./dataset";
 import { assetArchive, assetMetadata, forgetAsset, tileExtent } from "./asset-tilesets";
 import type { Store } from "@queria-io/fdl";
-import { mapStyle, parseOverlays, parsePoiGroups, type StyleTileset, type Theme } from "./style";
+import {
+  mapStyle,
+  OVERLAYS,
+  overlayStyle,
+  overlayTileset,
+  parseOverlays,
+  parsePoiGroups,
+  type StyleTileset,
+  type Theme,
+} from "./style";
+import { vectorTileServer } from "./arcgis";
 import { POI_SPRITE } from "./poi-sprite";
 import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
 import { checkKey, errorBody, keyOf, type KeyService } from "@queria-io/api-kit";
@@ -71,6 +81,14 @@ const MAPS_TILE_PATH = /^\/v1\/tiles\/(basemap|boundaries)\/(.+)$/;
 const ASSET_TILE_PATH =
   /^\/v1\/tiles\/([a-z0-9_]+)\/([0-9a-f]{64})\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.mvt$/;
 const TILESET_PATH = /^\/v1\/tilesets\/([a-z0-9_]+)\.json$/;
+// Tiles of the current main asset, without the sha256: a fixed URL for desktop GIS (QGIS). The content changes
+// when the tileset is rebuilt, so it is cached briefly
+const LATEST_TILE_PATH =
+  /^\/v1\/tiles\/([a-z0-9_]+)\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.(?:mvt|pbf)$/;
+// An overlay as an ArcGIS vector tile service: the description, its tiles (z/y/x) and its style
+const ARCGIS_PATH =
+  /^\/v1\/arcgis\/([a-z0-9_]+)\/VectorTileServer(?:\/(?:tile\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.pbf|(resources\/styles(?:\/root\.json)?)))?\/?$/;
+const ARCGIS_TILE_PATH = /^\/v1\/arcgis\/[a-z0-9_]+\/VectorTileServer\/tile\//;
 const MAPS_STYLE_PATH = /^\/v1\/styles\/(light|dark|photo)\.json$/;
 const MAPS_FILE_PATH = /^\/v1\/(fonts|sprites)\/(.+)$/;
 // Styles are replaced when merged to main, so cache them briefly. Fonts and sprites change only when
@@ -79,7 +97,16 @@ const STYLE_CACHE = "public, max-age=300";
 const FILE_CACHE = "public, max-age=86400";
 const MAPS_HOST = "maps.queria.io";
 /** Routes that check and count the key: one map load (style, TileJSON, embed). Tiles, fonts and sprites are not counted */
-const COUNTED_PATH = /^\/v1\/(styles\/[a-z]+\.json|tilesets\/[a-z0-9_]+\.json|embed|static)$/;
+const COUNTED_PATH =
+  /^\/v1\/(styles\/[a-z]+\.json|tilesets\/[a-z0-9_]+\.json|arcgis\/[a-z0-9_]+\/VectorTileServer\/?|embed|static)$/;
+/**
+ * Tiles at fixed URLs (for QGIS and ArcGIS) need a key, as nothing else in those apps reads a style or TileJSON.
+ * They are counted as one session: a run of tiles counts as one map load
+ */
+const keyedTile = (pathname: string): boolean =>
+  (LATEST_TILE_PATH.test(pathname) && !MAPS_TILE_PATH.test(pathname)) ||
+  ARCGIS_TILE_PATH.test(pathname);
+const TILE_SESSION = "desktop-tiles";
 /**
  * A base style (no layers, no poi) asked for without a key. It is not checked: the base map's tiles, fonts and
  * sprites are open, so the style alone protects nothing, and Queria's own MCP map view (show_chart) loads it
@@ -143,12 +170,12 @@ function archive(env: Env, key: string): PMTiles {
 // the browser cannot see the status code and shows only a CORS error
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
-function tileResponse(body: ArrayBuffer): Response {
+function tileResponse(body: ArrayBuffer, cache = IMMUTABLE): Response {
   return new Response(body, {
     status: 200,
     headers: {
       "Content-Type": "application/vnd.mapbox-vector-tile",
-      "Cache-Control": IMMUTABLE,
+      "Cache-Control": cache,
       ...CORS,
     },
   });
@@ -188,8 +215,11 @@ async function serveTile(pathname: string, env: Env): Promise<Response> {
 }
 
 /** Read the archive named by the URL, following its section metadata when present. */
-async function serveAssetTile(match: RegExpExecArray, source: Datasource): Promise<Response> {
-  const [, name, archiveSha, zs, xs, ys] = match;
+async function serveAssetTile(
+  [name, archiveSha, zs, xs, ys]: readonly string[],
+  source: Datasource,
+  cache = IMMUTABLE,
+): Promise<Response> {
   const [z, x, y] = [Number(zs), Number(xs), Number(ys)];
   if (z > MAX_ZOOM || x >= 2 ** z || y >= 2 ** z) return errorResponse(404);
   let sha256 = archiveSha;
@@ -199,18 +229,75 @@ async function serveAssetTile(match: RegExpExecArray, source: Datasource): Promi
       if (sections) {
         const section = tileSection(z, x, y);
         const sectionSha = section === undefined ? undefined : sections.get(section);
-        if (sectionSha === undefined) return tileResponse(new ArrayBuffer(0));
+        if (sectionSha === undefined) return tileResponse(new ArrayBuffer(0), cache);
         sha256 = sectionSha;
       }
     }
     const result = await assetArchive(source, sha256).getZxy(z, x, y);
-    return tileResponse(result?.data ?? new ArrayBuffer(0));
+    return tileResponse(result?.data ?? new ArrayBuffer(0), cache);
   } catch (e) {
     if (e instanceof NotFoundError) {
       forgetAsset(sha256);
       return errorResponse(404);
     }
     console.error(`${name}: ${sha256}/${z}/${x}/${y}`, e);
+    return errorResponse(500);
+  }
+}
+
+/** A tile of the current main asset of a tileset (no sha256 in the URL). 404 if the tileset is missing */
+async function serveLatestTile(
+  [name, z, x, y]: readonly string[],
+  source: Datasource,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<Response> {
+  try {
+    const tileset = (await source.tilesets(waitUntil)).get(name);
+    if (!tileset) return errorResponse(404);
+    return serveAssetTile([name, tileset.sha256, z, x, y], source, STYLE_CACHE);
+  } catch (e) {
+    console.error(`tile: ${name}`, e);
+    return errorResponse(500);
+  }
+}
+
+/** An overlay as an ArcGIS VectorTileServer: the description, a tile (z/y/x order) or the style */
+async function serveArcgis(
+  [name, z, y, x, style]: readonly (string | undefined)[],
+  source: Datasource,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<Response> {
+  const overlay = OVERLAYS.find((o) => o === name);
+  if (!overlay) return errorResponse(404);
+  const tilesetName = overlayTileset(overlay);
+  if (z !== undefined && y !== undefined && x !== undefined) {
+    return serveLatestTile([tilesetName, z, x, y], source, waitUntil);
+  }
+  try {
+    const tilesets = await source.tilesets(waitUntil);
+    const tileset = tilesets.get(tilesetName);
+    if (!tileset) return errorResponse(404);
+    const body = style
+      ? overlayStyle(overlay, await styleTilesets(source, tilesets), {
+          type: "vector",
+          url: "../../",
+        })
+      : await (async () => {
+          const extent = await tileExtent(source, tileset.sha256);
+          const meta = await assetMetadata(source, tileset.sha256);
+          return vectorTileServer(
+            overlay,
+            extent.bounds,
+            extent.minzoom,
+            extent.maxzoom,
+            meta.attribution ?? "",
+          );
+        })();
+    return new Response(JSON.stringify(body), {
+      headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
+    });
+  } catch (e) {
+    console.error(`arcgis: ${name}`, e);
     return errorResponse(500);
   }
 }
@@ -486,11 +573,15 @@ async function serveMaps(
   waitUntil: (p: Promise<unknown>) => void,
 ): Promise<Response | undefined> {
   const asset = ASSET_TILE_PATH.exec(pathname);
-  if (asset) return serveAssetTile(asset, source());
+  if (asset) return serveAssetTile(asset.slice(1), source());
   const tileset = TILESET_PATH.exec(pathname);
   if (tileset) return serveTileset(tileset[1], source(), waitUntil);
   const tile = MAPS_TILE_PATH.exec(pathname);
   if (tile) return serveTile(`/${tile[1]}/tiles/${tile[2]}`, env);
+  const latest = LATEST_TILE_PATH.exec(pathname);
+  if (latest) return serveLatestTile(latest.slice(1), source(), waitUntil);
+  const arcgis = ARCGIS_PATH.exec(pathname);
+  if (arcgis) return serveArcgis(arcgis.slice(1), source(), waitUntil);
   if (pathname === "/v1/extents.json") return serveExtents(source(), waitUntil);
   if (pathname === "/v1/embed") return serveEmbed(search, request, env, head, source(), waitUntil);
   if (pathname === "/v1/static") return serveStatic(search, env, source(), waitUntil);
@@ -600,10 +691,16 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     const search = new URLSearchParams(url.search);
     // Count map loads even on cache hit. Check before the cache
     // Every host that serves /v1/ (maps.queria.io and stg's maps.stg.queria.io) checks the key
-    if (COUNTED_PATH.test(url.pathname) && !keylessBaseStyle(url, request)) {
+    const tileKeyed = keyedTile(url.pathname);
+    if ((COUNTED_PATH.test(url.pathname) && !keylessBaseStyle(url, request)) || tileKeyed) {
       let checked;
       try {
-        checked = await checkKey(env.KEYS, "maps", request);
+        checked = await checkKey(
+          env.KEYS,
+          "maps",
+          request,
+          tileKeyed ? { session: TILE_SESSION } : {},
+        );
       } catch (e) {
         // Even if the check Worker is down, reject with JSON with CORS (throwing gives 1101 with no CORS)
         console.error("keys", e);

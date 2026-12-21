@@ -9,6 +9,8 @@ https://maps.queria.io/v1/styles/{light,dark,photo}.json?layers=<zoning,land_pri
 https://maps.queria.io/v1/tilesets/<タイルセット名>.json
 https://maps.queria.io/v1/extents.json
 https://maps.queria.io/v1/tiles/<タイルセット名>/<sha256>/<z>/<x>/<y>.mvt
+https://maps.queria.io/v1/tiles/<タイルセット名>/<z>/<x>/<y>.mvt
+https://maps.queria.io/v1/arcgis/<レイヤー名>/VectorTileServer
 https://maps.queria.io/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt
 https://maps.queria.io/v1/embed?q=<場所の名前>&center=<緯度,経度>&zoom=<ズーム>&marker=<緯度,経度>&style=<light|dark|photo>&layers=<…>&poi=<…>
 https://maps.queria.io/v1/static?center=<緯度,経度>&zoom=<ズーム>&size=<幅x高さ>&scale=<1|2>&markers=<緯度,経度|…>&style=<light|dark|photo>&layers=<…>&poi=<…>
@@ -38,6 +40,8 @@ https://maps.queria.io/v1/sprites/<名前>
 - `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places に無いとき（丁目・番地までの住所）は geocoder の `/v1/forward` で引く。places・geocoder の呼び出しは要求のキーと IP で数える（キャッシュに当たったページは呼ばない）。places か geocoder が断った・答えなかったページはピンなしで返し、キャッシュに置かない。地図はブラウザの MapLibre が描く。`layers=poi` の店は押すと名前を出す。引数が読めなければ 400
 - `/v1/static` は地図の PNG。Cloudflare の Browser Rendering で MapLibre に描かせて撮る。大きさは 50〜1280、ピンは 50 個まで。同じ URL は 30 日キャッシュする
 - `/v1/tilesets/<タイルセット名>.json` は TileJSON 3.0.0。`tiles` は公開中の本体 PMTiles の SHA-256 を含む URL を指す。ズーム範囲、地理的範囲、レイヤー、出典は本体のヘッダーとメタデータから取得する。データセットの main が進めば、デプロイなしで新しい本体を指す
+- `/v1/tiles/<タイルセット名>/<z>/<x>/<y>.mvt`（`.pbf` も可）は `<sha256>` を含まない固定の URL で、今の main のタイルを返す。QGIS などデスクトップの GIS に登録して使う。タイルセットを作り直すと中身が変わるので 5 分だけキャッシュさせる。キーが要る（下の「キー」）
+- `/v1/arcgis/<レイヤー名>/VectorTileServer` は `layers` のレイヤー 1 つを ArcGIS のベクタータイルサービスとして返す。`…/VectorTileServer` がサービスの説明、`…/tile/<z>/<y>/<x>.pbf` がタイル（y と x の順に注意）、`…/resources/styles/root.json` がそのレイヤーだけのスタイル（Queria の地図と同じ色）
 - `/v1/extents.json` は都道府県・市区町村コードごとの範囲 `[西, 南, 東, 北]`（データセットの tilesets.extents）。スタイルの `metadata["queria:bbox"]` がこれを指し、ライブラリがコードで地図を寄せるのに使う
 - `parcel` と `building` は、URL が指す本体の `sections` メタデータからズーム 8 の区画別 PMTiles を選ぶ。以前の本体を指す URL も、その本体の区画からタイルを返す。タイルは `immutable` で返す。対応する区画が無い座標やズーム 8 未満は本文が空の 200 を返す
 - アセットは `https://data.queria.io/datasets/queria/maps/assets/<sha256>` にある。PMTiles を Range で読み、読んだ範囲は拠点のキャッシュに置く
@@ -49,7 +53,7 @@ R2 に置いた日付入りの PMTiles のタイルは `/v1/tiles/{basemap,bound
 - タイルの実体が無い場所 (海・範囲外) は本文の空な 200
 - 無いアーカイブ、`/v1/` の外の道は 404 (`Cache-Control: no-store`)
 - アーカイブが読めないときは 500 (`Cache-Control: no-store`)
-- 地図の読み込み（スタイル・TileJSON・埋め込み）は 1 回ごとに API キーを照合して数える（`Authorization: Bearer`。`key` の問い合わせは Origin を登録したブラウザ用のキーだけ）。重ねる層（`layers`・`poi`）の無い背景地図のスタイルはキーなしで読める。断るときは 401・403・429 と `{"error":{"code","message"}}`。タイル・フォント・スプライトは数えない
+- 地図の読み込み（スタイル・TileJSON・埋め込み）は 1 回ごとに API キーを照合して数える（`Authorization: Bearer`。`key` の問い合わせは Origin を登録したブラウザ用のキーだけ）。重ねる層（`layers`・`poi`）の無い背景地図のスタイルはキーなしで読める。断るときは 401・403・429 と `{"error":{"code","message"}}`。タイル・フォント・スプライトは数えない。ただし固定 URL のタイルと ArcGIS のタイルはキーが要り、続けて読むタイルを 1 つのセッション（50 枚か 3 分ごとに 1 回）として数える。ArcGIS のサービスの説明は地図の読み込みと同じく 1 回ごとに数える
 - どの応答にも `Access-Control-Allow-Origin: *` を付ける
 
 ## 開発とデプロイ
