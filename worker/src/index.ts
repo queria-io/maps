@@ -32,10 +32,13 @@ import { assetArchive, assetMetadata, forgetAsset, tileExtent } from "./asset-ti
 import type { Store } from "@queria-io/fdl";
 import {
   mapStyle,
+  BASE_LAYERS,
+  LAYERS,
+  onlyBaseLayers,
   OVERLAYS,
   overlayStyle,
   overlayTileset,
-  parseOverlays,
+  parseLayers,
   parsePoiGroups,
   type StyleTileset,
   type Theme,
@@ -89,7 +92,7 @@ const LATEST_TILE_PATH =
 const ARCGIS_PATH =
   /^\/v1\/arcgis\/([a-z0-9_]+)\/VectorTileServer(?:\/(?:tile\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.pbf|(resources\/styles(?:\/root\.json)?)))?\/?$/;
 const ARCGIS_TILE_PATH = /^\/v1\/arcgis\/[a-z0-9_]+\/VectorTileServer\/tile\//;
-const MAPS_STYLE_PATH = /^\/v1\/styles\/(light|dark|photo)\.json$/;
+const MAPS_STYLE_PATH = /^\/v1\/styles\/(light|dark|photo|minimal-light|minimal-dark)\.json$/;
 const MAPS_FILE_PATH = /^\/v1\/(fonts|sprites)\/(.+)$/;
 // Styles are replaced when merged to main, so cache them briefly. Fonts and sprites change only when
 // the @protomaps/basemaps version is raised
@@ -98,7 +101,7 @@ const FILE_CACHE = "public, max-age=86400";
 const MAPS_HOST = "maps.queria.io";
 /** Routes that check and count the key: one map load (style, TileJSON, embed). Tiles, fonts and sprites are not counted */
 const COUNTED_PATH =
-  /^\/v1\/(styles\/[a-z]+\.json|tilesets\/[a-z0-9_]+\.json|arcgis\/[a-z0-9_]+\/VectorTileServer\/?|embed|static)$/;
+  /^\/v1\/(styles\/[a-z-]+\.json|tilesets\/[a-z0-9_]+\.json|arcgis\/[a-z0-9_]+\/VectorTileServer\/?|embed|static)$/;
 /**
  * Tiles at fixed URLs (for QGIS and ArcGIS) need a key, as nothing else in those apps reads a style or TileJSON.
  * They are counted as one session: a run of tiles counts as one map load
@@ -108,14 +111,14 @@ const keyedTile = (pathname: string): boolean =>
   ARCGIS_TILE_PATH.test(pathname);
 const TILE_SESSION = "desktop-tiles";
 /**
- * A base style (no layers, no poi) asked for without a key. It is not checked: the base map's tiles, fonts and
+ * A base style (no layers but parts of the basemap, no poi) asked for without a key. It is not checked: the base map's tiles, fonts and
  * sprites are open, so the style alone protects nothing, and Queria's own MCP map view (show_chart) loads it
  * without a key because its host's Origin is not registered on any key. A request that carries a key is still checked
  */
 const keylessBaseStyle = (url: URL, request: Request): boolean =>
   MAPS_STYLE_PATH.test(url.pathname) &&
   keyOf(request) === null &&
-  !url.searchParams.has("layers") &&
+  onlyBaseLayers(url.searchParams.get("layers") ?? BASE_LAYERS[0]) &&
   !url.searchParams.has("poi");
 /** Routes whose content varies by query. Keep the query in the cache key */
 const QUERY_PATHS = new Set(["/v1/embed", "/v1/static"]);
@@ -516,7 +519,7 @@ async function serveStyle(
   source: Datasource,
   waitUntil: (p: Promise<unknown>) => void,
 ): Promise<Response> {
-  const overlays = parseOverlays(search.get("layers"));
+  const overlays = parseLayers(search.get("layers"));
   if (typeof overlays === "string") return errorJson(400, "invalid_request", overlays);
   const poiGroups = parsePoiGroups(search.get("poi"));
   if (typeof poiGroups === "string") return errorJson(400, "invalid_request", poiGroups);
@@ -582,6 +585,10 @@ async function serveMaps(
   if (latest) return serveLatestTile(latest.slice(1), source(), waitUntil);
   const arcgis = ARCGIS_PATH.exec(pathname);
   if (arcgis) return serveArcgis(arcgis.slice(1), source(), waitUntil);
+  if (pathname === "/v1/layers.json")
+    return new Response(JSON.stringify(LAYERS), {
+      headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
+    });
   if (pathname === "/v1/extents.json") return serveExtents(source(), waitUntil);
   if (pathname === "/v1/embed") return serveEmbed(search, request, env, head, source(), waitUntil);
   if (pathname === "/v1/static") return serveStatic(search, env, source(), waitUntil);

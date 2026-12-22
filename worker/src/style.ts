@@ -14,7 +14,7 @@ import type { TileExtent } from "./asset-tilesets";
 
 export type StyleTileset = Tileset & { extent?: TileExtent; attribution?: string };
 
-export const THEMES = ["light", "dark", "photo"] as const;
+export const THEMES = ["light", "dark", "photo", "minimal-light", "minimal-dark"] as const;
 export type Theme = (typeof THEMES)[number];
 
 const ORIGIN = "https://maps.queria.io";
@@ -144,6 +144,70 @@ export const OVERLAYS = [
   ...(Object.keys(DATASET_LAYERS) as DatasetLayer[]),
 ] as const;
 export type Overlay = (typeof OVERLAYS)[number];
+
+/**
+ * Parts of the basemap that the minimal themes leave out until ?layers= names them: the basemap layers of each.
+ * The other themes always draw them all. What no part takes (land, water, borders and place names) is always drawn
+ */
+const BASE_PARTS = {
+  road: /^(roads_(?!rail|runway|taxiway)|landuse_(pedestrian|pier)$)/,
+  railway: /^roads_rail$/,
+  building: /^(buildings|address_label)$/,
+  landmark: /^pois$/,
+} as const;
+export type BaseLayer = keyof typeof BASE_PARTS;
+export const BASE_LAYERS = Object.keys(BASE_PARTS) as BaseLayer[];
+/** Left out of the minimal themes: the land uses that color the ground, airport runways, and the names of rivers */
+const MINIMAL_DROPPED = /^(landuse_|roads_(runway|taxiway)$|water_waterway_label$)/;
+
+/** The Queria table each overlay is drawn from, as SQL names it. ?layers= takes this name as well as the short one */
+const TABLES: Record<Overlay, string> = {
+  zoning: "mlit.city_planning.use_districts",
+  land_price: "reinfolib.real_estate.land_prices",
+  mesh_250m: "area_profile.profile.indicators_by_mesh_250m",
+  poi: "places.search.places",
+  flood: "nlftp.hazard.flood_inundation_areas",
+  tsunami_inundation: "nlftp.hazard.tsunami_inundation_areas",
+  storm_surge_inundation: "nlftp.hazard.storm_surge_inundation_areas",
+  pluvial_flood_inundation: "nlftp.hazard.pluvial_flood_inundation_areas",
+  landslide_hazard_area: "nlftp.hazard.landslide_hazard_areas",
+  large_fill_area: "nlftp.hazard.large_fill_areas",
+  location_optimization: "mlit.city_planning.location_optimization_areas",
+  medical_institution: "nlftp.facility.medical_institutions",
+  school: "nlftp.facility.schools",
+  public_facility: "nlftp.facility.public_facilities",
+  welfare: "nlftp.facility.welfare_facilities",
+  elementary_school_district: "nlftp.education.elementary_school_districts",
+  junior_high_school_district: "nlftp.education.junior_high_school_districts",
+  did: "nlftp.boundary.densely_inhabited_districts",
+  future_population_mesh_250m: "nlftp.population.future_population_by_mesh_250m",
+  mesh_100m: "nlftp.landuse.land_use_by_mesh_100m",
+};
+const BY_TABLE = new Map(OVERLAYS.map((name) => [TABLES[name], name]));
+
+/**
+ * An empty layer in every style, over the ground, roads and overlays and under every label. A client puts its own
+ * areas and lines before it (map.addLayer(layer, "queria-data")), without knowing the layers of the style
+ */
+const DATA_SLOT: LayerSpecification = {
+  id: "queria-data",
+  type: "background",
+  layout: { visibility: "none" },
+};
+
+/** The grays of the minimal themes. Names of towns and prefectures are made stronger, as little else says where one is */
+const MINIMAL_COLORS = {
+  light: { ...namedFlavor("white"), state_label: "#8f8f8f" },
+  dark: { ...namedFlavor("black"), subplace_label: "#8a8a8a", state_label: "#8a8a8a" },
+};
+
+/** A layer to put on the map, by its short name */
+export type LayerName = BaseLayer | Overlay;
+const LAYER_NAMES: readonly string[] = [...BASE_LAYERS, ...OVERLAYS];
+const isBaseLayer = (name: string): name is BaseLayer => Object.hasOwn(BASE_PARTS, name);
+const isOverlay = (name: LayerName): name is Overlay => !isBaseLayer(name);
+/** Whether the layers value names only parts of the basemap */
+export const onlyBaseLayers = (value: string): boolean => value.split(",").every(isBaseLayer);
 
 const isDatasetLayer = (name: Overlay): name is DatasetLayer => Object.hasOwn(DATASET_LAYERS, name);
 
@@ -297,12 +361,15 @@ const datasetLayerOverlay = (
 };
 
 /** Read the layers value (comma-separated). Return the reason if there is an unknown name */
-export const parseOverlays = (value: string | null): Overlay[] | string => {
-  const names = (value ?? "").split(",").filter((n) => n !== "");
-  const unknown = names.find((n) => !(OVERLAYS as readonly string[]).includes(n));
+export const parseLayers = (value: string | null): LayerName[] | string => {
+  const names = (value ?? "")
+    .split(",")
+    .filter((n) => n !== "")
+    .map((n) => BY_TABLE.get(n) ?? n);
+  const unknown = names.find((n) => !LAYER_NAMES.includes(n));
   if (unknown !== undefined)
-    return `unknown layer: ${unknown} (choose from ${OVERLAYS.join(", ")})`;
-  return [...new Set(names as Overlay[])];
+    return `unknown layer: ${unknown} (a table or a name of ${ORIGIN}/v1/layers.json)`;
+  return [...new Set(names as LayerName[])];
 };
 
 /** Zoning colors. type is the zoning code (1-13). Colors follow the usual fills on city planning maps */
@@ -591,9 +658,12 @@ const overlay = (
  * the name from zoom 12, public buildings with the poi icon of their group from zoom 14.
  * With the poi layer shown, it draws the public buildings, so only the stations are drawn here
  */
-const landmarkLayers = (flavor: "light" | "dark", withPoi: boolean): LayerSpecification[] => {
+const landmarkLayers = (
+  flavor: "light" | "dark",
+  withPoi: boolean,
+  halo: string,
+): LayerSpecification[] => {
   const colors = namedFlavor(flavor);
-  const halo = colors.earth;
   const common = { type: "symbol", source: "queria-landmark", "source-layer": "landmark" } as const;
   return [
     ...(withPoi
@@ -660,19 +730,23 @@ const photoSource: SourceSpecification = {
 const photoLayer: LayerSpecification = { id: "photo", type: "raster", source: "photo" };
 
 /**
- * Theme style. overlays go under labels, over roads and buildings.
+ * Theme style. Overlays go under labels, over roads and buildings. The minimal themes, made to put data on, draw
+ * only the parts of the basemap that names lists.
  * Throws if the basemap, boundaries or overlay tilesets are missing
  */
 export const mapStyle = (
   theme: Theme,
   tilesets: ReadonlyMap<string, StyleTileset>,
-  overlays: readonly Overlay[] = [],
+  names: readonly LayerName[] = [],
   poiGroups: readonly PoiGroup[] = [],
 ): StyleSpecification => {
   const basemap = tilesets.get("basemap");
   const boundaries = tilesets.get("boundaries");
   if (!basemap || !boundaries) throw new Error("basemap or boundaries is missing");
-  const flavor = theme === "photo" ? "dark" : theme;
+  const flavor = theme === "light" || theme === "minimal-light" ? "light" : "dark";
+  const minimal = theme === "minimal-light" || theme === "minimal-dark";
+  const shows = (part: BaseLayer): boolean => !minimal || names.includes(part);
+  const overlays = names.filter(isOverlay);
   const extra = overlays.map((name) => overlay(name, tilesets, poiGroups));
   const withPoi = overlays.includes("poi");
   // Until the landmark tileset is built, the basemap's own stations and public buildings stay
@@ -684,19 +758,27 @@ export const mapStyle = (
     : landmark
       ? ["!", ["in", ["get", "kind"], ["literal", [...BASEMAP_POIS_REPLACED]]]]
       : null;
-  const base: LayerSpecification[] = layers("protomaps", namedFlavor(flavor), {
+  const colors = minimal ? MINIMAL_COLORS[flavor] : namedFlavor(flavor);
+  const base: LayerSpecification[] = layers("protomaps", colors, {
     lang: "ja",
     labelsOnly: theme === "photo",
-  }).map((l) =>
-    dropped && l.type === "symbol" && l["source-layer"] === "pois"
-      ? { ...l, filter: ["all", l.filter ?? true, dropped] as FilterSpecification }
-      : l,
+  })
+    .filter((l) => {
+      const part = BASE_LAYERS.find((name) => BASE_PARTS[name].test(l.id));
+      return part ? shows(part) : !(minimal && MINIMAL_DROPPED.test(l.id));
+    })
+    .map((l) =>
+      dropped && l.type === "symbol" && l["source-layer"] === "pois"
+        ? { ...l, filter: ["all", l.filter ?? true, dropped] as FilterSpecification }
+        : l,
+    );
+  const landmarks = (landmark ? landmarkLayers(flavor, withPoi, colors.earth) : []).filter((l) =>
+    shows(l.id === "queria-landmark-station" ? "railway" : "landmark"),
   );
-  const landmarks = landmark ? landmarkLayers(flavor, withPoi) : [];
   // Buildings with their GERS ID (main.py's building tileset) from zoom 14, drawn as the basemap draws its own.
   // Until the tileset is built, the basemap's own buildings stay at every zoom
-  const building = tilesets.get("building");
-  const parcel = tilesets.get("parcel");
+  const building = shows("building") ? tilesets.get("building") : undefined;
+  const parcel = minimal ? undefined : tilesets.get("parcel");
   const shapes = base
     .filter((l) => l.type !== "symbol")
     .flatMap((l): LayerSpecification[] =>
@@ -729,7 +811,9 @@ export const mapStyle = (
     sources: {
       protomaps: vectorSource(basemap, undefined, BASEMAP_MAXZOOM, OSM),
       ...(theme === "photo" ? { photo: photoSource } : {}),
-      ...(landmark ? { "queria-landmark": vectorSource(landmark, 12, 16, POI) } : {}),
+      ...(landmarks.length > 0 && landmark
+        ? { "queria-landmark": vectorSource(landmark, 12, 16, POI) }
+        : {}),
       ...(building
         ? {
             "queria-building": vectorSource(building, BUILDING_MINZOOM, 16, `${OVERTURE}, ${OSM}`),
@@ -755,6 +839,7 @@ export const mapStyle = (
       // Every overlay's shapes go under every overlay's labels, so a later overlay does not cover the poi names
       ...extra.flatMap((o) => o.layers).filter((l) => l.type !== "symbol"),
       ...extra.flatMap((o) => o.layers).filter((l) => l.type === "symbol"),
+      DATA_SLOT,
       // Labels placed last are placed first: public buildings go before the basemap's road and point labels and
       // after its place names, and stations before everything, as on Japanese maps
       ...base.filter((l) => l.type === "symbol" && !l.id.startsWith("places_")),
@@ -763,6 +848,15 @@ export const mapStyle = (
       ...landmarks.filter((l) => l.id === "queria-landmark-station"),
     ],
   };
+};
+
+/**
+ * What ?layers= takes: the parts of the basemap by name, and the public data by table, with its short name. The
+ * description, columns and license of a table are in its dataset on queria.io, so they are not repeated here
+ */
+export const LAYERS = {
+  base: BASE_LAYERS,
+  data: OVERLAYS.map((name) => ({ table: TABLES[name], name })),
 };
 
 /** The tileset an overlay is drawn from */

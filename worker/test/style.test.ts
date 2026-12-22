@@ -2,7 +2,7 @@ import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { layers, namedFlavor } from "@protomaps/basemaps";
 import { describe, expect, it } from "vitest";
 
-import { mapStyle, OVERLAYS, THEMES } from "../src/style";
+import { LAYERS, mapStyle, onlyBaseLayers, OVERLAYS, parseLayers, THEMES } from "../src/style";
 
 const NAMES = [
   "basemap",
@@ -107,5 +107,56 @@ describe("Styles", () => {
     const style = mapStyle("light", withoutLandmark);
     expect(style.sources["queria-landmark"]).toBeUndefined();
     expect(poiFilter(style.layers)).toEqual(poiFilter(BASEMAP));
+  });
+});
+
+describe("Minimal styles", () => {
+  const ids = (names: string) => {
+    const parsed = parseLayers(names);
+    if (typeof parsed === "string") throw new Error(parsed);
+    return mapStyle("minimal-light", tilesets, parsed).layers.map((l) => l.id);
+  };
+
+  it("draws land, water, borders and place names only", () => {
+    const list = ids("");
+    expect(list).toEqual(
+      expect.arrayContaining(["earth", "water", "boundaries", "places_locality"]),
+    );
+    expect(list.filter((id) => /road|rail|building|poi|landmark|parcel|landuse/.test(id))).toEqual(
+      [],
+    );
+    const { sources } = mapStyle("minimal-dark", tilesets);
+    expect(Object.keys(sources)).not.toEqual(expect.arrayContaining(["queria-building"]));
+    expect(sources).not.toHaveProperty("queria-landmark");
+  });
+
+  it("adds the parts and the data that layers names, data by table or short name", () => {
+    expect(ids("railway")).toEqual(
+      expect.arrayContaining(["roads_rail", "queria-landmark-station"]),
+    );
+    expect(ids("railway")).not.toContain("queria-landmark");
+    expect(ids("road")).toEqual(expect.arrayContaining(["roads_major", "roads_labels_major"]));
+    expect(ids("building")).toContain("queria-building");
+    expect(ids("nlftp.hazard.flood_inundation_areas")).toEqual(ids("flood"));
+    expect(parseLayers("unknown")).toMatch(/unknown layer: unknown/);
+  });
+
+  it("changes nothing in the other styles when a part is named", () => {
+    expect(mapStyle("light", tilesets, ["road", "railway"])).toEqual(mapStyle("light", tilesets));
+  });
+
+  it("marks the place for data in every style, under every label of the basemap", () => {
+    for (const theme of THEMES) {
+      const { layers: list } = mapStyle(theme, tilesets, ["zoning", "road"]);
+      const at = list.findIndex((l) => l.id === "queria-data");
+      expect(at).toBeGreaterThan(list.findIndex((l) => l.id.startsWith("queria-zoning")));
+      expect(list.slice(at + 1).every((l) => l.type === "symbol")).toBe(true);
+      expect(list.slice(0, at).some((l) => l.id.startsWith("places_"))).toBe(false);
+    }
+  });
+
+  it("lists every layer once", () => {
+    expect(new Set(LAYERS.data.map((l) => l.table)).size).toBe(OVERLAYS.length);
+    expect([onlyBaseLayers("road,railway"), onlyBaseLayers("road,zoning")]).toEqual([true, false]);
   });
 });

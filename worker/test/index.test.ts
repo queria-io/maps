@@ -328,7 +328,10 @@ describe("Tiles of dataset assets", () => {
     };
     expect(style.sources.photo.type).toBe("raster");
     expect(style.layers[0]).toMatchObject({ id: "photo", type: "raster" });
-    expect(style.layers.slice(1).every((l) => l.type === "symbol")).toBe(true);
+    // queria-data is the empty layer that marks the place for data
+    expect(style.layers.slice(1).every((l) => l.type === "symbol" || l.id === "queria-data")).toBe(
+      true,
+    );
   });
 
   it("public data in layers overlays above roads and buildings and below labels", async () => {
@@ -351,7 +354,7 @@ describe("Tiles of dataset assets", () => {
     const ids = style.layers.map((l) => l.id);
     const firstSymbol = style.layers.findIndex((l) => l.type === "symbol");
     expect(ids.indexOf("queria-zoning")).toBeLessThan(ids.indexOf("queria-flood"));
-    expect(ids.indexOf("queria-flood-line")).toBe(firstSymbol - 1);
+    expect(ids.slice(firstSymbol - 2, firstSymbol)).toEqual(["queria-flood-line", "queria-data"]);
   });
 
   it("draws the poi layer by group, in place of the basemap's own points of interest", async () => {

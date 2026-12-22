@@ -3,12 +3,12 @@
 //   <iframe src="https://maps.queria.io/v1/embed?q=東京駅" width="600" height="450"></iframe>
 //
 // Parameters: q (a place to search for and mark), center (latitude,longitude), zoom, marker (latitude,longitude), style (light, dark,
-// photo), layers (public data to lay over the map, as in /v1/styles), poi (groups of the poi layer, as in /v1/styles), key. The style is written into the page, so a view of the page is one map load. The page draws the map
+// photo, minimal-light, minimal-dark), layers (public data to lay over the map, as in /v1/styles), poi (groups of the poi layer, as in /v1/styles), key. The style is written into the page, so a view of the page is one map load. The page draws the map
 // with MapLibre in the browser.
-import { type Overlay, type PoiGroup, parseOverlays, parsePoiGroups } from "./style";
+import { type LayerName, type PoiGroup, parseLayers, parsePoiGroups, THEMES } from "./style";
 
 export const MAPLIBRE = "https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist";
-const STYLES = new Set(["light", "dark", "photo"]);
+const STYLES = new Set<string>(THEMES);
 
 export type EmbedOptions = {
   q: string | null;
@@ -16,7 +16,7 @@ export type EmbedOptions = {
   zoom: number | null;
   marker: [number, number] | null;
   style: string;
-  layers: Overlay[];
+  layers: LayerName[];
   poi: PoiGroup[];
   key: string | null;
 };
@@ -36,8 +36,8 @@ export const position = (text: string | null): [number, number] | null => {
 /** The options of the page, or an error message for a parameter that cannot be read */
 export const embedOptions = (params: URLSearchParams): EmbedOptions | string => {
   const style = params.get("style") ?? "light";
-  if (!STYLES.has(style)) return "style must be light, dark or photo";
-  const layers = parseOverlays(params.get("layers"));
+  if (!STYLES.has(style)) return `style must be one of ${THEMES.join(", ")}`;
+  const layers = parseLayers(params.get("layers"));
   if (typeof layers === "string") return layers;
   const poi = parsePoiGroups(params.get("poi"));
   if (typeof poi === "string") return poi;

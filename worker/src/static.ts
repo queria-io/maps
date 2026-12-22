@@ -5,9 +5,9 @@
 import puppeteer, { type BrowserWorker } from "@cloudflare/puppeteer";
 
 import { MAPLIBRE, position, scriptJson } from "./embed";
-import { type Overlay, type PoiGroup, parseOverlays, parsePoiGroups } from "./style";
+import { type LayerName, type PoiGroup, parseLayers, parsePoiGroups, THEMES } from "./style";
 
-const STYLES = new Set(["light", "dark", "photo"]);
+const STYLES = new Set<string>(THEMES);
 const MAX_SIZE = 1280;
 const MAX_MARKERS = 50;
 
@@ -18,7 +18,7 @@ export type StaticOptions = {
   height: number;
   scale: 1 | 2;
   style: string;
-  layers: Overlay[];
+  layers: LayerName[];
   poi: PoiGroup[];
   markers: [number, number][];
 };
@@ -26,8 +26,8 @@ export type StaticOptions = {
 /** The options of the image, or an error message for a parameter that cannot be read */
 export const staticOptions = (params: URLSearchParams): StaticOptions | string => {
   const style = params.get("style") ?? "light";
-  if (!STYLES.has(style)) return "style must be light, dark or photo";
-  const layers = parseOverlays(params.get("layers"));
+  if (!STYLES.has(style)) return `style must be one of ${THEMES.join(", ")}`;
+  const layers = parseLayers(params.get("layers"));
   if (typeof layers === "string") return layers;
   const poi = parsePoiGroups(params.get("poi"));
   if (typeof poi === "string") return poi;
