@@ -72,7 +72,7 @@ export default defineConfig(({ mode }) => {
           env: {
             DATASET,
             DATA_GATEWAY,
-            // API key check (@queria-io/api-kit). Calls without a key are counted against a per-IP trial limit
+            // API key check (src/api/keys.ts). Calls without a key are counted against a per-IP trial limit
             KEYS: bindings.worker({ worker: "queria-api-keys" }),
             // Look up embed's q (findPlace in src/index.ts)
             PLACES: bindings.worker({ worker: "queria-places" }),

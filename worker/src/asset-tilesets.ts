@@ -1,6 +1,6 @@
 import type { Store } from "@queria-io/fdl";
 import { PMTiles, ResolvedValueCache } from "pmtiles";
-import { assetSource, type RangeCache } from "@queria-io/api-kit";
+import { assetSource, type RangeCache } from "./api/dataset";
 
 type AssetStore = { store: Store; cache?: RangeCache };
 type Asset = { archive: PMTiles; metadata?: Metadata };

@@ -15,8 +15,8 @@ importers:
         specifier: 5.7.2
         version: 5.7.2
       '@queria-io/fdl':
-        specifier: ^0.22.1
-        version: 0.22.1
+        specifier: ^0.32.0
+        version: 0.32.0
       pmtiles:
         specifier: ^4.5.0
         version: 4.5.0
@@ -738,8 +738,8 @@ packages:
     resolution: {integrity: sha512-K1Yk6bWdULulYg+R2QRVXx4NzJZan5YQhpejEG0c1/sXruJrfPIPZuakpf3jwAgVmjIRVQwAv+yRafDeN0aaUQ==}
     hasBin: true
 
-  '@queria-io/fdl@0.22.1':
-    resolution: {integrity: sha512-Iyist/hpC52ZYgW5Q9AHJOGYFdfzBQDPvtC8O8DTUnfeKDp69UlX5Mj+WTYIP99415sG4nalBOl+vazMt/5vog==}
+  '@queria-io/fdl@0.32.0':
+    resolution: {integrity: sha512-kYIXh0YFu70b9hc/2AGoHua6ROF5HnyHZpfWPWVr7MGiw+wfBLQ+rNLGgpizNjiNSyz1I4FWdWAvUANJNBrHqw==}
     engines: {node: '>=20'}
 
   '@resvg/resvg-js-android-arm-eabi@2.6.2':
@@ -2028,7 +2028,7 @@ snapshots:
 
   '@protomaps/basemaps@5.7.2': {}
 
-  '@queria-io/fdl@0.22.1':
+  '@queria-io/fdl@0.32.0':
     dependencies:
       fzstd: 0.1.1
       hyparquet: 1.32.0

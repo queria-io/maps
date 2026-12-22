@@ -46,7 +46,8 @@ import {
 import { vectorTileServer } from "./arcgis";
 import { POI_SPRITE } from "./poi-sprite";
 import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
-import { checkKey, errorBody, keyOf, type KeyService } from "@queria-io/api-kit";
+import { errorBody } from "./api/errors";
+import { checkKey, keyOf, type KeyService } from "./api/keys";
 import { renderPng, staticHtml, staticOptions } from "./static";
 import type { BrowserWorker } from "@cloudflare/puppeteer";
 

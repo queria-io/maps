@@ -21,7 +21,7 @@ cd worker && pnpm test && pnpm typecheck && pnpm check
 
 ## 区画のビルド
 
-`apis/maps` で実行します。計画と区画の作成には tippecanoe、tile-join、pmtiles が必要です。
+リポジトリ直下で実行します。計画と区画の作成には tippecanoe、tile-join、pmtiles が必要です。
 
 ```bash
 MAPS_TILESETS="parcel building" uv run python main.py --plan --force

@@ -2,6 +2,7 @@
 // refs/heads/main of Queria's maps dataset points to, and reads PMTiles from assets by HTTP Range.
 // When the tiles are rebuilt and main advances, it points to the new tileset without a deploy
 import {
+  follow,
   type HttpOptions,
   httpStore,
   NotFoundError,
@@ -10,7 +11,7 @@ import {
   type Store,
   tableFiles,
 } from "@queria-io/fdl";
-import { followMainAsync, type RangeCache } from "@queria-io/api-kit";
+import { type RangeCache } from "./api/dataset";
 
 export const TILES_TABLE = "tilesets.tilesets";
 export const EXTENTS_TABLE = "tilesets.extents";
@@ -87,9 +88,9 @@ const readExtents = async (store: Store, version: Version): Promise<Extents> => 
  * remembered per version (Worker requests can only share completed reads), and refs are reread with waitUntil
  */
 const latestOf = <T>(store: Store, read: (store: Store, version: Version) => Promise<T>) => {
-  const follow = followMainAsync(store, (v) => read(store, v));
+  const followed = follow(store, (v) => read(store, v));
   return async (waitUntil?: (p: Promise<unknown>) => void): Promise<T> =>
-    (await follow(waitUntil)).value;
+    (await followed(waitUntil)).value;
 };
 
 /** The dataset's main tilesets */
