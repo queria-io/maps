@@ -130,6 +130,12 @@ describe("Minimal styles", () => {
     expect(sources).not.toHaveProperty("queria-landmark");
   });
 
+  it("puts only place names on the photo", () => {
+    const list = mapStyle("minimal-photo", tilesets).layers.filter((l) => l.id !== "queria-data");
+    expect(list[0]).toMatchObject({ id: "photo", type: "raster" });
+    expect(list.slice(1).every((l) => /^(places|water_label|earth_label)_/.test(l.id))).toBe(true);
+  });
+
   it("adds the parts and the data that layers names, data by table or short name", () => {
     expect(ids("railway")).toEqual(
       expect.arrayContaining(["roads_rail", "queria-landmark-station"]),

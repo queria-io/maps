@@ -5,15 +5,15 @@ maps.queria.io の Worker。Queria の maps データセット（このリポジ
 ## URL
 
 ```
-https://maps.queria.io/v1/styles/{light,dark,photo,minimal-light,minimal-dark}.json?layers=<zoning,land_price,mesh_250m,poi,flood,tsunami_inundation,…>&poi=<food,medical,…>
+https://maps.queria.io/v1/styles/{light,dark,photo,minimal-light,minimal-dark,minimal-photo}.json?layers=<zoning,land_price,mesh_250m,poi,flood,tsunami_inundation,…>&poi=<food,medical,…>
 https://maps.queria.io/v1/tilesets/<タイルセット名>.json
 https://maps.queria.io/v1/extents.json
 https://maps.queria.io/v1/tiles/<タイルセット名>/<sha256>/<z>/<x>/<y>.mvt
 https://maps.queria.io/v1/tiles/<タイルセット名>/<z>/<x>/<y>.mvt
 https://maps.queria.io/v1/arcgis/<レイヤー名>/VectorTileServer
 https://maps.queria.io/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt
-https://maps.queria.io/v1/embed?q=<場所の名前>&center=<緯度,経度>&zoom=<ズーム>&marker=<緯度,経度>&style=<light|dark|photo|minimal-light|minimal-dark>&layers=<…>&poi=<…>
-https://maps.queria.io/v1/static?center=<緯度,経度>&zoom=<ズーム>&size=<幅x高さ>&scale=<1|2>&markers=<緯度,経度|…>&style=<light|dark|photo|minimal-light|minimal-dark>&layers=<…>&poi=<…>
+https://maps.queria.io/v1/embed?q=<場所の名前>&center=<緯度,経度>&zoom=<ズーム>&marker=<緯度,経度>&style=<light|dark|photo|minimal-light|minimal-dark|minimal-photo>&layers=<…>&poi=<…>
+https://maps.queria.io/v1/static?center=<緯度,経度>&zoom=<ズーム>&size=<幅x高さ>&scale=<1|2>&markers=<緯度,経度|…>&style=<light|dark|photo|minimal-light|minimal-dark|minimal-photo>&layers=<…>&poi=<…>
 https://maps.queria.io/v1/fonts/<fontstack>/<range>.pbf
 https://maps.queria.io/v1/sprites/<名前>
 ```
@@ -21,7 +21,7 @@ https://maps.queria.io/v1/sprites/<名前>
 - スタイルは Worker が作る。背景地図と境界のタイルは今の main のタイルセットを指す。`photo` は国土地理院の航空写真（シームレス空中写真）を地理院のサーバーから読み、その上に地名・道路名などの文字だけを重ねる
 - 筆のポリゴンは `parcel` タイルセットのズーム 14 のタイルを拡大し、スタイルではズーム 16 から描画する。地物の属性は `id`・`land_number`・`estimated`・`coverage`・`point_source`・`reason`
 - 駅と公共施設（役所・裁判所・警察署・消防署・図書館・病院・学校・大学・博物館）は places.queria.io の場所から描き、地物に `id`（place_id）・`name`・`kind`・`type` を持たせる（タイルセット `landmark`）。駅はズーム 12 から、役所・病院などは 14 から、学校・博物館は 15 から。役所は国土数値情報の一覧と Wikidata にある場所だけ（ほかの出典は部署・窓口・催しも役所として持つため）。背景地図の OpenStreetMap の駅・役所・学校・図書館・博物館の記号は出さない。`landmark` のタイルセットが無いあいだは OpenStreetMap の記号のまま
-- `minimal-light`・`minimal-dark` はデータを重ねるための下地で、陸・水・境界・地名だけを描く。道路（`road`）・鉄道と駅（`railway`）・建物（`building`）・目印の施設（`landmark`）は `layers` に書いたものだけを足す。ほかのスタイルは 4 つとも描く
+- `minimal-light`・`minimal-dark` はデータを重ねるための下地で、陸・水・境界・地名だけを描く。`minimal-photo` は航空写真に地名だけを重ねる。道路（`road`）・鉄道と駅（`railway`）・建物（`building`）・目印の施設（`landmark`）は `layers` に書いたものだけを足す。ほかのスタイルは 4 つとも描く
 - どのスタイルにも、道路と重ねたデータの上・文字の下に、空のレイヤー `queria-data` がある。自分の面や線は `map.addLayer(layer, "queria-data")` で入れると、スタイルを替えても地名の下に入る
 - `layers` のデータは、元の表の名前（`nlftp.hazard.flood_inundation_areas` など、SQL に書く名前）で指定する。短い名前（`flood` など）も使える。一覧は `/v1/layers.json`。表の説明と出典は queria.io のデータセットにある
 - `layers` はカンマ区切りで公的データを重ねる。道路や建物の上、文字の下に、並べた順で重ねる。知らない名前は 400

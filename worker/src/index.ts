@@ -92,7 +92,8 @@ const LATEST_TILE_PATH =
 const ARCGIS_PATH =
   /^\/v1\/arcgis\/([a-z0-9_]+)\/VectorTileServer(?:\/(?:tile\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.pbf|(resources\/styles(?:\/root\.json)?)))?\/?$/;
 const ARCGIS_TILE_PATH = /^\/v1\/arcgis\/[a-z0-9_]+\/VectorTileServer\/tile\//;
-const MAPS_STYLE_PATH = /^\/v1\/styles\/(light|dark|photo|minimal-light|minimal-dark)\.json$/;
+const MAPS_STYLE_PATH =
+  /^\/v1\/styles\/(light|dark|photo|minimal-light|minimal-dark|minimal-photo)\.json$/;
 const MAPS_FILE_PATH = /^\/v1\/(fonts|sprites)\/(.+)$/;
 // Styles are replaced when merged to main, so cache them briefly. Fonts and sprites change only when
 // the @protomaps/basemaps version is raised

@@ -14,7 +14,14 @@ import type { TileExtent } from "./asset-tilesets";
 
 export type StyleTileset = Tileset & { extent?: TileExtent; attribution?: string };
 
-export const THEMES = ["light", "dark", "photo", "minimal-light", "minimal-dark"] as const;
+export const THEMES = [
+  "light",
+  "dark",
+  "photo",
+  "minimal-light",
+  "minimal-dark",
+  "minimal-photo",
+] as const;
 export type Theme = (typeof THEMES)[number];
 
 const ORIGIN = "https://maps.queria.io";
@@ -199,6 +206,15 @@ const DATA_SLOT: LayerSpecification = {
 const MINIMAL_COLORS = {
   light: { ...namedFlavor("white"), state_label: "#8f8f8f" },
   dark: { ...namedFlavor("black"), subplace_label: "#8a8a8a", state_label: "#8a8a8a" },
+  // White names with a dark edge, readable on any photo
+  photo: {
+    ...namedFlavor("black"),
+    subplace_label: "#ffffff",
+    city_label: "#ffffff",
+    state_label: "#ffffff",
+    country_label: "#ffffff",
+    ocean_label: "#ffffff",
+  },
 };
 
 /** A layer to put on the map, by its short name */
@@ -744,7 +760,8 @@ export const mapStyle = (
   const boundaries = tilesets.get("boundaries");
   if (!basemap || !boundaries) throw new Error("basemap or boundaries is missing");
   const flavor = theme === "light" || theme === "minimal-light" ? "light" : "dark";
-  const minimal = theme === "minimal-light" || theme === "minimal-dark";
+  const minimal = theme.startsWith("minimal-");
+  const photo = theme === "photo" || theme === "minimal-photo";
   const shows = (part: BaseLayer): boolean => !minimal || names.includes(part);
   const overlays = names.filter(isOverlay);
   const extra = overlays.map((name) => overlay(name, tilesets, poiGroups));
@@ -758,10 +775,14 @@ export const mapStyle = (
     : landmark
       ? ["!", ["in", ["get", "kind"], ["literal", [...BASEMAP_POIS_REPLACED]]]]
       : null;
-  const colors = minimal ? MINIMAL_COLORS[flavor] : namedFlavor(flavor);
+  const colors = !minimal
+    ? namedFlavor(flavor)
+    : photo
+      ? MINIMAL_COLORS.photo
+      : MINIMAL_COLORS[flavor];
   const base: LayerSpecification[] = layers("protomaps", colors, {
     lang: "ja",
-    labelsOnly: theme === "photo",
+    labelsOnly: photo,
   })
     .filter((l) => {
       const part = BASE_LAYERS.find((name) => BASE_PARTS[name].test(l.id));
@@ -810,7 +831,7 @@ export const mapStyle = (
     metadata: { "queria:bbox": `${ORIGIN}/v1/extents.json` },
     sources: {
       protomaps: vectorSource(basemap, undefined, BASEMAP_MAXZOOM, OSM),
-      ...(theme === "photo" ? { photo: photoSource } : {}),
+      ...(photo ? { photo: photoSource } : {}),
       ...(landmarks.length > 0 && landmark
         ? { "queria-landmark": vectorSource(landmark, 12, 16, POI) }
         : {}),
@@ -833,7 +854,7 @@ export const mapStyle = (
       ...Object.fromEntries(extra.flatMap((o) => Object.entries(o.sources))),
     },
     layers: [
-      ...(theme === "photo" ? [photoLayer] : []),
+      ...(photo ? [photoLayer] : []),
       ...shapes,
       ...(parcel ? parcelLayers(flavor) : []),
       // Every overlay's shapes go under every overlay's labels, so a later overlay does not cover the poi names

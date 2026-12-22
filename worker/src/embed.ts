@@ -3,7 +3,7 @@
 //   <iframe src="https://maps.queria.io/v1/embed?q=東京駅" width="600" height="450"></iframe>
 //
 // Parameters: q (a place to search for and mark), center (latitude,longitude), zoom, marker (latitude,longitude), style (light, dark,
-// photo, minimal-light, minimal-dark), layers (public data to lay over the map, as in /v1/styles), poi (groups of the poi layer, as in /v1/styles), key. The style is written into the page, so a view of the page is one map load. The page draws the map
+// photo, minimal-light, minimal-dark, minimal-photo), layers (public data to lay over the map, as in /v1/styles), poi (groups of the poi layer, as in /v1/styles), key. The style is written into the page, so a view of the page is one map load. The page draws the map
 // with MapLibre in the browser.
 import { type LayerName, type PoiGroup, parseLayers, parsePoiGroups, THEMES } from "./style";
 
