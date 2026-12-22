@@ -1,0 +1,99 @@
+name: Apply
+
+on:
+  schedule:
+    - cron: "0 18 2 * *" # 03:00 JST on the third day of each month
+  workflow_dispatch:
+    inputs:
+      tilesets:
+        description: Tilesets to update
+        type: choice
+        options: [both, parcel, building]
+        default: both
+      force:
+        description: Rebuild all sections of the selected tilesets
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maps-sync
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+      mode: ${{ steps.plan.outputs.mode }}
+      removed: ${{ steps.plan.outputs.removed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - id: plan
+        env:
+          MAPS_TILESETS: ${{ (inputs.tilesets == 'parcel' || inputs.tilesets == 'building') && inputs.tilesets || 'parcel building' }}
+        run: |
+          source scripts/install-tools.sh
+          uv run --frozen --python 3.13 python main.py --plan ${{ inputs.force && '--force' || '' }}
+
+  sections:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - name: Build sections
+        env:
+          MAPS_TILESETS: ${{ matrix.name }}
+          SECTIONS: ${{ matrix.sections }}
+          KEY: ${{ matrix.key }}
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+          source scripts/install-tools.sh
+          uv run --frozen --python 3.13 python main.py --sections "$SECTIONS" --key "$KEY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maps-${{ matrix.key }}
+          path: |
+            data/result.json
+            data/assets/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    needs: [plan, sections]
+    # An empty matrix can still remove sections outside the current extents.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      startsWith(needs.plan.outputs.mode, 'maps-assemble:') &&
+      (needs.sections.result == 'success' ||
+       (needs.plan.outputs.count == '0' && needs.plan.outputs.removed == '1'))
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: queria-io/dataset-shared/.github/workflows/sync.yml@main
+    with:
+      free_disk: true
+      timeout_minutes: 300
+      mode: ${{ needs.plan.outputs.mode }}
+    secrets:
+      DATASET_ENV: MAPS_ARTIFACT_TOKEN=${{ secrets.GITHUB_TOKEN }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
