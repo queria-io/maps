@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "deploy": "wrangler deploy",
-    "deploy:stg": "wrangler deploy --env stg",
-    "dev": "wrangler dev",
+    "deploy": "cf deploy",
+    "deploy:stg": "cf deploy --mode stg",
+    "dev": "cf dev",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "check": "oxlint && oxfmt --check .",
@@ -15,20 +15,21 @@
   "dependencies": {
     "@cloudflare/puppeteer": "^2.0.1",
     "@protomaps/basemaps": "5.7.2",
-    "@queria-io/fdl": "^0.22.1",
+    "@queria-io/fdl": "^0.32.0",
     "pmtiles": "^4.5.0"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "^0.23.0",
+    "@cloudflare/vitest-plugin": "^1.0.0",
     "@cloudflare/workers-types": "^5.20261104.1",
     "@mapbox/maki": "^8.2.0",
     "@maplibre/maplibre-gl-style-spec": "^27.1.0",
     "@resvg/resvg-js": "^2.6.2",
+    "cf": "1.1.0",
     "oxfmt": "^0.73.0",
     "oxlint": "^1.76.0",
     "typescript": "^5.7.4",
     "vitest": "^4.1.0",
-    "wrangler": "^4.157.0"
+    "wrangler": "^4.163.0"
   },
   "packageManager": "pnpm@10.17.1"
 }

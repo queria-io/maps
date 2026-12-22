@@ -7,11 +7,15 @@ import { DIVERGING, LAYER_COLORS, LINE_RAMP, mix, OTHER, type Palette, PALETTES,
 export type AreaLevel = "prefecture" | "city" | "small_area";
 
 /**
- * How rows are put on the map: by area code (the shapes come from Queria's boundary tiles), by longitude and latitude,
- * or by a column of GeoJSON geometries (as text or objects, such as the output of ST_AsGeoJSON).
+ * How rows are put on the map: by area code (the shapes come from Queria's boundary tiles), by a column of GeoJSON
+ * geometries (as text or objects, such as the output of ST_AsGeoJSON), or otherwise as points by latitude and longitude
+ * (the columns `latitude` and `longitude` unless named).
+ * The values are column names (as text or objects, such as the output of ST_AsGeoJSON).
  * The values are column names. `color` colors by a column, `label` names a row on hover or tap.
  */
-export type MapLayer = ({ area: AreaLevel; code: string } | { lng: string; lat: string } | { geometry: string }) & {
+export type PointColumns = { latitude?: string; longitude?: string; area?: never; geometry?: never };
+
+export type MapLayer = ({ area: AreaLevel; code: string; geometry?: never } | PointColumns | { geometry: string; area?: never }) & {
   color?: string;
   label?: string;
   opacity?: number;
@@ -328,9 +332,16 @@ const hoverLines = (row: Record<string, unknown>, layer: MapLayer, locale: strin
     ...(layer.popup ?? []).map((c) => cellLine(row, c, locale)),
   ].filter((l): l is string => !!l);
 
+/** Whether the layer puts its rows as points by latitude and longitude */
+const isPointLayer = (layer: MapLayer): layer is MapLayer & PointColumns => layer.area === undefined && layer.geometry === undefined;
+
+/** The columns a point layer reads */
+const pointColumns = (layer: PointColumns) => ({ latitude: layer.latitude ?? "latitude", longitude: layer.longitude ?? "longitude" });
+
 /** The row's [lng, lat], or null when either is missing, not a number, or out of range. */
-const positionOf = (row: Record<string, unknown>, layer: { lng: string; lat: string }): [number, number] | null => {
-  const [lng, lat] = [toNumber(row[layer.lng]), toNumber(row[layer.lat])];
+const positionOf = (row: Record<string, unknown>, layer: PointColumns): [number, number] | null => {
+  const { latitude, longitude } = pointColumns(layer);
+  const [lng, lat] = [toNumber(row[longitude]), toNumber(row[latitude])];
   return lng === null || lat === null || Math.abs(lng) > 180 || Math.abs(lat) > 90 ? null : [lng, lat];
 };
 
@@ -395,16 +406,16 @@ const knownCode = (area: AreaLevel, code: string, index: Record<string, Bbox> | 
 
 /** Whether a row can be put on the map: it has a position, a geometry, or an area code the boundary tiles have. */
 const isPlaced = (layer: MapLayer, row: Record<string, unknown>, index: Record<string, Bbox> | null): boolean => {
-  if ("lng" in layer) return positionOf(row, layer) !== null;
-  if ("geometry" in layer) return rowParts(row, layer.geometry).length > 0;
+  if (isPointLayer(layer)) return positionOf(row, layer) !== null;
+  if (layer.geometry !== undefined) return rowParts(row, layer.geometry).length > 0;
   const code = areaCode(layer.area, row[layer.code]);
   return code !== null && knownCode(layer.area, code, index);
 };
 
 /** How the layer's rows are drawn: geometries with any line as lines, only points as points, others as areas. */
 export const layerKind = (layer: MapLayer, rows: Rows): LayerKind => {
-  if ("lng" in layer) return "point";
-  if ("area" in layer) return "fill";
+  if (isPointLayer(layer)) return "point";
+  if (layer.area !== undefined) return "fill";
   const all = rows.flatMap((r) => rowGeometries(r, layer.geometry));
   return all.some(isLine) ? "line" : all.length > 0 && all.every(isPoint) ? "point" : "fill";
 };
@@ -423,7 +434,7 @@ const layerColors = (layer: MapLayer, rows: Rows, { index = 0, locale, bbox = nu
 };
 
 /** Points as GeoJSON. Rows without a valid position are left out. A feature's `row` is the index of its row. */
-export const pointFeatures = (rows: Rows, layer: MapLayer & { lng: string; lat: string }, context: LayerContext = {}): GeoJSON.FeatureCollection => {
+export const pointFeatures = (rows: Rows, layer: MapLayer & PointColumns, context: LayerContext = {}): GeoJSON.FeatureCollection => {
   const { colors } = layerColors(layer, rows, context);
   return {
     type: "FeatureCollection",
@@ -521,8 +532,8 @@ export const geometriesBounds = (geometries: { type: string; coordinates?: unkno
 
 /** The bounds of the points or geometries, or of the areas from the bbox index (small areas use their city). */
 export const boundsOf = (layer: MapLayer, rows: Rows, codes: string[], index: Record<string, Bbox> | null): Bbox | null => {
-  if ("lng" in layer) return union(rows.flatMap((r) => [positionOf(r, layer)].filter((p) => p !== null).map(pointBox)));
-  if ("geometry" in layer) return geometriesBounds(rows.flatMap((r) => rowGeometries(r, layer.geometry)));
+  if (isPointLayer(layer)) return union(rows.flatMap((r) => [positionOf(r, layer)].filter((p) => p !== null).map(pointBox)));
+  if (layer.geometry !== undefined) return geometriesBounds(rows.flatMap((r) => rowGeometries(r, layer.geometry)));
   if (index === null) return null;
   return union(codes.flatMap((c): Bbox[] => {
     const box = index[bboxKey(layer.area, c)];
@@ -611,7 +622,7 @@ export const addMapLayers = async (
   { below = {}, locale = map.getContainer().closest("[lang]")?.getAttribute("lang") || undefined, popups = true }: AddMapLayersOptions = {},
 ): Promise<{ layers: AddedMapLayer[]; bounds: Bbox | null; remove: () => void; textAt: (point: PointLike) => string[] }> => {
   const maplibregl = await loadMaplibre();
-  const index = entries.some((e) => "area" in e.layer) ? await styleBboxIndex(map) : null;
+  const index = entries.some((e) => e.layer.area !== undefined) ? await styleBboxIndex(map) : null;
   const firstLabel = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
   const [fillBelow, pointBelow] = [below.fill ?? firstLabel, below.point];
   const added: string[] = [];
@@ -632,7 +643,7 @@ export const addMapLayers = async (
     const base = { id, name: layer.name, kind, color: fixed, legend: layer.legend === false ? null : legend, ...(layer.legend === false && { hidden: true }) };
     const opacity = layer.opacity ?? (kind === "fill" ? 0.6 : 0.9);
     const fail = (error: string) => ({ ...base, error, add: () => {} });
-    if ("area" in layer) {
+    if (layer.area !== undefined) {
       const source = boundarySource(layer.area);
       if (!map.getSource(source)) throw new Error(`The map style has no source "${source}". Use Queria's style to draw areas`);
       const areas = areaRows(rows, layer, index, context);
@@ -663,9 +674,9 @@ export const addMapLayers = async (
           ),
       };
     }
-    const data = "lng" in layer ? pointFeatures(rows, layer, context) : geometryFeatures(rows, layer, context);
+    const data = isPointLayer(layer) ? pointFeatures(rows, layer, context) : geometryFeatures(rows, layer, context);
     if (rows.length > 0 && data.features.length === 0)
-      return fail("lng" in layer ? `No row has numbers in both "${layer.lng}" and "${layer.lat}"` : `No row has a GeoJSON geometry in the column "${layer.geometry}"`);
+      return fail(isPointLayer(layer) ? `No row has numbers in both "${pointColumns(layer).latitude}" and "${pointColumns(layer).longitude}"` : `No row has a GeoJSON geometry in the column "${layer.geometry}"`);
     const box = boundsOf(layer, rows, [], null);
     if (box) boxes.push(box);
     const point = (pointId: string): CircleLayerSpecification => ({
@@ -684,7 +695,7 @@ export const addMapLayers = async (
       add: () => {
         map.addSource(id, { type: "geojson", data });
         sources.push(id);
-        if ("lng" in layer) {
+        if (isPointLayer(layer)) {
           addLayer(point(id), pointBelow, byProperty);
           return;
         }

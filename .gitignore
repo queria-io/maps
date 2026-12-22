@@ -1,6 +1,7 @@
 node_modules/
 *.pmtiles
 .wrangler/
+.cloudflare/
 !worker/test/fixture.pmtiles
 __pycache__/
 .venv/

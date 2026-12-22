@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { cloudflareTest } from "@cloudflare/vitest-pool-workers";
+import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig, type Plugin } from "vitest/config";
 
 /** Lets the test PMTiles (test/fixture.pmtiles) be imported as an ArrayBuffer */
@@ -17,7 +17,8 @@ export default defineConfig({
   plugins: [
     pmtilesFixture,
     cloudflareTest({
-      wrangler: { configPath: "./wrangler.jsonc" },
+      // Read cloudflare.config.ts in mode test (the same compatibility date and bindings as production)
+      config: true,
       // data-gateway, places, the geocoder and key checks are not in the tests, so replace them. data-gateway returns an empty response,
       // and the key check passes every call as a trial (key tests swap env.KEYS)
       miniflare: {
@@ -33,8 +34,8 @@ export default defineConfig({
                     {
                       name: "東京駅",
                       address: "東京都千代田区丸の内一丁目",
-                      lng: 139.767,
-                      lat: 35.681,
+                      longitude: 139.767,
+                      latitude: 35.681,
                     },
                   ]
                 : [];

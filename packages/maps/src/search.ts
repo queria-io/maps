@@ -3,6 +3,7 @@
 import type { IControl } from "maplibre-gl";
 import type { Map } from "./map.js";
 import { Marker } from "./marker.js";
+import { fromLngLat } from "./position.js";
 import { searchPlaces, type Place } from "./services.js";
 
 export type SearchBoxOptions = {
@@ -71,7 +72,7 @@ export class SearchBox implements IControl {
           const name = document.createElement("div");
           name.textContent = p.name;
           const sub = css(document.createElement("div"), "font-size:12px;color:#666");
-          sub.textContent = [p.type_label, p.address].filter(Boolean).join(" ・ ");
+          sub.textContent = [p.typeLabel, p.address].filter(Boolean).join(" ・ ");
           item.append(name, sub);
           item.addEventListener("mouseenter", () => (item.style.background = "#f3f0fa"));
           item.addEventListener("mouseleave", () => (item.style.background = ""));
@@ -93,7 +94,7 @@ export class SearchBox implements IControl {
       this.#timer = setTimeout(() => {
         const pending = new AbortController();
         this.#pending = pending;
-        searchPlaces(q, { key: this.#map.key, signal: pending.signal, near: this.#map.maplibre.getCenter().toArray() })
+        searchPlaces(q, { key: this.#map.key, signal: pending.signal, near: fromLngLat(this.#map.maplibre.getCenter()) })
           .then((places) => {
             const empty = this.#options.emptyText ?? words().empty;
             return places.length || !empty ? show(places) : note(empty);
@@ -112,10 +113,10 @@ export class SearchBox implements IControl {
   }
 
   #choose(place: Place): void {
-    this.#map.maplibre.flyTo({ center: [place.lng, place.lat], zoom: this.#options.zoom ?? 16 });
+    this.#map.maplibre.flyTo({ center: [place.longitude, place.latitude], zoom: this.#options.zoom ?? 16 });
     if (this.#options.marker !== false) {
       this.#marker?.remove();
-      this.#marker = new Marker({ position: [place.lng, place.lat], title: place.name, info: place.name }).addTo(this.#map);
+      this.#marker = new Marker({ position: { latitude: place.latitude, longitude: place.longitude }, title: place.name, info: place.name }).addTo(this.#map);
     }
     this.#options.onSelect?.(place);
   }

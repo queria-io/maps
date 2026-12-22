@@ -80,9 +80,14 @@ describe("colorScale", () => {
 
 describe("pointFeatures", () => {
   it("leaves out rows without a position", () => {
-    const data = pointFeatures([{ x: 139.7, y: 35.6, n: "a" }, { x: null, y: 35 }, { x: "", y: 35 }, { x: 35, y: 139 }], { lng: "x", lat: "y", label: "n" });
+    const data = pointFeatures([{ x: 139.7, y: 35.6, n: "a" }, { x: null, y: 35 }, { x: "", y: 35 }, { x: 35, y: 139 }], { longitude: "x", latitude: "y", label: "n" });
     expect(data.features).toHaveLength(1);
     expect(data).toMatchObject({ features: [{ geometry: { coordinates: [139.7, 35.6] }, properties: { hover: "a" } }] });
+  });
+
+  it("reads the columns latitude and longitude unless named", () => {
+    const data = pointFeatures([{ latitude: 35.6, longitude: 139.7 }], {});
+    expect(data).toMatchObject({ features: [{ geometry: { coordinates: [139.7, 35.6] } }] });
   });
 });
 
@@ -137,11 +142,11 @@ describe("geometriesBounds", () => {
 
 describe("hover", () => {
   it("shows the name, the label, the value in the locale and the popup columns", () => {
-    const data = pointFeatures([{ x: 139, y: 35, n: "a", p: 1234.5, memo: "m", empty: "" }], { lng: "x", lat: "y", label: "n", color: "p", name: "店", popup: ["memo", "empty"] }, { locale: "de" });
+    const data = pointFeatures([{ x: 139, y: 35, n: "a", p: 1234.5, memo: "m", empty: "" }], { longitude: "x", latitude: "y", label: "n", color: "p", name: "店", popup: ["memo", "empty"] }, { locale: "de" });
     expect(data.features[0].properties?.hover).toBe("店\na\np: 1.234,5\nmemo: m");
   });
   it("leaves out the colored value when the cell is empty", () => {
-    const data = pointFeatures([{ x: 139, y: 35, n: "a", p: null }, { x: 139, y: 35, n: "b" }], { lng: "x", lat: "y", label: "n", color: "p" });
+    const data = pointFeatures([{ x: 139, y: 35, n: "a", p: null }, { x: 139, y: 35, n: "b" }], { longitude: "x", latitude: "y", label: "n", color: "p" });
     expect(data.features.map((f) => f.properties?.hover)).toEqual(["a", "b"]);
   });
 });

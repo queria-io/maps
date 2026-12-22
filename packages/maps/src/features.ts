@@ -1,5 +1,5 @@
 // What is on the map at a point, as the IDs of Queria's data: the places (place_id of places.queria.io), the building
-// (Overture GERS ID) and the codes of the areas (prefecture, municipality, small area). An app passes them to places,
+// (Overture GERS ID), the parcel (Address Base Registry ID) and the codes of the areas (prefecture, municipality, small area). An app passes them to places,
 // geocoder or profile
 import type { Map as MapLibreMap, MapGeoJSONFeature, PointLike } from "maplibre-gl";
 import { boundarySource, type AreaLevel } from "./layers.js";
@@ -7,11 +7,19 @@ import { boundarySource, type AreaLevel } from "./layers.js";
 /** A place drawn on the map: a station or public building of the basemap, or a shop or facility of the poi layer */
 export type MapPlace = { id: string; name: string; kind: string; type: string };
 
+/**
+ * A parcel: id is the street address code (13 digits) and land ID (15 digits) of the Address Base Registry, as in
+ * geocoder's address.parcels (null if the registry does not list it); estimated is true when the position is estimated
+ */
+export type MapParcel = { id: string | null; land_number: string; estimated: boolean };
+
 export type MapFeatures = {
   /** The places under the point, the one on top first */
   places: MapPlace[];
   /** The GERS ID of the building under the point (Overture's building_id). Only from zoom 16 */
   building?: string;
+  /** The parcel of the land registry maps under the point. Only from zoom 16 */
+  parcel?: MapParcel;
   /** The code of each area the point is in: prefecture (2 digits), city (5 digits), small_area (KEY_CODE) */
   areas: Partial<Record<AreaLevel, string>>;
 };
@@ -21,6 +29,9 @@ export const PLACE_LAYERS = ["queria-landmark-station", "queria-landmark", "quer
 
 /** The layer of maps.queria.io's styles that draws the buildings with their ID */
 const BUILDING_LAYER = "queria-building";
+
+/** The layer of maps.queria.io's styles that makes the parcels queryable */
+const PARCEL_LAYER = "queria-parcel";
 
 const AREA_LEVELS: readonly AreaLevel[] = ["prefecture", "city", "small_area"];
 
@@ -70,7 +81,13 @@ export const featuresAtPixel = (map: MapLibreMap, pixel: PointLike): MapFeatures
         .map((f) => text(f, "id"))
         .find((id) => id !== null)
     : undefined;
+  const parcel = (map.getLayer(PARCEL_LAYER) ? map.queryRenderedFeatures(pixel, { layers: [PARCEL_LAYER] }) : [])
+    .flatMap((f) => {
+      const landNumber = text(f, "land_number");
+      return landNumber ? [{ id: text(f, "id"), land_number: landNumber, estimated: f.properties.estimated === true }] : [];
+    })
+    .at(0);
   // A place can be both a landmark and a poi: keep it once
   const unique = places.filter((p, i) => places.findIndex((q) => q.id === p.id) === i);
-  return { places: unique, areas, ...(building ? { building } : {}) };
+  return { places: unique, areas, ...(building ? { building } : {}), ...(parcel ? { parcel } : {}) };
 };

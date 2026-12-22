@@ -1,5 +1,6 @@
-// Map style. Tile URLs point to the main tileset of the dataset (with sha256),
+// Map style. Tile URLs point to the current version of the dataset's tileset,
 // so rebuilding the tileset points to the new tiles without a deploy
+import { type Legend, LEGENDS } from "./legends";
 import { layers, namedFlavor } from "@protomaps/basemaps";
 import type {
   ExpressionSpecification,
@@ -9,9 +10,19 @@ import type {
   StyleSpecification,
 } from "@maplibre/maplibre-gl-style-spec";
 
-import type { Tileset } from "./dataset";
+import { tileTemplate, type Tileset } from "./dataset";
+import type { TileExtent } from "./asset-tilesets";
 
-export const THEMES = ["light", "dark", "photo"] as const;
+export type StyleTileset = Tileset & { extent?: TileExtent; attribution?: string };
+
+export const THEMES = [
+  "light",
+  "dark",
+  "photo",
+  "minimal-light",
+  "minimal-dark",
+  "minimal-photo",
+] as const;
 export type Theme = (typeof THEMES)[number];
 
 const ORIGIN = "https://maps.queria.io";
@@ -30,10 +41,6 @@ const OSM = link("https://www.openstreetmap.org/copyright", "© OpenStreetMap co
 const BOUNDARIES = `Boundaries: ${link("https://nlftp.mlit.go.jp/ksj/", "National Land Numerical Information (MLIT)")}, ${link("https://www.e-stat.go.jp/gis", "e-Stat (Statistics Bureau of Japan)")}`;
 const PHOTO = link("https://maps.gsi.go.jp/development/ichiran.html", "GSI Tiles (Seamless Photo)");
 
-const tiles = (name: string, tileset: Tileset): string[] => [
-  `${ORIGIN}/v1/tiles/${name}/${tileset.sha256}/{z}/{x}/{y}.mvt`,
-];
-
 const ZONING = link(
   "https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html",
   "City Planning GIS Data (MLIT)",
@@ -50,6 +57,41 @@ const POI = link("https://queria.io/datasets/queria/places", "Queria Places");
 const OVERTURE = link("https://docs.overturemaps.org/attribution/", "Overture Maps Foundation");
 /** The zoom the building tileset starts at (main.py's buildings). Below it the basemap's own buildings are drawn */
 const BUILDING_MINZOOM = 14;
+const REGISTRY = `${link("https://www.moj.go.jp/MINJI/minji05_00494.html", "Land registry map data (Ministry of Justice)")}, ${link("https://www.digital.go.jp/policies/base_registry_address", "Address Base Registry (Digital Agency)")}`;
+/** The zoom the parcel tileset is made at (main.py's parcels) */
+const PARCEL_ZOOM = 14;
+const PARCEL_MINZOOM = 16;
+
+/**
+ * Parcels of the land registry maps with their Address Base Registry ID (main.py's parcel tileset): thin lines, dashed
+ * where the position is estimated, and a fill that draws nothing so that a click inside a parcel finds it
+ */
+const parcelLayers = (flavor: "light" | "dark"): LayerSpecification[] => {
+  const common = {
+    source: "queria-parcel",
+    "source-layer": "parcel",
+    minzoom: PARCEL_MINZOOM,
+  } as const;
+  const color = flavor === "light" ? "rgba(120, 100, 60, 0.45)" : "rgba(230, 210, 170, 0.4)";
+  const width: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 16, 0.5, 19, 1.2];
+  return [
+    { ...common, id: "queria-parcel", type: "fill", paint: { "fill-opacity": 0 } },
+    {
+      ...common,
+      id: "queria-parcel-line",
+      type: "line",
+      filter: ["!", ["get", "estimated"]],
+      paint: { "line-color": color, "line-width": width },
+    },
+    {
+      ...common,
+      id: "queria-parcel-line-estimated",
+      type: "line",
+      filter: ["get", "estimated"],
+      paint: { "line-color": color, "line-width": width, "line-dasharray": [3, 2] },
+    },
+  ] satisfies LayerSpecification[];
+};
 const NLFTP = link("https://nlftp.mlit.go.jp/ksj/", "National Land Numerical Information (MLIT)");
 
 /** Tilesets made of whole datasets (main.py's DATASET_TILESETS), a layer per table: zoom range and attribution */
@@ -110,6 +152,79 @@ export const OVERLAYS = [
   ...(Object.keys(DATASET_LAYERS) as DatasetLayer[]),
 ] as const;
 export type Overlay = (typeof OVERLAYS)[number];
+
+/**
+ * Parts of the basemap that the minimal themes leave out until ?layers= names them: the basemap layers of each.
+ * The other themes always draw them all. What no part takes (land, water, borders and place names) is always drawn
+ */
+const BASE_PARTS = {
+  road: /^(roads_(?!rail|runway|taxiway)|landuse_(pedestrian|pier)$)/,
+  railway: /^roads_rail$/,
+  building: /^(buildings|address_label)$/,
+  landmark: /^pois$/,
+} as const;
+export type BaseLayer = keyof typeof BASE_PARTS;
+export const BASE_LAYERS = Object.keys(BASE_PARTS) as BaseLayer[];
+/** Left out of the minimal themes: the land uses that color the ground, airport runways, and the names of rivers */
+const MINIMAL_DROPPED = /^(landuse_|roads_(runway|taxiway)$|water_waterway_label$)/;
+
+/** The Queria table each overlay is drawn from, as SQL names it. ?layers= takes this name as well as the short one */
+const TABLES: Record<Overlay, string> = {
+  zoning: "mlit.city_planning.use_districts",
+  land_price: "reinfolib.real_estate.land_prices",
+  mesh_250m: "area_profile.profile.indicators_by_mesh_250m",
+  poi: "places.search.places",
+  flood: "nlftp.hazard.flood_inundation_areas",
+  tsunami_inundation: "nlftp.hazard.tsunami_inundation_areas",
+  storm_surge_inundation: "nlftp.hazard.storm_surge_inundation_areas",
+  pluvial_flood_inundation: "nlftp.hazard.pluvial_flood_inundation_areas",
+  landslide_hazard_area: "nlftp.hazard.landslide_hazard_areas",
+  large_fill_area: "nlftp.hazard.large_fill_areas",
+  location_optimization: "mlit.city_planning.location_optimization_areas",
+  medical_institution: "nlftp.facility.medical_institutions",
+  school: "nlftp.facility.schools",
+  public_facility: "nlftp.facility.public_facilities",
+  welfare: "nlftp.facility.welfare_facilities",
+  elementary_school_district: "nlftp.education.elementary_school_districts",
+  junior_high_school_district: "nlftp.education.junior_high_school_districts",
+  did: "nlftp.boundary.densely_inhabited_districts",
+  future_population_mesh_250m: "nlftp.population.future_population_by_mesh_250m",
+  mesh_100m: "nlftp.landuse.land_use_by_mesh_100m",
+};
+const BY_TABLE = new Map(OVERLAYS.map((name) => [TABLES[name], name]));
+
+/**
+ * An empty layer in every style, over the ground, roads and overlays and under every label. A client puts its own
+ * areas and lines before it (map.addLayer(layer, "queria-data")), without knowing the layers of the style
+ */
+const DATA_SLOT: LayerSpecification = {
+  id: "queria-data",
+  type: "background",
+  layout: { visibility: "none" },
+};
+
+/** The grays of the minimal themes. Names of towns and prefectures are made stronger, as little else says where one is */
+const MINIMAL_COLORS = {
+  light: { ...namedFlavor("white"), state_label: "#8f8f8f" },
+  dark: { ...namedFlavor("black"), subplace_label: "#8a8a8a", state_label: "#8a8a8a" },
+  // White names with a dark edge, readable on any photo
+  photo: {
+    ...namedFlavor("black"),
+    subplace_label: "#ffffff",
+    city_label: "#ffffff",
+    state_label: "#ffffff",
+    country_label: "#ffffff",
+    ocean_label: "#ffffff",
+  },
+};
+
+/** A layer to put on the map, by its short name */
+export type LayerName = BaseLayer | Overlay;
+const LAYER_NAMES: readonly string[] = [...BASE_LAYERS, ...OVERLAYS];
+const isBaseLayer = (name: string): name is BaseLayer => Object.hasOwn(BASE_PARTS, name);
+const isOverlay = (name: LayerName): name is Overlay => !isBaseLayer(name);
+/** Whether the layers value names only parts of the basemap */
+export const onlyBaseLayers = (value: string): boolean => value.split(",").every(isBaseLayer);
 
 const isDatasetLayer = (name: Overlay): name is DatasetLayer => Object.hasOwn(DATASET_LAYERS, name);
 
@@ -211,7 +326,7 @@ const DATASET_LAYER_COLOR: Record<DatasetLayer, ExpressionSpecification> = {
 
 const datasetLayerOverlay = (
   name: DatasetLayer,
-  tilesets: ReadonlyMap<string, Tileset>,
+  tilesets: ReadonlyMap<string, StyleTileset>,
 ): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
   const [tilesetName, layer, mark] = DATASET_LAYERS[name];
   const tileset = tilesets.get(tilesetName);
@@ -257,18 +372,21 @@ const datasetLayerOverlay = (
             },
           ];
   return {
-    sources: { [source]: vectorSource(tilesetName, tileset, zooms[0], zooms[1], attribution) },
+    sources: { [source]: vectorSource(tileset, zooms[0], zooms[1], attribution) },
     layers,
   };
 };
 
 /** Read the layers value (comma-separated). Return the reason if there is an unknown name */
-export const parseOverlays = (value: string | null): Overlay[] | string => {
-  const names = (value ?? "").split(",").filter((n) => n !== "");
-  const unknown = names.find((n) => !(OVERLAYS as readonly string[]).includes(n));
+export const parseLayers = (value: string | null): LayerName[] | string => {
+  const names = (value ?? "")
+    .split(",")
+    .filter((n) => n !== "")
+    .map((n) => BY_TABLE.get(n) ?? n);
+  const unknown = names.find((n) => !LAYER_NAMES.includes(n));
   if (unknown !== undefined)
-    return `unknown layer: ${unknown} (choose from ${OVERLAYS.join(", ")})`;
-  return [...new Set(names as Overlay[])];
+    return `unknown layer: ${unknown} (a table or a name of ${ORIGIN}/v1/layers.json)`;
+  return [...new Set(names as LayerName[])];
 };
 
 /** Zoning colors. type is the zoning code (1-13). Colors follow the usual fills on city planning maps */
@@ -305,17 +423,21 @@ const ZONING_COLOR: ExpressionSpecification = [
 ];
 
 const vectorSource = (
-  name: string,
-  tileset: Tileset,
-  minzoom: number,
+  tileset: StyleTileset,
+  minzoom: number | undefined,
   maxzoom: number,
   attribution: string,
 ): SourceSpecification => ({
   type: "vector",
-  tiles: tiles(name, tileset),
-  minzoom,
-  maxzoom,
-  attribution,
+  tiles: [tileTemplate(tileset)],
+  ...(tileset.extent
+    ? {
+        minzoom: tileset.extent.minzoom,
+        maxzoom: tileset.extent.maxzoom,
+        bounds: tileset.extent.bounds,
+      }
+    : { ...(minzoom === undefined ? {} : { minzoom }), maxzoom }),
+  attribution: tileset.attribution ?? attribution,
 });
 
 /** Kinds of the basemap's own points of interest that the landmark layer draws from places instead */
@@ -437,7 +559,7 @@ const poiLayers = (id: string, groups: readonly PoiGroup[]): LayerSpecification[
 /** Sources and layers of the overlays. Throws if the tileset is missing */
 const overlay = (
   name: Overlay,
-  tilesets: ReadonlyMap<string, Tileset>,
+  tilesets: ReadonlyMap<string, StyleTileset>,
   poiGroups: readonly PoiGroup[],
 ): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
   const id = `queria-${name}`;
@@ -446,13 +568,13 @@ const overlay = (
   if (!tileset) throw new Error(`${name} is missing`);
   if (name === "poi") {
     return {
-      sources: { [id]: vectorSource(name, tileset, 10, 16, POI) },
+      sources: { [id]: vectorSource(tileset, 10, 16, POI) },
       layers: poiLayers(id, poiGroups),
     };
   }
   if (name === "zoning") {
     return {
-      sources: { [id]: vectorSource(name, tileset, 8, 14, ZONING) },
+      sources: { [id]: vectorSource(tileset, 8, 14, ZONING) },
       layers: [
         {
           id,
@@ -477,7 +599,7 @@ const overlay = (
   }
   if (name === "land_price") {
     return {
-      sources: { [id]: vectorSource(name, tileset, 8, 14, LAND_PRICE) },
+      sources: { [id]: vectorSource(tileset, 8, 14, LAND_PRICE) },
       layers: [
         {
           id,
@@ -514,7 +636,7 @@ const overlay = (
     };
   }
   return {
-    sources: { [id]: vectorSource(name, tileset, 9, 13, MESH) },
+    sources: { [id]: vectorSource(tileset, 9, 13, MESH) },
     layers: [
       {
         id,
@@ -553,9 +675,12 @@ const overlay = (
  * the name from zoom 12, public buildings with the poi icon of their group from zoom 14.
  * With the poi layer shown, it draws the public buildings, so only the stations are drawn here
  */
-const landmarkLayers = (flavor: "light" | "dark", withPoi: boolean): LayerSpecification[] => {
+const landmarkLayers = (
+  flavor: "light" | "dark",
+  withPoi: boolean,
+  halo: string,
+): LayerSpecification[] => {
   const colors = namedFlavor(flavor);
-  const halo = colors.earth;
   const common = { type: "symbol", source: "queria-landmark", "source-layer": "landmark" } as const;
   return [
     ...(withPoi
@@ -622,19 +747,24 @@ const photoSource: SourceSpecification = {
 const photoLayer: LayerSpecification = { id: "photo", type: "raster", source: "photo" };
 
 /**
- * Theme style. overlays go under labels, over roads and buildings.
+ * Theme style. Overlays go under labels, over roads and buildings. The minimal themes, made to put data on, draw
+ * only the parts of the basemap that names lists.
  * Throws if the basemap, boundaries or overlay tilesets are missing
  */
 export const mapStyle = (
   theme: Theme,
-  tilesets: ReadonlyMap<string, Tileset>,
-  overlays: readonly Overlay[] = [],
+  tilesets: ReadonlyMap<string, StyleTileset>,
+  names: readonly LayerName[] = [],
   poiGroups: readonly PoiGroup[] = [],
 ): StyleSpecification => {
   const basemap = tilesets.get("basemap");
   const boundaries = tilesets.get("boundaries");
   if (!basemap || !boundaries) throw new Error("basemap or boundaries is missing");
-  const flavor = theme === "photo" ? "dark" : theme;
+  const flavor = theme === "light" || theme === "minimal-light" ? "light" : "dark";
+  const minimal = theme.startsWith("minimal-");
+  const photo = theme === "photo" || theme === "minimal-photo";
+  const shows = (part: BaseLayer): boolean => !minimal || names.includes(part);
+  const overlays = names.filter(isOverlay);
   const extra = overlays.map((name) => overlay(name, tilesets, poiGroups));
   const withPoi = overlays.includes("poi");
   // Until the landmark tileset is built, the basemap's own stations and public buildings stay
@@ -646,18 +776,31 @@ export const mapStyle = (
     : landmark
       ? ["!", ["in", ["get", "kind"], ["literal", [...BASEMAP_POIS_REPLACED]]]]
       : null;
-  const base: LayerSpecification[] = layers("protomaps", namedFlavor(flavor), {
+  const colors = !minimal
+    ? namedFlavor(flavor)
+    : photo
+      ? MINIMAL_COLORS.photo
+      : MINIMAL_COLORS[flavor];
+  const base: LayerSpecification[] = layers("protomaps", colors, {
     lang: "ja",
-    labelsOnly: theme === "photo",
-  }).map((l) =>
-    dropped && l.type === "symbol" && l["source-layer"] === "pois"
-      ? { ...l, filter: ["all", l.filter ?? true, dropped] as FilterSpecification }
-      : l,
+    labelsOnly: photo,
+  })
+    .filter((l) => {
+      const part = BASE_LAYERS.find((name) => BASE_PARTS[name].test(l.id));
+      return part ? shows(part) : !(minimal && MINIMAL_DROPPED.test(l.id));
+    })
+    .map((l) =>
+      dropped && l.type === "symbol" && l["source-layer"] === "pois"
+        ? { ...l, filter: ["all", l.filter ?? true, dropped] as FilterSpecification }
+        : l,
+    );
+  const landmarks = (landmark ? landmarkLayers(flavor, withPoi, colors.earth) : []).filter((l) =>
+    shows(l.id === "queria-landmark-station" ? "railway" : "landmark"),
   );
-  const landmarks = landmark ? landmarkLayers(flavor, withPoi) : [];
   // Buildings with their GERS ID (main.py's building tileset) from zoom 14, drawn as the basemap draws its own.
   // Until the tileset is built, the basemap's own buildings stay at every zoom
-  const building = tilesets.get("building");
+  const building = shows("building") ? tilesets.get("building") : undefined;
+  const parcel = minimal ? undefined : tilesets.get("parcel");
   const shapes = base
     .filter((l) => l.type !== "symbol")
     .flatMap((l): LayerSpecification[] =>
@@ -686,47 +829,43 @@ export const mapStyle = (
           ]
         : `${ORIGIN}/v1/sprites/${flavor}`,
     // Index of extents [west, south, east, north] by prefecture/municipality code. Used to fit the map
-    metadata: { "queria:bbox": `${ORIGIN}/v1/extents.json` },
+    // The legends of the overlays drawn, for the client to show
+    metadata: {
+      "queria:bbox": `${ORIGIN}/v1/extents.json`,
+      "queria:legends": overlays.flatMap((name) => legendOf(name) ?? []),
+    },
     sources: {
-      protomaps: {
-        type: "vector",
-        tiles: tiles("basemap", basemap),
-        maxzoom: BASEMAP_MAXZOOM,
-        attribution: OSM,
-      },
-      ...(theme === "photo" ? { photo: photoSource } : {}),
-      ...(landmark ? { "queria-landmark": vectorSource("landmark", landmark, 12, 16, POI) } : {}),
+      protomaps: vectorSource(basemap, undefined, BASEMAP_MAXZOOM, OSM),
+      ...(photo ? { photo: photoSource } : {}),
+      ...(landmarks.length > 0 && landmark
+        ? { "queria-landmark": vectorSource(landmark, 12, 16, POI) }
+        : {}),
       ...(building
         ? {
-            "queria-building": vectorSource(
-              "building",
-              building,
-              BUILDING_MINZOOM,
-              16,
-              `${OVERTURE}, ${OSM}`,
-            ),
+            "queria-building": vectorSource(building, BUILDING_MINZOOM, 16, `${OVERTURE}, ${OSM}`),
+          }
+        : {}),
+      ...(parcel
+        ? {
+            "queria-parcel": vectorSource(parcel, PARCEL_ZOOM, PARCEL_ZOOM, REGISTRY),
           }
         : {}),
       ...Object.fromEntries(
         Object.entries(BOUNDARY_ZOOMS).map(([area, [minzoom, maxzoom]]) => [
           `queria-${area}`,
-          {
-            type: "vector",
-            tiles: tiles("boundaries", boundaries),
-            minzoom,
-            maxzoom,
-            attribution: BOUNDARIES,
-          },
+          vectorSource(boundaries, minzoom, maxzoom, BOUNDARIES),
         ]),
       ),
       ...Object.fromEntries(extra.flatMap((o) => Object.entries(o.sources))),
     },
     layers: [
-      ...(theme === "photo" ? [photoLayer] : []),
+      ...(photo ? [photoLayer] : []),
       ...shapes,
+      ...(parcel ? parcelLayers(flavor) : []),
       // Every overlay's shapes go under every overlay's labels, so a later overlay does not cover the poi names
       ...extra.flatMap((o) => o.layers).filter((l) => l.type !== "symbol"),
       ...extra.flatMap((o) => o.layers).filter((l) => l.type === "symbol"),
+      DATA_SLOT,
       // Labels placed last are placed first: public buildings go before the basemap's road and point labels and
       // after its place names, and stations before everything, as on Japanese maps
       ...base.filter((l) => l.type === "symbol" && !l.id.startsWith("places_")),
@@ -734,5 +873,47 @@ export const mapStyle = (
       ...base.filter((l) => l.type === "symbol" && l.id.startsWith("places_")),
       ...landmarks.filter((l) => l.id === "queria-landmark-station"),
     ],
+  };
+};
+
+const legendOf = (name: Overlay): Legend | null => (name === "poi" ? null : LEGENDS[name]);
+
+/**
+ * What ?layers= takes: the parts of the basemap by name, and the public data by table, with its short name. The
+ * description, columns and license of a table are in its dataset on queria.io, so they are not repeated here
+ */
+export const LAYERS = {
+  base: BASE_LAYERS,
+  data: OVERLAYS.map((name) => ({ table: TABLES[name], name, legend: legendOf(name) })),
+};
+
+/** The tileset an overlay is drawn from */
+export const overlayTileset = (name: Overlay): string =>
+  isDatasetLayer(name) ? DATASET_LAYERS[name][0] : name;
+
+/**
+ * Style of one overlay alone, with its tiles read from `source` (for clients that bring their own tile source,
+ * such as ArcGIS's VectorTileServer). Throws if the tileset is missing
+ */
+export const overlayStyle = (
+  name: Overlay,
+  tilesets: ReadonlyMap<string, StyleTileset>,
+  source: SourceSpecification,
+): StyleSpecification => {
+  const { sources, layers } = overlay(name, tilesets, []);
+  const attribution = Object.values(sources)
+    .flatMap((s) => ("attribution" in s && s.attribution ? [s.attribution] : []))
+    .join(", ");
+  return {
+    version: 8,
+    glyphs: `${ORIGIN}/v1/fonts/{fontstack}/{range}.pbf`,
+    // One sprite, as ArcGIS reads no sprite list: the poi icons lose their "poi:" prefix
+    sprite: `${ORIGIN}/v1/sprites/poi`,
+    sources: {
+      esri: { ...source, ...(attribution ? { attribution } : {}) } as SourceSpecification,
+    },
+    layers: (
+      JSON.parse(JSON.stringify(layers).replaceAll('"poi:"', '""')) as LayerSpecification[]
+    ).map((l) => ({ ...l, source: "esri" }) as LayerSpecification),
   };
 };

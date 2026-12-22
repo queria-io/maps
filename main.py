@@ -6,30 +6,43 @@
 3. zoning, land_price, mesh_250m, poi: make tiles of public data to overlay on the map, from Queria's mlit, reinfolib, area_profile and places
 4. <dataset>_<schema> (nlftp_hazard and so on): make one tileset of a schema of a Queria dataset, a layer per table
 5. geocoder_coverage: how far the geocoder resolves the land number of each parcel of the land registry map,
-      by municipality and small area (shares) and by parcel (shapes and the points the geocoder returns)
-6. Put the tilesets in data/assets/<sha256>, list them in data/tiles.jsonl and make a table with dbt
+      by municipality and small area (shares) and by geocoded point
+6. parcel and building: make zoom-8 section archives and a PMTiles archive that indexes them
+7. Put the archives in data/assets/<sha256>, list them in data/tiles.jsonl and data/tile_sections.jsonl, and build the tables with dbt
 
 Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missing).
 """
 
+import argparse
 import hashlib
+import inspect
 import json
 import logging
+import math
 import os
 import shutil
 import subprocess
 import urllib.request
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import duckdb
 from dbt.cli.main import dbtRunner
+
+from section_archive import has_tiles, write_section_archive
+from section_inputs import source_index
 
 DATA = Path("data")
 PROTOMAPS = "https://build.protomaps.com"
 # South to Okinotorishima, east to Minamitorishima. Sea tiles have no content, so a wide extent adds almost nothing
 BBOX = "122.5,20.2,154.1,45.7"
 BASEMAP_MAXZOOM = 14
+CELL_ZOOM = 8
+CELL_COUNT = 1 << CELL_ZOOM
+MERCATOR_MAX_LAT = math.degrees(math.atan(math.sinh(math.pi)))
+TIPPECANOE_NO_DATA = 110
 QUERIA = "https://data.queria.io/datasets/queria"
 # Layer name, table, area code column, zoom range
 BOUNDARIES = (
@@ -147,11 +160,11 @@ OVERLAYS = (
                     ('elementary_school', 'middle_school', 'high_school', 'museum') THEN 2
                 ELSE 3
             END AS rank,
-            ST_Point(lng, lat) AS geometry
-        FROM places.main.place
+            ST_Point(longitude, latitude) AS geometry
+        FROM places.search.places
         WHERE (kind = 'station' OR primary_type IN ({", ".join(map(repr, LANDMARK_TYPES))}))
             AND (primary_type <> 'government_office' OR source = 'public' OR wikidata_id IS NOT NULL)
-            AND regexp_matches(name, '[\\p{{Han}}\\p{{Hiragana}}\\p{{Katakana}}]') AND lng IS NOT NULL
+            AND regexp_matches(name, '[\\p{{Han}}\\p{{Hiragana}}\\p{{Katakana}}]') AND longitude IS NOT NULL
         ORDER BY rank, coalesce(importance, 0) DESC, id""",
         12, 16, ["-r1", "--drop-densest-as-needed", "-j", json.dumps({"landmark": [
             "any", [">=", "$zoom", 15], ["all", [">=", "$zoom", 14], ["<=", "rank", 2]], ["==", "rank", 1],
@@ -278,7 +291,7 @@ COVERAGE_ATTRIBUTION = (
     '<a href="https://queria.io/datasets/queria/geocoder_coverage">Queria Geocoder</a> '
     '<a href="https://www.moj.go.jp/MINJI/minji05_00494.html">Land registry map data (Ministry of Justice)</a>'
 )
-# Layer, zoom range, extra tippecanoe arguments, SQL. Areas keep their shapes; parcels only from zoom 14
+# Layer, zoom range, extra tippecanoe arguments, SQL
 COVERAGE_LAYERS = (
     (
         "city", 4, 9, AREAS,
@@ -299,32 +312,19 @@ COVERAGE_LAYERS = (
         JOIN e_stat.boundary.small_area_boundaries USING (key_code)""",
     ),
     (
-        # The parcels with a shape: those of the public coordinate maps, and the estimated positions.
-        # The parcels filled from municipal maps have only their points (the point layer)
-        "parcel", 14, 14, ["--no-tile-size-limit", "--no-simplification-of-shared-nodes"],
-        """SELECT c.land_number, c.coverage, c.point_source, c.reason,
-            ST_Force2D(ST_Multi(ST_CollectionExtract(coalesce(e.geometry, g.geometry), 3))) AS geometry
-        FROM geocoder_coverage.address.parcel_coverages c
-        LEFT JOIN geospatial.cadastral_maps.parcels g
-            ON g.city_code = c.city_code AND g.file = c.file AND g.parcel_id = c.fude_id
-        LEFT JOIN estimated_parcels.cadastral_maps.parcels e
-            ON e.city_code = c.city_code AND e.file = c.file AND e.parcel_id = c.fude_id
-        WHERE coalesce(e.geometry, g.geometry) IS NOT NULL""",
-    ),
-    (
         "point", 14, 14, ["--no-tile-size-limit", "-r1"],
         """SELECT land_number, coverage, point_source, ST_Point(longitude, latitude) AS geometry
         FROM geocoder_coverage.address.parcel_coverages WHERE longitude IS NOT NULL""",
     ),
 )  # fmt: skip
-COVERAGE_DATASETS = ("geocoder_coverage", "geospatial", "estimated_parcels", "nlftp", "e_stat")
+COVERAGE_DATASETS = ("geocoder_coverage", "nlftp", "e_stat")
 
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 logger = logging.getLogger("maps")
 
 
-def run(*args: str) -> None:
-    subprocess.run(args, check=True)
+def run(*args: str, cwd: Path | None = None) -> None:
+    subprocess.run(args, check=True, cwd=cwd)
 
 
 def exists(url: str) -> bool:
@@ -518,13 +518,30 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def store(name: str, path: Path, info: dict) -> dict:
-    """Put the tileset in assets and return one tilesets.tilesets row"""
+def store_asset(path: Path) -> tuple[str, int]:
     run("pmtiles", "verify", str(path))
     digest = sha256(path)
     target = DATA / "assets" / digest
     shutil.move(path, target)
-    return {"name": name, "sha256": digest, "bytes": target.stat().st_size, **info}
+    return digest, target.stat().st_size
+
+
+def store(name: str, path: Path, info: dict) -> dict:
+    digest, size = store_asset(path)
+    return {"name": name, "sha256": digest, "bytes": size, **info}
+
+
+def store_section(name: str, section: str, path: Path) -> dict:
+    digest, size = store_asset(path)
+    return {"name": name, "section": section, "sha256": digest, "bytes": size}
+
+
+def store_section_archive(name: str, sections: list[dict], sources: list[str]) -> dict:
+    with TemporaryDirectory(prefix=f"{name}-index-", dir=DATA) as work:
+        path = Path(work) / f"{name}.pmtiles"
+        write_section_archive(path, {r["section"]: r["sha256"] for r in sections}, DATA / "assets", f"{QUERIA}/maps/assets")
+        info = {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": sources}
+        return store(name, path, info)
 
 
 def dbt_build() -> None:
@@ -534,23 +551,124 @@ def dbt_build() -> None:
             raise SystemExit(f"dbt {args[0]} failed")
 
 
-def published(only: set[str]) -> list[dict]:
-    """The rows of the published version for the tilesets not built this time, and its extents in data/extents.csv.
-    Their files are already assets of the dataset, so fdl push does not upload them again"""
-    con = duckdb.connect()
-    con.sql("INSTALL ducklake; INSTALL httpfs")
-    con.sql(f"ATTACH 'ducklake:{QUERIA}/maps/metadata.db' AS maps (READ_ONLY)")
-    schemas = {r[0] for r in con.sql("SELECT schema_name FROM duckdb_schemas() WHERE database_name = 'maps'").fetchall()}
-    # Versions before the tables were renamed hold main.tiles and main.extents
-    tiles, extents = ("tilesets.tilesets", "tilesets.extents") if "tilesets" in schemas else ("main.tiles", "main.extents")
-    if "boundaries" not in only:
-        con.sql(f"COPY (SELECT code, west, south, east, north FROM maps.{extents} ORDER BY code) TO '{DATA / 'extents.csv'}' (HEADER)")
-    rows = con.sql(f"SELECT name, sha256, bytes, CAST(source_date AS VARCHAR), source_urls FROM maps.{tiles} ORDER BY name")
-    return [
-        {"name": n, "sha256": h, "bytes": b, "source_date": d, "source_urls": u}
-        for n, h, b, d, u in rows.fetchall()
-        if n not in only
-    ]
+def published(only: set[str]) -> tuple[list[dict], list[dict]]:
+    """Read all published sections and keep the other tilesets."""
+    with duckdb.connect() as con:
+        con.sql("INSTALL ducklake; INSTALL httpfs")
+        con.sql(f"ATTACH 'ducklake:{QUERIA}/maps/metadata.db' AS maps (READ_ONLY)")
+        tables = set(con.sql("SELECT table_schema, table_name FROM information_schema.tables WHERE table_catalog = 'maps'").fetchall())
+        # Versions before the tables were renamed hold main.tiles and main.extents.
+        tiles, extents = (
+            ("tilesets.tilesets", "tilesets.extents") if ("tilesets", "tilesets") in tables else ("main.tiles", "main.extents")
+        )
+        if "part" in con.table(f"maps.{tiles}").columns:
+            split = {r[0] for r in con.sql(f"SELECT DISTINCT name FROM maps.{tiles} WHERE part IS NOT NULL").fetchall()}
+            if split - only:
+                raise SystemExit(f"Build these tilesets to generate their section indexes: {', '.join(sorted(split - only))}")
+        if "boundaries" not in only:
+            con.execute(f"COPY (SELECT code, west, south, east, north FROM maps.{extents} ORDER BY code) TO ? (HEADER)",
+                        [str(DATA / "extents.csv")])
+        rows = con.sql(f"SELECT name, sha256, bytes, CAST(source_date AS VARCHAR), source_urls FROM maps.{tiles}")
+        tilesets = [
+            {"name": n, "sha256": h, "bytes": b, "source_date": d, "source_urls": u}
+            for n, h, b, d, u in rows.fetchall() if n not in only
+        ]
+        sections = []
+        if ("tilesets", "tileset_sections") in tables:
+            table = con.table("maps.tilesets.tileset_sections")
+            digest = "input_digest" if "input_digest" in table.columns else "NULL"
+            rows = table.project(f"name, section, sha256, bytes, {digest}")
+            sections = [
+                {"name": n, "section": s, "sha256": h, "bytes": b, "input_digest": d}
+                for n, s, h, b, d in rows.fetchall()
+            ]
+    return tilesets, sections
+
+
+def cell_bounds(x: int, y: int) -> tuple[float, float, float, float]:
+    """Return a zoom-8 section's west, south, east and north edges in degrees."""
+
+    def latitude(row: int) -> float:
+        return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * row / CELL_COUNT))))
+
+    return 360 * x / CELL_COUNT - 180, latitude(y + 1), 360 * (x + 1) / CELL_COUNT - 180, latitude(y)
+
+
+def tile_xy(lon: float, lat: float) -> tuple[int, int]:
+    lat = math.radians(max(-MERCATOR_MAX_LAT, min(MERCATOR_MAX_LAT, lat)))
+    x = math.floor((lon + 180) / 360 * CELL_COUNT)
+    y = math.floor((1 - math.asinh(math.tan(lat)) / math.pi) * CELL_COUNT / 2)
+    return max(0, min(CELL_COUNT - 1, x)), max(0, min(CELL_COUNT - 1, y))
+
+
+def section_cells(con: duckdb.DuckDBPyConnection) -> dict[tuple[int, int], tuple[str, ...]]:
+    """List candidate sections and the municipalities that overlap each one."""
+    path = DATA / "extents.csv"
+    if path.is_file():
+        extent_rows = con.execute(
+            "SELECT code, west, south, east, north FROM read_csv(?, types = {'code': 'VARCHAR'})", [str(path)]
+        ).fetchall()
+    else:
+        con.sql("INSTALL ducklake; INSTALL httpfs")
+        con.sql(f"ATTACH 'ducklake:{QUERIA}/maps/metadata.db' AS maps (READ_ONLY)")
+        try:
+            tables = con.sql("SELECT table_schema FROM information_schema.tables WHERE table_catalog = 'maps' AND table_name = 'extents'").fetchall()
+            schema = "tilesets" if ("tilesets",) in tables else "main"
+            extent_rows = con.sql(f"SELECT code, west, south, east, north FROM maps.{schema}.extents").fetchall()
+        finally:
+            con.sql("DETACH maps")
+    cells: dict[tuple[int, int], set[str]] = {}
+    for code, west, south, east, north in extent_rows:
+        if code is None or len(code) != 5 or not code.isascii() or not code.isdecimal():
+            continue
+        if any(value is None or not math.isfinite(value) for value in (west, south, east, north)):
+            continue
+        left, top = tile_xy(west, north)
+        right, bottom = tile_xy(east, south)
+        for x in range(left, right + 1):
+            for y in range(top, bottom + 1):
+                cells.setdefault((x, y), set()).add(code)
+    return {cell: tuple(sorted(codes)) for cell, codes in sorted(cells.items())}
+
+
+def open_sections(con: duckdb.DuckDBPyConnection, datasets: tuple[str, ...]) -> None:
+    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+    con.sql("SET geometry_always_xy = true")
+    for dataset in datasets:
+        con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
+
+
+def build_section(
+    con: duckdb.DuckDBPyConnection,
+    sql: str,
+    name: str,
+    x: int,
+    y: int,
+    work_dir: Path,
+) -> Path | None:
+    bbox = ",".join(map(str, cell_bounds(x, y)))
+    fgb = work_dir / "source.fgb"
+    # Sort the local input so parallel source reads do not change the PMTiles bytes.
+    (count,), = con.execute(f"""
+        COPY (SELECT * FROM ({sql}) WHERE geometry && ST_MakeEnvelope({bbox}) ORDER BY ALL)
+        TO ? (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326',
+              GEOMETRY_TYPE 'MULTIPOLYGON', LAYER_CREATION_OPTIONS ('SPATIAL_INDEX=NO'))
+    """, [str(fgb)]).fetchall()
+    if count == 0:
+        fgb.unlink(missing_ok=True)
+        return None
+    return SECTION_BUILDERS[name](fgb, work_dir, bbox)
+
+
+def tippecanoe_cell(work_dir: Path, bbox: str, *args: str) -> bool:
+    # PMTiles metadata records the command line. Relative paths keep it independent of scratch names.
+    command = ("tippecanoe", "--temporary-directory=.", f"--clip-bounding-box={bbox}", *args)
+    result = subprocess.run(command, cwd=work_dir)
+    # A cell covered by the bounding box may contain no geometry after clipping.
+    if result.returncode == TIPPECANOE_NO_DATA:
+        return False
+    result.check_returncode()
+    return True
 
 
 # Buildings of Overture (OpenStreetMap, Microsoft ML Buildings and others) with their GERS ID, which every style draws.
@@ -565,51 +683,278 @@ BUILDING_ATTRIBUTION = (
 )
 
 
-def buildings() -> tuple[Path, dict]:
-    """Make the tileset of buildings with their GERS ID"""
-    con = duckdb.connect()
-    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
-    con.sql(f"ATTACH 'ducklake:{QUERIA}/overturemaps/metadata.db' AS overturemaps (READ_ONLY)")
-    con.sql("SET geometry_always_xy = true")
-    logger.info("building: overturemaps.buildings.building")
-    # FlatGeobuf, as GeoJSON of fifty million buildings takes many times the space. In the table's order
-    fgb = DATA / "building.fgb"
-    con.sql(f"COPY ({BUILDING_SQL}) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE 'MULTIPOLYGON')")
-    parts = [DATA / "building.0.pmtiles", DATA / "building.1.pmtiles"]
+def building_section_sql(bounds: tuple[float, float, float, float]) -> str:
+    # The bounding-box operator on the source GEOMETRY column can be pushed into the DuckLake scan.
+    bbox = ",".join(map(str, bounds))
+    return f"{BUILDING_SQL} AND geometry && ST_MakeEnvelope({bbox})"
+
+
+def building_cell(fgb: Path, work_dir: Path, bbox: str) -> Path | None:
     # Every building is kept at every zoom: no size limit, no dropping
-    common = [*OVERLAY_TIPPECANOE, "--no-tile-size-limit", "-Theight:int", "-l", "building", str(fgb)]
-    run("tippecanoe", "-o", str(parts[0]), "-Z14", "-z15", "-xid", *common)
-    run("tippecanoe", "-o", str(parts[1]), "-Z16", "-z16", *common)
+    common = [*OVERLAY_TIPPECANOE, "--no-tile-size-limit", "-Theight:int", "-l", "building", fgb.name]
+    parts = [
+        filename
+        for filename, options in (
+            ("low.pmtiles", ["-Z14", "-z15", "-xid"]),
+            ("high.pmtiles", ["-Z16", "-z16"]),
+        )
+        if tippecanoe_cell(work_dir, bbox, "-o", filename, *options, *common) and has_tiles(work_dir / filename)
+    ]
     fgb.unlink()
-    out = DATA / "building.pmtiles"
+    if not parts:
+        return None
     run(
         "tile-join", "--force", "-q", "--no-tile-size-limit", "-n", "building", "-N", "",
-        "-A", BUILDING_ATTRIBUTION, "-o", str(out), *map(str, parts),
+        "-A", BUILDING_ATTRIBUTION, "-o", "building.pmtiles", *parts, cwd=work_dir,
     )  # fmt: skip
-    for part in parts:
-        part.unlink()
-    return out, {
-        "source_date": datetime.now(timezone.utc).date().isoformat(),
-        "source_urls": ["https://queria.io/datasets/queria/overturemaps"],
+    return work_dir / "building.pmtiles"
+
+
+# Parcels of the land registry maps with the ID of the Address Base Registry: the street address code (13 digits) and
+# the land ID (15 digits), as in geocoder's address.parcels. The shapes come from public coordinate maps or
+# estimated positions of maps in local coordinates (estimated is then true). A parcel may have no registry ID.
+PARCEL_SQL = """SELECT p.street_address_code || p.land_id AS id, c.land_number, e.geometry IS NOT NULL AS estimated,
+    c.coverage, c.point_source, c.reason,
+    ST_Force2D(ST_Multi(ST_CollectionExtract(coalesce(e.geometry, g.geometry), 3))) AS geometry
+FROM geocoder_coverage.address.parcel_coverages c
+LEFT JOIN geospatial.cadastral_maps.parcels g
+    ON g.city_code IN ({city_codes}) AND g.city_code = c.city_code AND g.file = c.file AND g.parcel_id = c.fude_id
+LEFT JOIN estimated_parcels.cadastral_maps.parcels e
+    ON e.city_code IN ({city_codes}) AND e.city_code = c.city_code AND e.file = c.file AND e.parcel_id = c.fude_id
+LEFT JOIN geocoder.address.parcels p
+    ON p.local_government_code IN ({government_codes}) AND p.local_government_code = c.local_government_code
+    AND p.street_address_id = c.street_address_id
+    AND p.land_number = c.land_number
+WHERE c.city_code IN ({city_codes}) AND coalesce(e.geometry, g.geometry) IS NOT NULL"""
+PARCEL_DATASETS = ("geocoder_coverage", "geospatial", "estimated_parcels", "geocoder")
+PARCEL_ATTRIBUTION = (
+    '<a href="https://www.moj.go.jp/MINJI/minji05_00494.html">Land registry map data (Ministry of Justice)</a>, '
+    '<a href="https://www.digital.go.jp/policies/base_registry_address">Address Base Registry (Digital Agency)</a>'
+)
+
+
+def parcel_section_sql(codes: tuple[str, ...]) -> str:
+    def government_code(code: str) -> str:
+        remainder = sum(int(digit) * weight for digit, weight in zip(code, range(6, 1, -1))) % 11
+        return code + str((11 - remainder) % 10)
+
+    city_codes = ", ".join(map(repr, codes))
+    government_codes = ", ".join(repr(government_code(code)) for code in codes)
+    # Put the code restriction on each source column to let DuckLake prune its files.
+    return PARCEL_SQL.format(city_codes=city_codes, government_codes=government_codes)
+
+
+def parcel_cell(fgb: Path, work_dir: Path, bbox: str) -> Path | None:
+    # Two extra bits of tile detail keep the coordinate resolution of zoom 16 when overzooming from 14.
+    made = tippecanoe_cell(
+        work_dir, bbox, *OVERLAY_TIPPECANOE, "--no-tile-size-limit", "--no-simplification-of-shared-nodes",
+        "-Testimated:bool", "-l", "parcel", "-n", "parcel", "-A", PARCEL_ATTRIBUTION,
+        "-o", "parcel.pmtiles", "-Z14", "-z14", "-d14", fgb.name,
+    )  # fmt: skip
+    fgb.unlink()
+    out = work_dir / "parcel.pmtiles"
+    return out if made and has_tiles(out) else None
+
+
+SECTION_BUILDERS = {"parcel": parcel_cell, "building": building_cell}
+DATASETS = {"parcel": PARCEL_DATASETS, "building": ("overturemaps",)}
+# Minutes per section, using the Tokyo/Saitama cell for both layers.
+MINUTES = {"parcel": 45, "building": 11}
+
+
+def digest(value) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def section_sql(name, codes, x, y):
+    return parcel_section_sql(codes) if name == "parcel" else building_section_sql(cell_bounds(x, y))
+
+
+@contextmanager
+def section_connection(name):
+    with TemporaryDirectory(prefix=f"{name}-duckdb-", dir=DATA) as spill:
+        with duckdb.connect(config={"temp_directory": spill}) as con:
+            open_sections(con, DATASETS[name])
+            yield con
+
+
+def input_digests(con, name, cells):
+    sources = source_index(con, name)
+    # Include the actual command definitions (including tile-join) and their global arguments.
+    recipe = digest([
+        subprocess.check_output(["tippecanoe", "--version"], stderr=subprocess.STDOUT, text=True).strip(),
+        duckdb.__version__, OVERLAY_TIPPECANOE, TIPPECANOE_NO_DATA,
+        PARCEL_ATTRIBUTION if name == "parcel" else BUILDING_ATTRIBUTION,
+        *map(inspect.getsource, (build_section, tippecanoe_cell, SECTION_BUILDERS[name], has_tiles)),
+    ])
+    return {
+        section: digest([name, section, cell_bounds(x, y), codes if name == "parcel" else (),
+                         sources(codes), section_sql(name, codes, x, y), recipe])
+        for section, (x, y, codes) in cells.items()
     }
 
 
+def candidates():
+    with duckdb.connect() as con:
+        return {f"{CELL_ZOOM}/{x}/{y}": (x, y, codes) for (x, y), codes in section_cells(con).items()}
+
+
+def plan(names, cells, published_sections, force):
+    previous = {(r["name"], r["section"]): r for r in published_sections}
+    keep, jobs = [], []
+    for name in sorted(names):
+        with section_connection(name) as con:
+            inputs = input_digests(con, name, cells)
+        changed = []
+        for section, value in inputs.items():
+            row = previous.get((name, section))
+            if not force and row and row["input_digest"] == value:
+                keep.append(row)
+            else:
+                changed.append((section, value))
+        size = 300 // MINUTES[name]
+        for offset in range(0, len(changed), size):
+            batch = dict(changed[offset:offset + size])
+            jobs.append({"name": name, "sections": " ".join(batch), "key": digest(batch),
+                         "minutes": len(batch) * MINUTES[name]})
+    return keep, jobs
+
+
+def build_batch(job, cells):
+    name = job["name"]
+    selected = {key: cells[key] for key in job["sections"].split()}
+    with section_connection(name) as con:
+        inputs = input_digests(con, name, selected)
+        if job.get("key") and digest(inputs) != job["key"]:
+            raise ValueError(f"{name}: inputs changed since planning")
+        rows, empty = [], []
+        for section, (x, y, codes) in selected.items():
+            logger.info("%s: %s", name, section)
+            with TemporaryDirectory(prefix=f"{name}-", dir=DATA) as work:
+                out = build_section(con, section_sql(name, codes, x, y), name, x, y, Path(work))
+                if out is not None:
+                    rows.append({**store_section(name, section, out), "input_digest": inputs[section]})
+                else:
+                    empty.append(section)
+        return {"inputs": inputs, "rows": rows, "empty": empty}
+
+
+def collect(job, directory):
+    result = json.loads((directory / "result.json").read_text())
+    inputs = result["inputs"]
+    if digest(inputs) != job["key"] or set(inputs) != set(job["sections"].split()):
+        raise ValueError("Section inputs do not match the plan")
+    # Every requested section has an input digest, even when clipping produced no tiles.
+    seen = set(result["empty"])
+    for row in result["rows"]:
+        section = row["section"]
+        if row["name"] != job["name"] or section in seen or inputs.get(section) != row["input_digest"]:
+            raise ValueError(f"Unexpected section: {section}")
+        seen.add(section)
+        key = row["sha256"]
+        if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
+            raise ValueError("Invalid asset name")
+        path = directory / "assets" / key
+        target = DATA / "assets" / key
+        if path.exists():
+            path.replace(target)
+        if target.stat().st_size != row["bytes"] or sha256(target) != key:
+            raise ValueError(f"Invalid section asset: {section}")
+    if seen != set(inputs):
+        raise ValueError("Incomplete section results")
+    return result["rows"]
+
+
+def download(job, token):
+    with TemporaryDirectory(dir=DATA) as work:
+        subprocess.run([
+            "gh", "run", "download", os.environ["GITHUB_RUN_ID"], "--repo", os.environ["GITHUB_REPOSITORY"],
+            "--name", f"maps-{job['key']}", "--dir", work,
+        ], check=True, env={**os.environ, "GH_TOKEN": token})
+        return collect(job, Path(work))
+
+
 def main() -> None:
+    token = os.environ.pop("MAPS_ARTIFACT_TOKEN", "")
+    parser = argparse.ArgumentParser()
+    command = parser.add_mutually_exclusive_group()
+    command.add_argument("--plan", action="store_true")
+    command.add_argument("--sections", help="Space-separated zoom-8 cells for one MAPS_TILESETS name")
+    command.add_argument("--assemble", type=Path, help="Directory containing maps-<key> artifact directories")
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--key", help="Expected batch digest for --sections")
+    args = parser.parse_args()
+    mode = os.environ.get("SYNC_MODE", "")
+    remote = mode.startswith("maps-assemble:")
+    if remote:
+        if not token:
+            raise ValueError("Missing artifact download credentials")
+        _, names, force, expected = mode.split(":")
+        args.force = force == "1"
+        only = set(names.split(","))
+    else:
+        only = set(os.environ.get("MAPS_TILESETS", "").split())
     (DATA / "assets").mkdir(parents=True, exist_ok=True)
     makers = [
         ("basemap", basemap), ("boundaries", boundaries),
         *((o[0], overlay(*o)) for o in OVERLAYS), *((t[0], dataset_tileset(*t)) for t in DATASET_TILESETS),
-        ("geocoder_coverage", geocoder_coverage), ("building", buildings),
+        ("geocoder_coverage", geocoder_coverage),
     ]  # fmt: skip
-    # MAPS_TILESETS="geocoder_coverage ..." builds only those tilesets and keeps the others as published
-    only = set(os.environ.get("MAPS_TILESETS", "").split())
-    unknown = only - {name for name, _ in makers}
+    unknown = only - ({name for name, _ in makers} | DATASETS.keys())
     if unknown:
-        raise SystemExit(f"MAPS_TILESETS names no tileset: {', '.join(sorted(unknown))}")
-    kept = published(only) if only else []
-    rows = sorted(kept + [store(name, *make()) for name, make in makers if not only or name in only], key=lambda r: r["name"])
+        parser.error(f"Unknown tilesets: {sorted(unknown)}")
+    if remote or args.plan or args.assemble or args.sections is not None:
+        if not only or only - DATASETS.keys():
+            parser.error("Set MAPS_TILESETS to parcel, building or both")
+    if args.sections is not None:
+        if len(only) != 1 or not args.sections.split():
+            parser.error("Select one tileset and at least one section")
+        job = {"name": only.pop(), "sections": args.sections, "key": args.key}
+        result = build_batch(job, candidates())
+        (DATA / "result.json").write_text(json.dumps(result))
+        return
+
+    selected = only & DATASETS.keys() if only else set(DATASETS)
+    rebuilding = only or ({name for name, _ in makers} | DATASETS.keys())
+    rows, previous = published(rebuilding)
+    rows.extend(store(name, *make()) for name, make in makers if not only or name in only)
+    cells = candidates() if selected else {}
+    if selected and not cells:
+        raise ValueError("No municipality extents found")
+    kept, jobs = plan(selected, cells, previous, args.force)
+    signature = digest([jobs, kept])
+    if args.plan:
+        # A shrinking candidate set can require publication even without a build job.
+        removed = not jobs and len(kept) < sum(row["name"] in selected for row in previous)
+        mode = f"maps-assemble:{','.join(sorted(selected))}:{int(args.force)}:{signature}"
+        matrix = json.dumps({"include": jobs}, separators=(",", ":"))
+        print(matrix)
+        if output := os.environ.get("GITHUB_OUTPUT"):
+            with open(output, "a") as stream:
+                print(f"matrix={matrix}", f"count={len(jobs)}", f"mode={mode}",
+                      f"removed={int(removed)}", sep="\n", file=stream)
+        return
+    if remote and signature != expected:
+        raise ValueError("Plan changed before publication. Start a new run.")
+    sections = [r for r in previous if r["name"] not in rebuilding] + kept
+    for job in jobs:
+        if remote:
+            sections.extend(download(job, token))
+        elif args.assemble:
+            sections.extend(collect(job, args.assemble / f"maps-{job['key']}"))
+        else:
+            sections.extend(build_batch(job, cells)["rows"])
+    for name in selected:
+        built = [r for r in sections if r["name"] == name]
+        if built:
+            sources = [f"https://queria.io/datasets/queria/{d}" for d in DATASETS[name]]
+            rows.append(store_section_archive(name, built, sources))
+    rows.sort(key=lambda row: row["name"])
+    sections.sort(key=lambda row: (row["name"], row["section"]))
     (DATA / "tiles.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-    dbt_build()
+    (DATA / "tile_sections.jsonl").write_text("".join(json.dumps(r) + "\n" for r in sections))
+    if not args.assemble:
+        dbt_build()
 
 
 if __name__ == "__main__":
