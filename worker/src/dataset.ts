@@ -1,17 +1,17 @@
-// Home of the tilesets. Reads tilesets.tilesets (name and asset sha256 per tileset) of the version that
+// Home of the tilesets. Reads tilesets.tilesets (name and asset sha256) of the version that
 // refs/heads/main of Queria's maps dataset points to, and reads PMTiles from assets by HTTP Range.
 // When the tiles are rebuilt and main advances, it points to the new tileset without a deploy
 import {
+  follow,
   type HttpOptions,
   httpStore,
   NotFoundError,
   openParquet,
-  openRef,
   readRows,
   type Store,
   tableFiles,
 } from "@queria-io/fdl";
-import type { Source } from "pmtiles";
+import { type RangeCache } from "./api/dataset";
 
 export const TILES_TABLE = "tilesets.tilesets";
 export const EXTENTS_TABLE = "tilesets.extents";
@@ -26,11 +26,18 @@ export type Extents = Record<string, [number, number, number, number]>;
 
 export { NotFoundError };
 
-/** One row of tilesets.tilesets */
 export type Tileset = { name: string; sha256: string };
 
-/** Cache for ranges read. Assets are named by content sha256, so range contents never change */
-export type RangeCache = Pick<Cache, "match" | "put">;
+const SECTION_ZOOM = 8;
+
+/** The zoom-8 section of a valid XYZ tile, if it is at or above zoom 8 */
+export const tileSection = (z: number, x: number, y: number): string | undefined =>
+  z < SECTION_ZOOM
+    ? undefined
+    : `${SECTION_ZOOM}/${x >> (z - SECTION_ZOOM)}/${y >> (z - SECTION_ZOOM)}`;
+
+export const tileTemplate = (tileset: Tileset): string =>
+  `https://maps.queria.io/v1/tiles/${tileset.name}/${tileset.sha256}/{z}/{x}/{y}.mvt`;
 
 /**
  * How to read data.queria.io. In production, via service binding to data-gateway (entrypoint Internal).
@@ -42,23 +49,7 @@ export const httpOptionsOf = (gateway?: Fetcher): HttpOptions =>
 export const storeOf = (dataset: string, options: HttpOptions): Store =>
   httpStore(`https://data.queria.io/datasets/${dataset}/`, options);
 
-/** Source that reads asset PMTiles by Range. Read ranges go in the local data center cache, so other isolates don't reread them */
-export const assetSource = (store: Store, sha256: string, cache?: RangeCache): Source => ({
-  getKey: () => sha256,
-  getBytes: async (offset, length) => {
-    const url = `https://maps.invalid/assets/${sha256}/${offset}-${length}`;
-    const hit = await cache?.match(url).catch(() => undefined);
-    if (hit) return { data: await hit.arrayBuffer() };
-    const data = await store.range(`assets/${sha256}`, offset, length);
-    await cache
-      ?.put(
-        url,
-        new Response(data.slice(0), { headers: { "Cache-Control": "public, max-age=2592000" } }),
-      )
-      .catch(() => {});
-    return { data };
-  },
-});
+export type { RangeCache };
 
 type Version = Parameters<typeof tableFiles>[0];
 
@@ -74,7 +65,7 @@ const readTilesets = async (store: Store, version: Version) => {
       readRows<Tileset>(await openParquet(store, f), { columns: ["name", "sha256"] }),
     ),
   );
-  return new Map(rows.flat().map((r) => [r.name, r]));
+  return new Map(rows.flat().map((tileset) => [tileset.name, tileset]));
 };
 
 /** Read tilesets.extents into an index by code */
@@ -93,23 +84,13 @@ const readExtents = async (store: Store, version: Version): Promise<Extents> => 
 };
 
 /**
- * Make a function that returns what `read` makes from the version main points to. Remember it per version,
- * and reread refs with waitUntil
+ * Make a function that returns what `read` makes from the version main points to. Only finished reads are
+ * remembered per version (Worker requests can only share completed reads), and refs are reread with waitUntil
  */
 const latestOf = <T>(store: Store, read: (store: Store, version: Version) => Promise<T>) => {
-  const main = openRef(store, "refs/heads/main");
-  let last: { id: string; value: Promise<T> } | undefined;
-  return async (waitUntil?: (p: Promise<unknown>) => void): Promise<T> => {
-    const v = await main.current();
-    waitUntil?.(main.refresh().catch(console.error));
-    if (last?.id === v.record.id) return last.value;
-    const value = read(store, v);
-    last = { id: v.record.id, value };
-    value.catch(() => {
-      if (last?.value === value) last = undefined;
-    });
-    return value;
-  };
+  const followed = follow(store, (v) => read(store, v));
+  return async (waitUntil?: (p: Promise<unknown>) => void): Promise<T> =>
+    (await followed(waitUntil)).value;
 };
 
 /** The dataset's main tilesets */

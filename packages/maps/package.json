@@ -38,8 +38,8 @@
     "access": "public"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && esbuild src/define.ts --bundle --format=esm --minify --sourcemap --outfile=dist/queria-maps.js",
-    "prepack": "pnpm build && cp ../../LICENSE .",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && esbuild src/define.ts --bundle --format=esm --minify --sourcemap --outfile=dist/queria-maps.js && cp node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs dist/",
+    "prepack": "pnpm build && cp ../../LICENSE.md .",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
@@ -51,8 +51,8 @@
   },
   "packageManager": "pnpm@10.28.0",
   "dependencies": {
-    "@queria-io/client": "^0.4.1",
+    "@queria-io/client": "^0.6.0",
     "@types/geojson": "^7946.0.16",
-    "maplibre-gl": "^5.24.0"
+    "maplibre-gl": "^6.22.0"
   }
 }

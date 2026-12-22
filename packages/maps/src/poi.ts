@@ -3,6 +3,7 @@ import { places, type Place } from "@queria-io/client/places";
 import type { MapLayerMouseEvent } from "maplibre-gl";
 import type { Map } from "./map.js";
 import { InfoWindow } from "./marker.js";
+import { fromLngLat } from "./position.js";
 import { PLACES_ORIGIN } from "./services.js";
 import { PLACE_LAYERS } from "./features.js";
 
@@ -69,7 +70,7 @@ const hoursOf = (place: object): string | null => {
 export const placeCard = (place: Pick<Place, "name"> & Partial<Place>): HTMLElement => {
   const card = el("div", "font:13px/1.5 sans-serif;color:#222;min-width:180px");
   card.append(el("div", "font-weight:600;font-size:14px", place.name));
-  const kind = [place.type_label, place.brand].filter(Boolean).join(" ・ ");
+  const kind = [place.typeLabel, place.brand].filter(Boolean).join(" ・ ");
   if (kind) card.append(el("div", "color:#666;font-size:12px", kind));
   if (place.address) card.append(el("div", "margin-top:4px", place.address));
   const hours = hoursOf(place);
@@ -144,7 +145,7 @@ export const watchPoi = (map: Map, { card = true, render = placeCard, onClick, o
     if (typeof id !== "string" || typeof name !== "string") return;
     const click = ++last;
     const first = render({ name });
-    const info = panel ? panel.open(first) : card ? new InfoWindow({ content: first, position: [e.lngLat.lng, e.lngLat.lat], offset: 8 }).open(map) : null;
+    const info = panel ? panel.open(first) : card ? new InfoWindow({ content: first, position: fromLngLat(e.lngLat), offset: 8 }).open(map) : null;
     api.place(id).then(
       ({ place }) => {
         if (click !== last) return;

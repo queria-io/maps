@@ -2,13 +2,15 @@ import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { layers, namedFlavor } from "@protomaps/basemaps";
 import { describe, expect, it } from "vitest";
 
-import { mapStyle, OVERLAYS, THEMES } from "../src/style";
+import type { Legend } from "../src/legends";
+import { LAYERS, mapStyle, onlyBaseLayers, OVERLAYS, parseLayers, THEMES } from "../src/style";
 
 const NAMES = [
   "basemap",
   "boundaries",
   "landmark",
   "building",
+  "parcel",
   "zoning",
   "land_price",
   "mesh_250m",
@@ -23,7 +25,7 @@ const NAMES = [
 ];
 const tilesets = new Map(NAMES.map((name) => [name, { name, sha256: "a".repeat(64) }]));
 const withoutLandmark = new Map(
-  [...tilesets].filter(([name]) => name !== "landmark" && name !== "building"),
+  [...tilesets].filter(([name]) => !["landmark", "building", "parcel"].includes(name)),
 );
 
 /** The basemap's layers as Protomaps makes them */
@@ -46,6 +48,29 @@ describe("Styles", () => {
       "source-layer": "building",
     });
     expect(ids.indexOf("queria-building")).toBe(ids.indexOf("buildings") + 1);
+  });
+
+  it("overscales zoom 14 parcel tiles for display from zoom 16, dashed where estimated", () => {
+    const style = mapStyle("light", tilesets);
+    const ids = style.layers.map((l) => l.id);
+    expect(style.sources["queria-parcel"]).toMatchObject({
+      type: "vector",
+      minzoom: 14,
+      maxzoom: 14,
+    });
+    const parcels = style.layers.filter((l) => l.id.startsWith("queria-parcel"));
+    expect(parcels).toMatchObject([
+      { id: "queria-parcel", minzoom: 16, "source-layer": "parcel" },
+      { id: "queria-parcel-line", minzoom: 16, filter: ["!", ["get", "estimated"]] },
+      {
+        id: "queria-parcel-line-estimated",
+        minzoom: 16,
+        filter: ["get", "estimated"],
+        paint: { "line-dasharray": [3, 2] },
+      },
+    ]);
+    expect(ids.indexOf("queria-parcel")).toBeGreaterThan(ids.indexOf("queria-building"));
+    expect(mapStyle("light", withoutLandmark).sources["queria-parcel"]).toBeUndefined();
   });
 
   it("keeps the basemap's own buildings until the building tileset is built", () => {
@@ -83,5 +108,90 @@ describe("Styles", () => {
     const style = mapStyle("light", withoutLandmark);
     expect(style.sources["queria-landmark"]).toBeUndefined();
     expect(poiFilter(style.layers)).toEqual(poiFilter(BASEMAP));
+  });
+});
+
+describe("Minimal styles", () => {
+  const ids = (names: string) => {
+    const parsed = parseLayers(names);
+    if (typeof parsed === "string") throw new Error(parsed);
+    return mapStyle("minimal-light", tilesets, parsed).layers.map((l) => l.id);
+  };
+
+  it("draws land, water, borders and place names only", () => {
+    const list = ids("");
+    expect(list).toEqual(
+      expect.arrayContaining(["earth", "water", "boundaries", "places_locality"]),
+    );
+    expect(list.filter((id) => /road|rail|building|poi|landmark|parcel|landuse/.test(id))).toEqual(
+      [],
+    );
+    const { sources } = mapStyle("minimal-dark", tilesets);
+    expect(Object.keys(sources)).not.toEqual(expect.arrayContaining(["queria-building"]));
+    expect(sources).not.toHaveProperty("queria-landmark");
+  });
+
+  it("puts only place names on the photo", () => {
+    const list = mapStyle("minimal-photo", tilesets).layers.filter((l) => l.id !== "queria-data");
+    expect(list[0]).toMatchObject({ id: "photo", type: "raster" });
+    expect(list.slice(1).every((l) => /^(places|water_label|earth_label)_/.test(l.id))).toBe(true);
+  });
+
+  it("adds the parts and the data that layers names, data by table or short name", () => {
+    expect(ids("railway")).toEqual(
+      expect.arrayContaining(["roads_rail", "queria-landmark-station"]),
+    );
+    expect(ids("railway")).not.toContain("queria-landmark");
+    expect(ids("road")).toEqual(expect.arrayContaining(["roads_major", "roads_labels_major"]));
+    expect(ids("building")).toContain("queria-building");
+    expect(ids("nlftp.hazard.flood_inundation_areas")).toEqual(ids("flood"));
+    expect(parseLayers("unknown")).toMatch(/unknown layer: unknown/);
+  });
+
+  it("changes nothing in the other styles when a part is named", () => {
+    expect(mapStyle("light", tilesets, ["road", "railway"])).toEqual(mapStyle("light", tilesets));
+  });
+
+  it("marks the place for data in every style, under every label of the basemap", () => {
+    for (const theme of THEMES) {
+      const { layers: list } = mapStyle(theme, tilesets, ["zoning", "road"]);
+      const at = list.findIndex((l) => l.id === "queria-data");
+      expect(at).toBeGreaterThan(list.findIndex((l) => l.id.startsWith("queria-zoning")));
+      expect(list.slice(at + 1).every((l) => l.type === "symbol")).toBe(true);
+      expect(list.slice(0, at).some((l) => l.id.startsWith("places_"))).toBe(false);
+    }
+  });
+
+  it("explains every color that an overlay draws, and no other", () => {
+    for (const name of OVERLAYS.filter((n) => n !== "poi")) {
+      const style = mapStyle("light", tilesets, [name]);
+      const [legend] = (style.metadata as { "queria:legends": Legend[] })["queria:legends"];
+      const main = style.layers.find(
+        (l) => l.id === `queria-${name}` || l.id === `queria-${name}-line`,
+      );
+      const paint = main?.paint as Record<string, unknown>;
+      const colors = (text: unknown) =>
+        new Set(
+          JSON.stringify(text ?? "")
+            .match(/#[0-9a-f]{6}/g)
+            ?.map(String),
+        );
+      const drawn = colors(paint["fill-color"] ?? paint["circle-color"] ?? paint["line-color"]);
+      const explained = new Set(legend.items.map((i) => i.color));
+      // The gray of codes that the data does not have is not explained
+      expect(
+        [...drawn].filter((c) => !explained.has(c) && c !== "#cccccc"),
+        name,
+      ).toEqual([]);
+      expect(
+        [...explained].filter((c) => !drawn.has(c)),
+        name,
+      ).toEqual([]);
+    }
+  });
+
+  it("lists every layer once", () => {
+    expect(new Set(LAYERS.data.map((l) => l.table)).size).toBe(OVERLAYS.length);
+    expect([onlyBaseLayers("road,railway"), onlyBaseLayers("road,zoning")]).toEqual([true, false]);
   });
 });

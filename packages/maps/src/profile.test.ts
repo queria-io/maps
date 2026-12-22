@@ -5,7 +5,7 @@ import { profileCard, type AreaProfile, type PointProfile } from "./profile.js";
 const value = <T>(v: T | null, covered: boolean | null = true) => ({ value: v, covered, as_of: "2025", source: "x" });
 
 const point: PointProfile = {
-  point: { lng: 139.7505, lat: 35.6735 },
+  point: { latitude: 35.6735, longitude: 139.7505 },
   use_district: value({ use_district: "商業地域", floor_area_ratio: 500, building_coverage_ratio: 80 }),
   inundation: {
     flood: value({ depth_label: "0.5m未満" }),
@@ -16,7 +16,7 @@ const point: PointProfile = {
   landslide: value([]),
   liquefaction: value({ liquefaction_note: "やや液状化しやすい" }),
   elevation: value({ elevation_m: 9.26 }),
-  source: { attribution: ["出典：国土数値情報"] },
+  source: { attribution: "出典：国土数値情報" },
 };
 
 const area: AreaProfile = {
@@ -28,13 +28,13 @@ const area: AreaProfile = {
     nearest_station_name: value("霞ヶ関"),
     nearest_station_distance_m: value(89),
   },
-  source: { attribution: ["出典：国勢調査"] },
+  source: { attribution: "出典：国勢調査" },
 };
 
 const city: AreaProfile = {
   area: { code: "13101", level: "ward", name: "千代田区", prefecture_code: "13", parent_code: "13100" },
   indicators: { daytime_population: value(903780), daytime_population_ratio: value(1355.4) },
-  source: { attribution: ["出典：国勢調査"] },
+  source: { attribution: "出典：国勢調査" },
 };
 
 describe("profileCard", () => {

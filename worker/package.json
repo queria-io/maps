@@ -15,7 +15,7 @@
   "dependencies": {
     "@cloudflare/puppeteer": "^2.0.1",
     "@protomaps/basemaps": "5.7.2",
-    "@queria-io/fdl": "^0.22.1",
+    "@queria-io/fdl": "^0.32.0",
     "pmtiles": "^4.5.0"
   },
   "devDependencies": {

@@ -1,4 +1,4 @@
-{# Map tilesets (PMTiles). One row per tileset; the file is an asset #}
+{# Map tilesets. The PMTiles asset holds either tiles or the section index #}
 
 select
     name,

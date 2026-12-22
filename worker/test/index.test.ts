@@ -54,10 +54,10 @@ describe("Tiles", () => {
     expect((await response.arrayBuffer()).byteLength).toBe(0);
   });
 
-  it("returns 502 with CORS headers when the archive cannot be read", async () => {
+  it("returns 500 with CORS headers when the archive cannot be read", async () => {
     await env.BUCKET.put("basemap/japan-broken.pmtiles", new Uint8Array(200));
     const response = await exports.default.fetch(`${BASE}/japan-broken/0/0/0.mvt`);
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
@@ -179,7 +179,7 @@ describe("maps.queria.io", () => {
     expect(response.headers.get("ETag")).toBeTruthy();
   });
 
-  it("returns 502 with CORS when R2 cannot be read", async () => {
+  it("returns 500 with CORS when R2 cannot be read", async () => {
     const broken = {
       get: () => Promise.reject(new Error("unavailable")),
       head: () => Promise.reject(new Error("unavailable")),
@@ -193,7 +193,7 @@ describe("maps.queria.io", () => {
       { BUCKET: broken },
       ctx,
     );
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
@@ -221,6 +221,7 @@ describe("Tiles of dataset assets", () => {
         ["mlit_city_planning", { name: "mlit_city_planning", sha256: "9".repeat(64) }],
         ["nlftp_facility", { name: "nlftp_facility", sha256: "8".repeat(64) }],
         ["nlftp_education", { name: "nlftp_education", sha256: "7".repeat(64) }],
+        ["nlftp_boundary", { name: "nlftp_boundary", sha256: SHA }],
       ]),
     extents: async () => ({ "13": [136.0692, 20.4253, 153.9867, 35.8984] }),
   }));
@@ -242,6 +243,45 @@ describe("Tiles of dataset assets", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toContain("immutable");
     expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+  });
+
+  it("returns a tile of the current asset at a URL without the sha256, cached briefly", async () => {
+    for (const ext of ["mvt", "pbf"]) {
+      const response = await fetchMaps(`/v1/tiles/nlftp_boundary/1/1/0.${ext}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
+      expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    }
+    expect((await fetchMaps("/v1/tiles/nothing/1/1/0.mvt")).status).toBe(404);
+  });
+
+  it("serves an overlay as an ArcGIS VectorTileServer", async () => {
+    const response = await fetchMaps("/v1/arcgis/did/VectorTileServer?f=json");
+    expect(response.status).toBe(200);
+    const service = (await response.json()) as {
+      type: string;
+      tiles: string[];
+      maxzoom: number;
+      tileInfo: { rows: number; lods: { level: number; scale: number }[] };
+    };
+    expect(service.type).toBe("indexedVector");
+    expect(service.tiles).toEqual(["tile/{z}/{y}/{x}.pbf"]);
+    expect(service.maxzoom).toBe(1);
+    expect(service.tileInfo.rows).toBe(512);
+    expect(service.tileInfo.lods[0]).toMatchObject({ level: 0, scale: 295828763.7957775 });
+    // Tiles are z/y/x: 1/0/1 is x=1, y=0
+    const tile = await fetchMaps("/v1/arcgis/did/VectorTileServer/tile/1/0/1.pbf");
+    expect(tile.status).toBe(200);
+    expect((await tile.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    const style = (await (
+      await fetchMaps("/v1/arcgis/did/VectorTileServer/resources/styles/root.json")
+    ).json()) as { sources: Record<string, { url: string }>; layers: { source: string }[] };
+    expect(style.sources).toEqual({
+      esri: expect.objectContaining({ type: "vector", url: "../../" }),
+    });
+    expect(style.layers.length).toBeGreaterThan(0);
+    expect(style.layers.every((l) => l.source === "esri")).toBe(true);
+    expect((await fetchMaps("/v1/arcgis/nothing/VectorTileServer")).status).toBe(404);
   });
 
   it("a missing asset is 404", async () => {
@@ -288,7 +328,10 @@ describe("Tiles of dataset assets", () => {
     };
     expect(style.sources.photo.type).toBe("raster");
     expect(style.layers[0]).toMatchObject({ id: "photo", type: "raster" });
-    expect(style.layers.slice(1).every((l) => l.type === "symbol")).toBe(true);
+    // queria-data is the empty layer that marks the place for data
+    expect(style.layers.slice(1).every((l) => l.type === "symbol" || l.id === "queria-data")).toBe(
+      true,
+    );
   });
 
   it("public data in layers overlays above roads and buildings and below labels", async () => {
@@ -311,7 +354,7 @@ describe("Tiles of dataset assets", () => {
     const ids = style.layers.map((l) => l.id);
     const firstSymbol = style.layers.findIndex((l) => l.type === "symbol");
     expect(ids.indexOf("queria-zoning")).toBeLessThan(ids.indexOf("queria-flood"));
-    expect(ids.indexOf("queria-flood-line")).toBe(firstSymbol - 1);
+    expect(ids.slice(firstSymbol - 2, firstSymbol)).toEqual(["queria-flood-line", "queria-data"]);
   });
 
   it("draws the poi layer by group, in place of the basemap's own points of interest", async () => {
@@ -416,13 +459,13 @@ describe("Tiles of dataset assets", () => {
     ).toBe("location_optimization");
   });
 
-  it("unknown layers is 400, layers with no tileset is 502", async () => {
+  it("unknown layers is 400, layers with no tileset is 500", async () => {
     expect((await fetchMaps("/v1/styles/light.json?layers=nothing")).status).toBe(400);
-    expect((await fetchMaps("/v1/styles/light.json?layers=land_price")).status).toBe(502);
+    expect((await fetchMaps("/v1/styles/light.json?layers=land_price")).status).toBe(500);
     expect((await fetchMaps("/v1/embed?layers=nothing")).status).toBe(400);
   });
 
-  it("the style is 502 when the tileset cannot be read", async () => {
+  it("the style is 500 when the tileset cannot be read", async () => {
     const broken = makeHandler(() => ({
       store,
       tilesets: () => Promise.reject(new Error("unavailable")),
@@ -433,7 +476,7 @@ describe("Tiles of dataset assets", () => {
       env,
       createExecutionContext(),
     );
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
   });
 
   it("the embed page returns with the style written in", async () => {
@@ -450,7 +493,7 @@ describe("Tiles of dataset assets", () => {
 
   it("a place found by embed's q is centered before center", async () => {
     const response = await fetchMaps(
-      `/v1/embed?q=${encodeURIComponent("東京駅")}&center=135.5,34.7`,
+      `/v1/embed?q=${encodeURIComponent("東京駅")}&center=34.7,135.5`,
     );
     expect(await response.text()).toContain('"center":[139.767,35.681]');
   });
@@ -538,6 +581,44 @@ describe("Tiles of dataset assets", () => {
       ]);
     });
 
+    it("stg's host checks the key too", async () => {
+      calls.length = 0;
+      await handler.fetch(
+        new Request("https://maps.stg.queria.io/v1/styles/dark.json?layers=flood"),
+        { ...env, KEYS: keys },
+        createExecutionContext(),
+      );
+      expect(calls).toEqual([{ api: "maps", key: null }]);
+    });
+
+    it("tiles at fixed URLs need a key and are counted by session", async () => {
+      const seen: unknown[] = [];
+      const recording = {
+        check: async (input: { key: string | null; session?: string | null }) => {
+          seen.push({ key: input.key, session: input.session });
+          return keys.check({ api: "maps", key: input.key });
+        },
+      };
+      const fetchRecorded = (path: string) =>
+        handler.fetch(
+          new Request(`https://maps.queria.io${path}`),
+          { ...env, KEYS: recording },
+          createExecutionContext(),
+        );
+      expect((await fetchRecorded("/v1/tiles/nlftp_boundary/1/1/0.pbf?key=qa_ok")).status).toBe(
+        200,
+      );
+      expect(
+        (await fetchRecorded("/v1/arcgis/did/VectorTileServer/tile/1/0/1.pbf?key=qa_bad")).status,
+      ).toBe(401);
+      expect((await fetchRecorded("/v1/arcgis/did/VectorTileServer?key=qa_ok")).status).toBe(200);
+      expect(seen).toEqual([
+        { key: "qa_ok", session: "desktop-tiles" },
+        { key: "qa_bad", session: "desktop-tiles" },
+        { key: "qa_ok", session: undefined },
+      ]);
+    });
+
     it("tiles are not counted", async () => {
       calls.length = 0;
       expect((await fetchWithKeys(`/v1/tiles/basemap/${SHA}/1/1/0.mvt?key=qa_bad`)).status).toBe(
@@ -547,7 +628,7 @@ describe("Tiles of dataset assets", () => {
     });
   });
 
-  it.each(["size=5000x10", "zoom=30", "markers=abc", "", "scale=3&center=139,35"])(
+  it.each(["size=5000x10", "zoom=30", "markers=abc", "", "scale=3&center=35,139"])(
     "unreadable static image argument %s is 400",
     async (query) => {
       const response = await fetchMaps(`/v1/static?${query}`);
