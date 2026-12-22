@@ -1,5 +1,6 @@
 // Map style. Tile URLs point to the current version of the dataset's tileset,
 // so rebuilding the tileset points to the new tiles without a deploy
+import { type Legend, LEGENDS } from "./legends";
 import { layers, namedFlavor } from "@protomaps/basemaps";
 import type {
   ExpressionSpecification,
@@ -828,7 +829,11 @@ export const mapStyle = (
           ]
         : `${ORIGIN}/v1/sprites/${flavor}`,
     // Index of extents [west, south, east, north] by prefecture/municipality code. Used to fit the map
-    metadata: { "queria:bbox": `${ORIGIN}/v1/extents.json` },
+    // The legends of the overlays drawn, for the client to show
+    metadata: {
+      "queria:bbox": `${ORIGIN}/v1/extents.json`,
+      "queria:legends": overlays.flatMap((name) => legendOf(name) ?? []),
+    },
     sources: {
       protomaps: vectorSource(basemap, undefined, BASEMAP_MAXZOOM, OSM),
       ...(photo ? { photo: photoSource } : {}),
@@ -871,13 +876,15 @@ export const mapStyle = (
   };
 };
 
+const legendOf = (name: Overlay): Legend | null => (name === "poi" ? null : LEGENDS[name]);
+
 /**
  * What ?layers= takes: the parts of the basemap by name, and the public data by table, with its short name. The
  * description, columns and license of a table are in its dataset on queria.io, so they are not repeated here
  */
 export const LAYERS = {
   base: BASE_LAYERS,
-  data: OVERLAYS.map((name) => ({ table: TABLES[name], name })),
+  data: OVERLAYS.map((name) => ({ table: TABLES[name], name, legend: legendOf(name) })),
 };
 
 /** The tileset an overlay is drawn from */

@@ -2,6 +2,7 @@ import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { layers, namedFlavor } from "@protomaps/basemaps";
 import { describe, expect, it } from "vitest";
 
+import type { Legend } from "../src/legends";
 import { LAYERS, mapStyle, onlyBaseLayers, OVERLAYS, parseLayers, THEMES } from "../src/style";
 
 const NAMES = [
@@ -158,6 +159,34 @@ describe("Minimal styles", () => {
       expect(at).toBeGreaterThan(list.findIndex((l) => l.id.startsWith("queria-zoning")));
       expect(list.slice(at + 1).every((l) => l.type === "symbol")).toBe(true);
       expect(list.slice(0, at).some((l) => l.id.startsWith("places_"))).toBe(false);
+    }
+  });
+
+  it("explains every color that an overlay draws, and no other", () => {
+    for (const name of OVERLAYS.filter((n) => n !== "poi")) {
+      const style = mapStyle("light", tilesets, [name]);
+      const [legend] = (style.metadata as { "queria:legends": Legend[] })["queria:legends"];
+      const main = style.layers.find(
+        (l) => l.id === `queria-${name}` || l.id === `queria-${name}-line`,
+      );
+      const paint = main?.paint as Record<string, unknown>;
+      const colors = (text: unknown) =>
+        new Set(
+          JSON.stringify(text ?? "")
+            .match(/#[0-9a-f]{6}/g)
+            ?.map(String),
+        );
+      const drawn = colors(paint["fill-color"] ?? paint["circle-color"] ?? paint["line-color"]);
+      const explained = new Set(legend.items.map((i) => i.color));
+      // The gray of codes that the data does not have is not explained
+      expect(
+        [...drawn].filter((c) => !explained.has(c) && c !== "#cccccc"),
+        name,
+      ).toEqual([]);
+      expect(
+        [...explained].filter((c) => !drawn.has(c)),
+        name,
+      ).toEqual([]);
     }
   });
 

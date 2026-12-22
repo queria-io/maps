@@ -23,7 +23,7 @@ https://maps.queria.io/v1/sprites/<名前>
 - 駅と公共施設（役所・裁判所・警察署・消防署・図書館・病院・学校・大学・博物館）は places.queria.io の場所から描き、地物に `id`（place_id）・`name`・`kind`・`type` を持たせる（タイルセット `landmark`）。駅はズーム 12 から、役所・病院などは 14 から、学校・博物館は 15 から。役所は国土数値情報の一覧と Wikidata にある場所だけ（ほかの出典は部署・窓口・催しも役所として持つため）。背景地図の OpenStreetMap の駅・役所・学校・図書館・博物館の記号は出さない。`landmark` のタイルセットが無いあいだは OpenStreetMap の記号のまま
 - `minimal-light`・`minimal-dark` はデータを重ねるための下地で、陸・水・境界・地名だけを描く。`minimal-photo` は航空写真に地名だけを重ねる。道路（`road`）・鉄道と駅（`railway`）・建物（`building`）・目印の施設（`landmark`）は `layers` に書いたものだけを足す。ほかのスタイルは 4 つとも描く
 - どのスタイルにも、道路と重ねたデータの上・文字の下に、空のレイヤー `queria-data` がある。自分の面や線は `map.addLayer(layer, "queria-data")` で入れると、スタイルを替えても地名の下に入る
-- `layers` のデータは、元の表の名前（`nlftp.hazard.flood_inundation_areas` など、SQL に書く名前）で指定する。短い名前（`flood` など）も使える。一覧は `/v1/layers.json`。表の説明と出典は queria.io のデータセットにある
+- `layers` のデータは、元の表の名前（`nlftp.hazard.flood_inundation_areas` など、SQL に書く名前）で指定する。短い名前（`flood` など）も使える。一覧と凡例（色の意味、日本語と英語）は `/v1/layers.json`。スタイルの `metadata["queria:legends"]` にも、そのスタイルで重ねたデータの凡例が入る。表の説明と出典は queria.io のデータセットにある
 - `layers` はカンマ区切りで公的データを重ねる。道路や建物の上、文字の下に、並べた順で重ねる。知らない名前は 400
   - `zoning`: 用途地域（ズーム 8〜）。用途地域ごとに色を塗る
   - `land_price`: 地価公示・地価調査の最新の年の地点（ズーム 8〜）。価格（円/㎡）で色を変える
