@@ -460,6 +460,7 @@ async function findPlace(
   const placesUrl = new URL("https://places.queria.io/v1/autocomplete");
   placesUrl.searchParams.set("q", q);
   placesUrl.searchParams.set("limit", "1");
+  // The labels of the map are Japanese
   placesUrl.searchParams.set("language", EMBED_LANGUAGE);
   const found = await lookup<PlacesBody>(places, placesUrl, request, (body) => {
     const p = body.results?.[0];

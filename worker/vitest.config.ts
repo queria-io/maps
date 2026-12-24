@@ -27,15 +27,16 @@ export default defineConfig({
           DATA_GATEWAY: () => new Response("Not Found", { status: 404 }),
           PLACES: (request) => {
             const params = new URL(request.url).searchParams;
-            if (params.get("language") !== "ja") return new Response(null, { status: 400 });
             const q = params.get("q");
+            // Like places, answer in English unless Japanese is asked for
+            const ja = params.get("language") === "ja";
             if (q === "上限") return Response.json({ error: "rate_limited" }, { status: 429 });
             const results =
               q === "東京駅"
                 ? [
                     {
-                      name: "東京駅",
-                      address: "東京都千代田区丸の内一丁目",
+                      name: ja ? "東京駅" : "Tokyo Station",
+                      address: ja ? "東京都千代田区丸の内一丁目" : "Chiyoda-ku, Tokyo",
                       longitude: 139.767,
                       latitude: 35.681,
                     },
