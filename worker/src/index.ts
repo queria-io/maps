@@ -21,11 +21,10 @@ import {
   type Tileset,
   NotFoundError,
   httpOptionsOf,
+  openDataset,
   storeOf,
   tileSection,
   tileTemplate,
-  tilesetsOf,
-  extentsOf,
   type Extents,
 } from "./dataset";
 import { assetArchive, assetMetadata, forgetAsset, tileExtent } from "./asset-tilesets";
@@ -677,12 +676,7 @@ const datasourceOf = (env: Env): Datasource => {
   const found = opened.get(dataset);
   if (found) return found;
   const store = storeOf(dataset, httpOptionsOf(env.DATA_GATEWAY));
-  const source = {
-    store,
-    tilesets: tilesetsOf(store),
-    extents: extentsOf(store),
-    cache: caches.default,
-  };
+  const source = openDataset(dataset, store, caches.default);
   opened.set(dataset, source);
   return source;
 };

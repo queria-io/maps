@@ -3,11 +3,11 @@ import { readFileSync } from "node:fs";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig, type Plugin } from "vitest/config";
 
-/** Lets the test PMTiles (test/fixture.pmtiles) be imported as an ArrayBuffer */
-const pmtilesFixture: Plugin = {
-  name: "pmtiles-fixture",
+/** Lets the test PMTiles and Parquet files (test/fixture*) be imported as ArrayBuffers */
+const binaryFixture: Plugin = {
+  name: "binary-fixture",
   load(id) {
-    if (!id.endsWith(".pmtiles")) return null;
+    if (!/\.(pmtiles|parquet)$/.test(id)) return null;
     const base64 = readFileSync(id).toString("base64");
     return `export default Uint8Array.from(atob("${base64}"), (c) => c.charCodeAt(0)).buffer;`;
   },
@@ -15,7 +15,7 @@ const pmtilesFixture: Plugin = {
 
 export default defineConfig({
   plugins: [
-    pmtilesFixture,
+    binaryFixture,
     cloudflareTest({
       // Read cloudflare.config.ts in mode test (the same compatibility date and bindings as production)
       config: true,
