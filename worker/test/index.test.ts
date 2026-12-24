@@ -514,6 +514,17 @@ describe("Tiles of dataset assets", () => {
     expect(await response.text()).toContain('"marker":null');
   });
 
+  it("embed's q is looked up with the Referer of the page that holds the iframe", async () => {
+    const response = await handler.fetch(
+      new Request(`https://maps.queria.io/v1/embed?q=${encodeURIComponent("新宿駅")}`, {
+        headers: { Referer: "https://example.com/access" },
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(await response.text()).toContain('"marker":[139.7,35.69]');
+  });
+
   it("embed text does not close a script tag", async () => {
     const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("</script><b>")}`);
     expect(await response.text()).not.toContain("</script><b>");

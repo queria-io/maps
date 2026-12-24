@@ -22,7 +22,7 @@ export default defineConfig({
       // data-gateway, places, the geocoder and key checks are not in the tests, so replace them. data-gateway returns an empty response,
       // and the key check passes every call as a trial (key tests swap env.KEYS)
       miniflare: {
-        // places finds only "東京駅" and rejects "上限" with a limit (429)
+        // places finds only "東京駅", rejects "上限" with a limit (429) and answers "新宿駅" only to a call with Referer
         serviceBindings: {
           DATA_GATEWAY: () => new Response("Not Found", { status: 404 }),
           PLACES: (request) => {
@@ -31,6 +31,13 @@ export default defineConfig({
             // Like places, answer in English unless Japanese is asked for
             const ja = params.get("language") === "ja";
             if (q === "上限") return Response.json({ error: "rate_limited" }, { status: 429 });
+            if (q === "新宿駅") {
+              return request.headers.has("referer")
+                ? Response.json({
+                    places: [{ name: "新宿駅", address: null, longitude: 139.7, latitude: 35.69 }],
+                  })
+                : Response.json({ error: "origin_not_allowed" }, { status: 403 });
+            }
             const places =
               q === "東京駅"
                 ? [
