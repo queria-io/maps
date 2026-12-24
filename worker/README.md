@@ -34,6 +34,7 @@ https://maps.queria.io/v1/sprites/<名前>
   - `landslide_hazard_area`: 土砂災害警戒区域（黄）と特別警戒区域（赤）
   - `large_fill_area`: 大規模盛土造成地（谷埋め型・腹付け型）
   - `location_optimization`: 立地適正化計画の居住誘導区域（青）・都市機能誘導区域（赤）・居住調整地域（灰）。タイルセット `mlit_city_planning` のレイヤー `location_optimization`（ズーム 8 から）
+  - `traffic_volume`: 道路の交通量（令和3年度 道路交通センサス）。線の太さが24時間交通量、色が混雑度。タイルセット `mlit_road` のレイヤー `traffic_volume`（ズーム 9 から）
   - `medical_institution`・`school`・`public_facility`・`welfare`: 医療機関・学校・公共施設・福祉施設の点（`nlftp_facility`、ズーム 10 から）
   - `elementary_school_district`・`junior_high_school_district`: 小学校区・中学校区の境界線（`nlftp_education`、ズーム 8 から）
   - `did`: 人口集中地区（`nlftp_boundary`、ズーム 6 から）
