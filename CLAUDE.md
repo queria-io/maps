@@ -2,7 +2,7 @@
 
 Queria Maps。maps.queria.io で地図のスタイル・タイル・フォント・スプライトを返す API。
 
-- 直下: Worker が読むタイルセットを作るデータセット（Queria の `maps`）。毎月3日にリポジトリ直下の `.github/workflows/maps-sync.yml` が筆と建物を更新する
+- 直下: Worker が読むタイルセットを作るデータセット（Queria の `maps`）。毎月3日に`.github/workflows/sync.yml` が筆と建物を更新する
 - `worker/`: Cloudflare Workers の API。データセットのアセットの PMTiles を Range で読む
 - `parcel` と `building` は Web メルカトルのズーム 8 の区画ごとに、対象地物を FlatGeobuf に書き出して PMTiles を作る。筆は市区町村の外接矩形（`tilesets.extents`）から対象の市区町村を選ぶ。区画の中間ファイルは処理後に削除する
 - `tilesets.tilesets` はタイルセットごとの本体 PMTiles、`tilesets.tileset_sections` は `8/<x>/<y>` ごとの PMTiles を指す。本体の `sections` メタデータは区画をアセットの SHA-256 に対応させる
