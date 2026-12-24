@@ -45,6 +45,7 @@ const ZONING = link(
   "https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html",
   "City Planning GIS Data (MLIT)",
 );
+const TRAFFIC = link("https://www.mlit.go.jp/road/census/r3/", "Road Traffic Census 2021 (MLIT)");
 const LAND_PRICE = link(
   "https://www.reinfolib.mlit.go.jp/",
   "Real Estate Information Library (MLIT)",
@@ -98,6 +99,7 @@ const NLFTP = link("https://nlftp.mlit.go.jp/ksj/", "National Land Numerical Inf
 const DATASET_TILESETS = {
   nlftp_hazard: { zooms: [10, 14], attribution: NLFTP },
   mlit_city_planning: { zooms: [8, 14], attribution: ZONING },
+  mlit_road: { zooms: [9, 14], attribution: TRAFFIC },
   nlftp_facility: { zooms: [10, 14], attribution: NLFTP },
   nlftp_education: { zooms: [8, 14], attribution: NLFTP },
   nlftp_boundary: { zooms: [6, 14], attribution: NLFTP },
@@ -106,8 +108,8 @@ const DATASET_TILESETS = {
 } as const;
 type DatasetTileset = keyof typeof DATASET_TILESETS;
 
-/** How a layer is drawn: filled areas, area outlines only, or points as circles */
-type Mark = "fill" | "outline" | "circle";
+/** How a layer is drawn: filled areas, area outlines only, roads as lines, or points as circles */
+type Mark = "fill" | "outline" | "road" | "circle";
 
 /**
  * Overlays drawn from a layer of those tilesets: the tileset, the layer (the table's name) and the mark.
@@ -121,6 +123,7 @@ const DATASET_LAYERS = {
   landslide_hazard_area: ["nlftp_hazard", "landslide_hazard_area", "fill"],
   large_fill_area: ["nlftp_hazard", "large_fill_area", "fill"],
   location_optimization: ["mlit_city_planning", "location_optimization", "fill"],
+  traffic_volume: ["mlit_road", "traffic_volume", "road"],
   medical_institution: ["nlftp_facility", "medical_institution", "circle"],
   school: ["nlftp_facility", "school", "circle"],
   public_facility: ["nlftp_facility", "public_facility", "circle"],
@@ -141,6 +144,8 @@ const DATASET_LAYER_SORT: Partial<Record<DatasetLayer, ExpressionSpecification>>
   storm_surge_inundation: ["coalesce", ["get", "depth_min_m"], 0],
   pluvial_flood_inundation: ["coalesce", ["get", "depth_min_m"], 0],
   landslide_hazard_area: ["match", ["get", "zone_code"], [2, 4], 1, 0],
+  // Busier roads on top
+  traffic_volume: ["coalesce", ["get", "volume_24h"], 0],
 };
 
 /** Public data to overlay on the basemap. Stacked from the bottom in the order listed in ?layers= */
@@ -181,6 +186,7 @@ const TABLES: Record<Overlay, string> = {
   landslide_hazard_area: "nlftp.hazard.landslide_hazard_areas",
   large_fill_area: "nlftp.hazard.large_fill_areas",
   location_optimization: "mlit.city_planning.location_optimization_areas",
+  traffic_volume: "mlit.road.traffic_census_sections",
   medical_institution: "nlftp.facility.medical_institutions",
   school: "nlftp.facility.schools",
   public_facility: "nlftp.facility.public_facilities",
@@ -267,6 +273,23 @@ const DATASET_LAYER_COLOR: Record<DatasetLayer, ExpressionSpecification> = {
     "#b0b0b0",
     "rgba(0,0,0,0)",
   ],
+  // Congestion degree (traffic volume / capacity), at the bounds MLIT explains it by
+  traffic_volume: [
+    "case",
+    ["!", ["has", "congestion_degree"]],
+    "#999999",
+    [
+      "step",
+      ["get", "congestion_degree"],
+      "#4a7fb5",
+      1,
+      "#f5b041",
+      1.25,
+      "#e8503a",
+      1.75,
+      "#8e1b1b",
+    ],
+  ],
   medical_institution: ["literal", "#e03131"],
   school: ["literal", "#7048e8"],
   public_facility: ["literal", "#1c7ed6"],
@@ -324,6 +347,17 @@ const DATASET_LAYER_COLOR: Record<DatasetLayer, ExpressionSpecification> = {
   ],
 };
 
+/** Width of a road by its vehicles in 24 hours. Thinner when zoomed out, where roads are close together */
+const ROAD_WIDTH: ExpressionSpecification = [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  9,
+  ["interpolate", ["linear"], ["coalesce", ["get", "volume_24h"], 0], 0, 0.4, 60000, 3],
+  14,
+  ["interpolate", ["linear"], ["coalesce", ["get", "volume_24h"], 0], 0, 1.5, 10000, 3, 60000, 10],
+];
+
 const datasetLayerOverlay = (
   name: DatasetLayer,
   tilesets: ReadonlyMap<string, StyleTileset>,
@@ -355,22 +389,35 @@ const datasetLayerOverlay = (
         ]
       : mark === "outline"
         ? [{ id, type: "line", ...common, paint: { "line-color": color, "line-width": 1.5 } }]
-        : [
-            {
-              id,
-              type: "fill",
-              ...common,
-              ...(sort === undefined ? {} : { layout: { "fill-sort-key": sort } }),
-              paint: { "fill-color": color, "fill-opacity": 0.6 },
-            },
-            {
-              id: `${id}-line`,
-              type: "line",
-              ...common,
-              minzoom: 13,
-              paint: { "line-color": "#666666", "line-width": 0.5, "line-opacity": 0.5 },
-            },
-          ];
+        : mark === "road"
+          ? [
+              {
+                id,
+                type: "line",
+                ...common,
+                layout: {
+                  "line-cap": "round",
+                  ...(sort === undefined ? {} : { "line-sort-key": sort }),
+                },
+                paint: { "line-color": color, "line-width": ROAD_WIDTH, "line-opacity": 0.85 },
+              },
+            ]
+          : [
+              {
+                id,
+                type: "fill",
+                ...common,
+                ...(sort === undefined ? {} : { layout: { "fill-sort-key": sort } }),
+                paint: { "fill-color": color, "fill-opacity": 0.6 },
+              },
+              {
+                id: `${id}-line`,
+                type: "line",
+                ...common,
+                minzoom: 13,
+                paint: { "line-color": "#666666", "line-width": 0.5, "line-opacity": 0.5 },
+              },
+            ];
   return {
     sources: { [source]: vectorSource(tileset, zooms[0], zooms[1], attribution) },
     layers,

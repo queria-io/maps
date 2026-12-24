@@ -231,6 +231,17 @@ DATASET_TILESETS = (
         },
     ),
     (
+        # Sections of the road traffic census: all kept, as a road with a gap reads as one without traffic
+        "mlit_road", "mlit", "road", 9, 14, ["--no-tile-size-limit"],
+        {
+            "traffic_volume": ("traffic_census_sections", [
+                "section_id", "road_type", "route_name", "volume_24h", "volume_12h", "volume_24h_fiscal_2015",
+                "congestion_degree", "large_vehicle_ratio_12h", "speed_peak_up", "speed_peak_down", "lanes",
+                "sidewalk_ratio", "roadside_type", "up_observation_type", "up_observation_point",
+            ]),
+        },
+    ),
+    (
         # Points: all kept at every zoom (-r1), the densest dropped only where a tile gets too big
         "nlftp_facility", "nlftp", "facility", 10, 14, ["-r1", "--drop-densest-as-needed"],
         {
@@ -276,6 +287,10 @@ MULTI = {0: "MULTIPOINT", 1: "MULTILINESTRING", 2: "MULTIPOLYGON"}
 DATASET_ATTRIBUTION = {
     "nlftp": '<a href="https://nlftp.mlit.go.jp/ksj/">National Land Numerical Information (MLIT)</a>',
     "mlit": OVERLAY_ATTRIBUTION["zoning"],
+}
+# Tilesets whose source is not the one of the rest of the dataset
+TILESET_ATTRIBUTION = {
+    "mlit_road": '<a href="https://www.mlit.go.jp/road/census/r3/">Road Traffic Census 2021 (MLIT)</a>',
 }
 
 # The geocoder's coverage counts (geocoder_coverage.address.coverage_by_town), summed per area.
@@ -468,7 +483,7 @@ def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom:
         # Zoom ranges differ per part, so a "mismatched maxzooms" warning may appear; this is intended
         run(
             "tile-join", "--force", "-q", "--no-tile-size-limit", "-n", name, "-N", "",
-            "-A", DATASET_ATTRIBUTION[dataset], "-o", str(out), *map(str, parts),
+            "-A", TILESET_ATTRIBUTION.get(name, DATASET_ATTRIBUTION[dataset]), "-o", str(out), *map(str, parts),
         )  # fmt: skip
         for part in parts:
             part.unlink()
