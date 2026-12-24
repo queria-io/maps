@@ -17,6 +17,7 @@ const NAMES = [
   "poi",
   "nlftp_hazard",
   "mlit_city_planning",
+  "mlit_road",
   "nlftp_facility",
   "nlftp_education",
   "nlftp_boundary",
@@ -188,6 +189,16 @@ describe("Minimal styles", () => {
         name,
       ).toEqual([]);
     }
+  });
+
+  it("draws roads wider with more traffic, the busier on top", () => {
+    const style = mapStyle("light", tilesets, ["traffic_volume"]);
+    expect(style.sources["queria-mlit_road"]).toMatchObject({ minzoom: 9, maxzoom: 14 });
+    const road = style.layers.find((l) => l.id === "queria-traffic_volume");
+    expect(road).toMatchObject({ type: "line", "source-layer": "traffic_volume" });
+    expect(JSON.stringify(road?.paint)).toContain("volume_24h");
+    expect(JSON.stringify(road?.layout)).toContain("line-sort-key");
+    expect(parseLayers("mlit.road.traffic_census_sections")).toEqual(["traffic_volume"]);
   });
 
   it("lists every layer once", () => {

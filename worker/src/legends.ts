@@ -81,6 +81,25 @@ export const LEGENDS: Record<Exclude<Overlay, "poi">, Legend> = {
     ["#e8709a", "都市機能誘導区域", "Urban function promotion area"],
     ["#b0b0b0", "居住調整地域", "Residence adjustment area"],
   ]),
+  traffic_volume: legend(
+    ["道路の混雑度（線の太さは交通量）", "Road congestion (width: traffic volume)"],
+    "line",
+    [
+      ["#4a7fb5", "1.0未満（混雑しない）", "Under 1.0 (not congested)"],
+      [
+        "#f5b041",
+        "1.0〜1.25（ピーク時に混雑することがある）",
+        "1.0–1.25 (may be congested at peak hours)",
+      ],
+      [
+        "#e8503a",
+        "1.25〜1.75（ピーク時を中心に混雑する）",
+        "1.25–1.75 (congested around peak hours)",
+      ],
+      ["#8e1b1b", "1.75以上（慢性的に混雑する）", "1.75 or more (congested most of the day)"],
+      ["#999999", "データなし", "No data"],
+    ],
+  ),
   medical_institution: single("医療機関", "Medical institutions", "circle", "#e03131"),
   school: single("学校", "Schools", "circle", "#7048e8"),
   public_facility: single("公共施設", "Public facilities", "circle", "#1c7ed6"),
