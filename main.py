@@ -8,6 +8,7 @@
 5. geocoder_coverage: how far the geocoder resolves the land number of each parcel of the land registry map,
       by municipality and small area (shares) and by geocoded point
 6. parcel and building: make zoom-8 section archives and a PMTiles archive that indexes them
+   Tilesets 1 to 5 are made whole, one job each (--tileset). --plan picks those whose source tables or recipe changed
 7. Put the archives in data/assets/<sha256>, list them in data/tiles.jsonl and data/tile_sections.jsonl, and build the tables with dbt
 
 Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missing).
@@ -32,7 +33,7 @@ import duckdb
 from dbt.cli.main import dbtRunner
 
 from section_archive import has_tiles, write_section_archive
-from section_inputs import source_index
+from section_inputs import source_index, table_files
 
 DATA = Path("data")
 PROTOMAPS = "https://build.protomaps.com"
@@ -97,10 +98,10 @@ LANDMARK_GROUP = (
     + " ".join(f"WHEN primary_type = '{t}' THEN '{g}'" for t, g in LANDMARK_TYPES.items())
     + " END"
 )
-# Overlay layers: name, source dataset, SQL, min and max zoom, extra tippecanoe arguments
+# Overlay layers: name, tables read, SQL, min and max zoom, extra tippecanoe arguments
 OVERLAYS = (
     (
-        "zoning", ["mlit"],
+        "zoning", ["mlit.city_planning.use_districts"],
         """SELECT type_code AS type, translate(type_name, '１２', '12') AS name,
             CAST(building_coverage_ratio AS INTEGER) AS bcr, CAST(floor_area_ratio AS INTEGER) AS far,
             city_code, geometry
@@ -109,7 +110,7 @@ OVERLAYS = (
         8, 14, ["--no-tile-size-limit", "--detect-shared-borders", "--no-tiny-polygon-reduction"],
     ),
     (
-        "land_price", ["reinfolib"],
+        "land_price", ["reinfolib.real_estate.land_prices"],
         """SELECT point_id AS id, land_price_type_name AS kind, year, current_price AS price, change_rate,
             use_category AS use, location AS address, ST_Point(longitude, latitude) AS geometry
         FROM reinfolib.real_estate.land_prices
@@ -118,7 +119,7 @@ OVERLAYS = (
         8, 14, ["--no-tile-size-limit", "-r1"],
     ),
     (
-        "mesh_250m", ["area_profile"],
+        "mesh_250m", ["area_profile.profile.indicators_by_mesh_250m"],
         # A quarter-grid (4th-division) mesh cell is 7.5 arcsec of latitude by 11.25 arcsec of longitude. Build the shape from the center
         """SELECT mesh_code AS code, census_population AS population, census_households AS households,
             census_aged_65_over_rate AS aged_65_over_rate, facility_count,
@@ -127,7 +128,7 @@ OVERLAYS = (
         9, 13, ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
     ),
     (
-        "poi", ["places"],
+        "poi", ["places.search.places"],
         # The places of places.queria.io, with its place_id, so a click can ask the API for the details
         f"""SELECT place_id AS id, name, {POI_GROUP} AS "group", primary_type AS type, brand,
             CASE
@@ -152,7 +153,7 @@ OVERLAYS = (
         # plots and storerooms, and the other sources name rooms, desks and events as offices.
         # Rank 1 (stations) shows from zoom 12, 2 (offices, police, fire, courts, libraries, hospitals and
         # universities) from 14 and 3 (schools and museums) from 15
-        "landmark", ["places"],
+        "landmark", ["places.search.places"],
         f"""SELECT place_id AS id, name, kind, primary_type AS type, {LANDMARK_GROUP} AS "group", lines,
             CASE
                 WHEN kind = 'station' THEN 1
@@ -332,10 +333,17 @@ COVERAGE_LAYERS = (
         FROM geocoder_coverage.address.parcel_coverages WHERE longitude IS NOT NULL""",
     ),
 )  # fmt: skip
-COVERAGE_DATASETS = ("geocoder_coverage", "nlftp", "e_stat")
+COVERAGE_TABLES = (
+    "geocoder_coverage.address.coverage_by_town", "geocoder_coverage.address.parcel_coverages",
+    "nlftp.boundary.municipalities", "e_stat.boundary.small_area_boundaries",
+)  # fmt: skip
 
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 logger = logging.getLogger("maps")
+
+
+def datasets_of(tables) -> list[str]:
+    return list(dict.fromkeys(table.split(".")[0] for table in tables))
 
 
 def run(*args: str, cwd: Path | None = None) -> None:
@@ -406,15 +414,16 @@ def boundaries() -> tuple[Path, dict]:
     return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": BOUNDARY_SOURCES}
 
 
-def overlay(name: str, datasets: list[str], sql: str, minzoom: int, maxzoom: int, args: list[str]):
+def overlay(name: str, tables: list[str], sql: str, minzoom: int, maxzoom: int, args: list[str]):
     """Make a tileset to overlay on the map from a table of a Queria dataset"""
 
     def make() -> tuple[Path, dict]:
         con = duckdb.connect()
         con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+        datasets = datasets_of(tables)
         for dataset in datasets:
             con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
-        logger.info("%s: %s", name, ", ".join(datasets))
+        logger.info("%s: %s", name, ", ".join(tables))
         lines, out = DATA / f"{name}.geojsonl", DATA / f"{name}.pmtiles"
         con.sql(f"COPY ({sql}) TO '{lines}' (FORMAT GDAL, DRIVER 'GeoJSONSeq')")
         run(
@@ -496,7 +505,8 @@ def geocoder_coverage() -> tuple[Path, dict]:
     """Make the tileset of how far the geocoder resolves the land number of each parcel, a layer per zoom range"""
     con = duckdb.connect()
     con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
-    for dataset in COVERAGE_DATASETS:
+    datasets = datasets_of(COVERAGE_TABLES)
+    for dataset in datasets:
         con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
     con.sql("SET geometry_always_xy = true")
     parts = []
@@ -521,7 +531,7 @@ def geocoder_coverage() -> tuple[Path, dict]:
     )  # fmt: skip
     for part in parts:
         part.unlink()
-    sources = [OVERLAY_SOURCES.get(d, f"https://queria.io/datasets/queria/{d}") for d in COVERAGE_DATASETS]
+    sources = [OVERLAY_SOURCES.get(d, f"https://queria.io/datasets/queria/{d}") for d in datasets]
     return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": sources}
 
 
@@ -583,10 +593,11 @@ def published(only: set[str]) -> tuple[list[dict], list[dict]]:
         if "boundaries" not in only:
             con.execute(f"COPY (SELECT code, west, south, east, north FROM maps.{extents} ORDER BY code) TO ? (HEADER)",
                         [str(DATA / "extents.csv")])
-        rows = con.sql(f"SELECT name, sha256, bytes, CAST(source_date AS VARCHAR), source_urls FROM maps.{tiles}")
+        digest = "input_digest" if "input_digest" in con.table(f"maps.{tiles}").columns else "NULL"
+        rows = con.sql(f"SELECT name, sha256, bytes, CAST(source_date AS VARCHAR), source_urls, {digest} FROM maps.{tiles}")
         tilesets = [
-            {"name": n, "sha256": h, "bytes": b, "source_date": d, "source_urls": u}
-            for n, h, b, d, u in rows.fetchall() if n not in only
+            {"name": n, "sha256": h, "bytes": b, "source_date": d, "source_urls": u, "input_digest": i}
+            for n, h, b, d, u, i in rows.fetchall() if n not in only
         ]
         sections = []
         if ("tilesets", "tileset_sections") in tables:
@@ -809,6 +820,62 @@ def input_digests(con, name, cells):
     }
 
 
+# Tilesets made whole: name, function that makes it, tables read
+WHOLE = {
+    "basemap": (basemap, ()),
+    "boundaries": (boundaries, tuple(b[1] for b in BOUNDARIES)),
+    **{o[0]: (overlay(*o), tuple(o[1])) for o in OVERLAYS},
+    **{t[0]: (dataset_tileset(*t), tuple(f"{t[1]}.{t[2]}.{spec[0]}" for spec in t[-1].values())) for t in DATASET_TILESETS},
+    "geocoder_coverage": (geocoder_coverage, COVERAGE_TABLES),
+}
+
+
+def whole_recipe(name: str) -> list:
+    """What makes the tiles besides the source tables: the settings, the code and the tool versions"""
+    settings = next((x for x in (*OVERLAYS, *DATASET_TILESETS) if x[0] == name), None) or {
+        "basemap": (BBOX, BASEMAP_MAXZOOM),
+        "boundaries": (BOUNDARIES, TIPPECANOE, BOUNDARY_ATTRIBUTION),
+        "geocoder_coverage": (COVERAGE_LAYERS, COVERAGE_COUNTS, COVERAGE_ATTRIBUTION, OVERLAY_TIPPECANOE),
+    }[name]
+    attribution = (OVERLAY_ATTRIBUTION.get(name), TILESET_ATTRIBUTION.get(name), DATASET_ATTRIBUTION)
+    tool = ["pmtiles", "version"] if name == "basemap" else ["tippecanoe", "--version"]
+    version = subprocess.check_output(tool, stderr=subprocess.STDOUT, text=True).strip()
+    return [settings, OVERLAY_TIPPECANOE, attribution, version, duckdb.__version__, inspect.getsource(WHOLE[name][0])]
+
+
+def whole_digests(names) -> dict[str, str]:
+    """Digest of the inputs of each tileset: the current files of its source tables and its recipe"""
+    names = sorted(names)
+    with duckdb.connect() as con:
+        con.sql("INSTALL ducklake; INSTALL httpfs")
+        for dataset in datasets_of(table for name in names for table in WHOLE[name][1]):
+            con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
+        return {
+            name: digest([
+                name, latest_protomaps() if name == "basemap" else None,
+                {table: table_files(con, table) for table in WHOLE[name][1]}, whole_recipe(name),
+            ])
+            for name in names
+        }  # fmt: skip
+
+
+def build_whole(name: str) -> dict:
+    # The digest is read before the tables. If a table changes meanwhile, the next run makes the tileset again.
+    inputs = whole_digests([name])[name]
+    return {**store(name, *WHOLE[name][0]()), "input_digest": inputs}
+
+
+def collect_whole(name: str, directory: Path) -> dict:
+    row = json.loads((directory / "result.json").read_text())
+    source, target = directory / "assets" / row["sha256"], DATA / "assets" / row["sha256"]
+    if row["name"] != name or source.stat().st_size != row["bytes"] or sha256(source) != row["sha256"]:
+        raise ValueError(f"Invalid tileset artifact: {name}")
+    source.replace(target)
+    if name == "boundaries":
+        (directory / "extents.csv").replace(DATA / "extents.csv")
+    return row
+
+
 def candidates():
     with duckdb.connect() as con:
         return {f"{CELL_ZOOM}/{x}/{y}": (x, y, codes) for (x, y), codes in section_cells(con).items()}
@@ -880,13 +947,14 @@ def collect(job, directory):
     return result["rows"]
 
 
-def download(job, token):
+def download(key, token, read):
+    """Read the artifact maps-<key> of this run"""
     with TemporaryDirectory(dir=DATA) as work:
         subprocess.run([
             "gh", "run", "download", os.environ["GITHUB_RUN_ID"], "--repo", os.environ["GITHUB_REPOSITORY"],
-            "--name", f"maps-{job['key']}", "--dir", work,
+            "--name", f"maps-{key}", "--dir", work,
         ], check=True, env={**os.environ, "GH_TOKEN": token})
-        return collect(job, Path(work))
+        return read(Path(work))
 
 
 def main() -> None:
@@ -895,6 +963,7 @@ def main() -> None:
     command = parser.add_mutually_exclusive_group()
     command.add_argument("--plan", action="store_true")
     command.add_argument("--sections", help="Space-separated zoom-8 cells for one MAPS_TILESETS name")
+    command.add_argument("--tileset", choices=sorted(WHOLE), help="Make one tileset for --assemble")
     command.add_argument("--assemble", type=Path, help="Directory containing maps-<key> artifact directories")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--key", help="Expected batch digest for --sections")
@@ -910,29 +979,34 @@ def main() -> None:
     else:
         only = set(os.environ.get("MAPS_TILESETS", "").split())
     (DATA / "assets").mkdir(parents=True, exist_ok=True)
-    makers = [
-        ("basemap", basemap), ("boundaries", boundaries),
-        *((o[0], overlay(*o)) for o in OVERLAYS), *((t[0], dataset_tileset(*t)) for t in DATASET_TILESETS),
-        ("geocoder_coverage", geocoder_coverage),
-    ]  # fmt: skip
-    unknown = only - ({name for name, _ in makers} | DATASETS.keys())
-    if unknown:
+    known = WHOLE.keys() | DATASETS.keys()
+    if unknown := only - known:
         parser.error(f"Unknown tilesets: {sorted(unknown)}")
-    if remote or args.plan or args.assemble or args.sections is not None:
-        if not only or only - DATASETS.keys():
-            parser.error("Set MAPS_TILESETS to parcel, building or both")
+    if remote and not only:
+        parser.error("SYNC_MODE names no tilesets")
+    if args.tileset:
+        (DATA / "result.json").write_text(json.dumps(build_whole(args.tileset)))
+        return
     if args.sections is not None:
-        if len(only) != 1 or not args.sections.split():
+        if len(only) != 1 or only - DATASETS.keys() or not args.sections.split():
             parser.error("Select one tileset and at least one section")
         job = {"name": only.pop(), "sections": args.sections, "key": args.key}
         result = build_batch(job, candidates())
         (DATA / "result.json").write_text(json.dumps(result))
         return
 
-    selected = only & DATASETS.keys() if only else set(DATASETS)
-    rebuilding = only or ({name for name, _ in makers} | DATASETS.keys())
-    rows, previous = published(rebuilding)
-    rows.extend(store(name, *make()) for name, make in makers if not only or name in only)
+    names = only or set(known)
+    selected, whole = names & DATASETS.keys(), names & WHOLE.keys()
+    prebuilt = remote or args.assemble
+    if args.plan:
+        rows, previous = published(selected)
+        if not args.force:
+            current = {row["name"]: row["input_digest"] for row in rows}
+            whole = {name for name, value in whole_digests(whole).items() if current.get(name) != value}
+    else:
+        rows, previous = published(names)
+        if not prebuilt:
+            rows.extend(build_whole(name) for name in WHOLE if name in whole)
     cells = candidates() if selected else {}
     if selected and not cells:
         raise ValueError("No municipality extents found")
@@ -941,24 +1015,32 @@ def main() -> None:
     if args.plan:
         # A shrinking candidate set can require publication even without a build job.
         removed = not jobs and len(kept) < sum(row["name"] in selected for row in previous)
-        mode = f"maps-assemble:{','.join(sorted(selected))}:{int(args.force)}:{signature}"
-        matrix = json.dumps({"include": jobs}, separators=(",", ":"))
+        mode = f"maps-assemble:{','.join(sorted(selected | whole))}:{int(args.force)}:{signature}"
+        builds = [*jobs, *({"name": name, "sections": "", "key": name} for name in sorted(whole))]
+        matrix = json.dumps({"include": builds}, separators=(",", ":"))
         print(matrix)
         if output := os.environ.get("GITHUB_OUTPUT"):
             with open(output, "a") as stream:
-                print(f"matrix={matrix}", f"count={len(jobs)}", f"mode={mode}",
+                print(f"matrix={matrix}", f"count={len(builds)}", f"mode={mode}",
                       f"removed={int(removed)}", sep="\n", file=stream)
         return
     if remote and signature != expected:
         raise ValueError("Plan changed before publication. Start a new run.")
-    sections = [r for r in previous if r["name"] not in rebuilding] + kept
+    sections = [r for r in previous if r["name"] not in selected] + kept
     for job in jobs:
         if remote:
-            sections.extend(download(job, token))
+            sections.extend(download(job["key"], token, lambda path, job=job: collect(job, path)))
         elif args.assemble:
             sections.extend(collect(job, args.assemble / f"maps-{job['key']}"))
         else:
             sections.extend(build_batch(job, cells)["rows"])
+    # After the sections: a new boundaries tileset replaces extents.csv, which the plan was made from.
+    if prebuilt:
+        for name in sorted(whole):
+            rows.append(
+                download(name, token, lambda path, name=name: collect_whole(name, path))
+                if remote else collect_whole(name, args.assemble / f"maps-{name}")
+            )
     for name in selected:
         built = [r for r in sections if r["name"] == name]
         if built:

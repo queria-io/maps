@@ -10,8 +10,12 @@ maps.queria.io の地図のスタイル・タイルと、それを使うライ�
 
 `tilesets.tilesets` はタイルセットごとに 1 行を持ち、`sha256` に本体 PMTiles アセットのハッシュを格納します。`parcel` と `building` は Web メルカトルのズーム 8 の区画ごとにタイルを収めます。区画の PMTiles は `tilesets.tileset_sections` にあり、本体の `sections` メタデータにも `8/<x>/<y>` からアセットの SHA-256 への対応が入っています。タイルの URL は各タイルセットの TileJSON から取得できます。
 
-## 筆と建物の更新
+## 毎月の更新
 
-[Apply](https://github.com/queria-io/maps/blob/main/.github/workflows/sync.yml) は毎月3日午前3時（日本時間）に `parcel` と `building` を更新します。手動実行では `tilesets` で対象を選べます。`force` を有効にすると、選んだタイルセットの全区画を作り直します。ほかのタイルセットと市区町村の外接矩形は公開中のものを使います。
+[Apply](https://github.com/queria-io/maps/blob/main/.github/workflows/sync.yml) は毎月3日午前3時（日本時間）に、入力が変わったタイルセットを作り直します。手動実行では `tilesets` に対象の名前を空白で区切って指定できます（空なら全部）。`force` を有効にすると、入力が同じでも作り直します。対象から外れたタイルセットは公開中のものを引き継ぎます。
+
+`parcel` と `building` は区画ごとに、ほかのタイルセットは 1 つずつ、別々のジョブで作ります。全部のジョブが成功したら 1 つのバージョンとして公開します。
+
+`tilesets.tilesets.input_digest` は、元の表のファイルと作成条件を表す SHA-256 です。公開中の値と一致するタイルセットは作り直しません。元の表が同じ行のまま書き直された場合も、ファイルが変わるので作り直します。`basemap` は Protomaps のビルドの日付で判定するので、毎月作り直します。
 
 `tilesets.tileset_sections.input_digest` は、区画ごとの入力と作成条件を表す SHA-256 です。公開中の値と一致する区画は、同じアセットを使います。筆は重なる市区町村のコードと、そのコードを含み得る入力ファイルを使って判定します。建物は入力表全体のファイルを使います。対象から外れた区画と、作成時にタイルができなかった区画は一覧に含めません。

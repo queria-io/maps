@@ -6,12 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       tilesets:
-        description: Tilesets to update
-        type: choice
-        options: [both, parcel, building]
-        default: both
+        description: Tilesets to update, separated by spaces (empty for all)
+        type: string
+        default: ""
       force:
-        description: Rebuild all sections of the selected tilesets
+        description: Rebuild the selected tilesets even if their inputs are unchanged
         type: boolean
         default: false
 
@@ -38,7 +37,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - id: plan
         env:
-          MAPS_TILESETS: ${{ (inputs.tilesets == 'parcel' || inputs.tilesets == 'building') && inputs.tilesets || 'parcel building' }}
+          MAPS_TILESETS: ${{ inputs.tilesets }}
         run: |
           source scripts/install-tools.sh
           uv run --frozen --python 3.13 python main.py --plan ${{ inputs.force && '--force' || '' }}
@@ -56,7 +55,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
-      - name: Build sections
+      - name: Build tiles
         env:
           MAPS_TILESETS: ${{ matrix.name }}
           SECTIONS: ${{ matrix.sections }}
@@ -65,12 +64,17 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
           source scripts/install-tools.sh
-          uv run --frozen --python 3.13 python main.py --sections "$SECTIONS" --key "$KEY"
+          if [ -n "$SECTIONS" ]; then
+            uv run --frozen --python 3.13 python main.py --sections "$SECTIONS" --key "$KEY"
+          else
+            uv run --frozen --python 3.13 python main.py --tileset "$MAPS_TILESETS"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: maps-${{ matrix.key }}
           path: |
             data/result.json
+            data/extents.csv
             data/assets/
           if-no-files-found: error
           retention-days: 3

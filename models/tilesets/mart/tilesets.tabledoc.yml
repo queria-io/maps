@@ -71,3 +71,6 @@ columns:
   - name: source_urls
     title: 出典 URL
     description: 元にしたファイルまたはデータセット
+  - name: input_digest
+    title: 入力の SHA-256
+    description: 元の表のファイルとスキーマ、抽出 SQL、タイル作成の設定とツールのバージョンから計算した値。毎月の更新で、入力が同じタイルセットを引き継ぐのに使う。`building` と `parcel` は空で、区画ごとの値が `tilesets.tileset_sections` にある
