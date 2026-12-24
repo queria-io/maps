@@ -88,3 +88,8 @@ def source_index(con: duckdb.DuckDBPyConnection, name: str) -> Callable[[tuple[s
         for dataset, schema, table, code in SOURCES[name]
     }
     return lambda codes: {table: select(codes) for table, select in tables.items()}
+
+
+def table_files(con: duckdb.DuckDBPyConnection, name: str):
+    """List the current files, schema and inlined changes of a whole table, as <dataset>.<schema>.<table>."""
+    return _table_index(con, *name.split("."), None)(())

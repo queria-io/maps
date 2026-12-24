@@ -2,7 +2,7 @@
 
 Queria Maps。maps.queria.io で地図のスタイル・タイル・フォント・スプライトを返す API。
 
-- 直下: Worker が読むタイルセットを作るデータセット（Queria の `maps`）。毎月3日に`.github/workflows/sync.yml` が筆と建物を更新する
+- 直下: Worker が読むタイルセットを作るデータセット（Queria の `maps`）。毎月3日に`.github/workflows/sync.yml` が、入力が変わったタイルセットを作り直す
 - `worker/`: Cloudflare Workers の API。データセットのアセットの PMTiles を Range で読む
 - `parcel` と `building` は Web メルカトルのズーム 8 の区画ごとに、対象地物を FlatGeobuf に書き出して PMTiles を作る。筆は市区町村の外接矩形（`tilesets.extents`）から対象の市区町村を選ぶ。区画の中間ファイルは処理後に削除する
 - `tilesets.tilesets` はタイルセットごとの本体 PMTiles、`tilesets.tileset_sections` は `8/<x>/<y>` ごとの PMTiles を指す。本体の `sections` メタデータは区画をアセットの SHA-256 に対応させる
@@ -19,18 +19,21 @@ MAPS_TILESETS=geocoder_coverage scripts/build.sh   # 名前を挙げたタイル
 cd worker && pnpm test && pnpm typecheck && pnpm check
 ```
 
-## 区画のビルド
+## 計画とビルド
 
 リポジトリ直下で実行します。計画と区画の作成には tippecanoe、tile-join、pmtiles が必要です。
 
 ```bash
 MAPS_TILESETS="parcel building" uv run python main.py --plan --force
 MAPS_TILESETS=parcel uv run python main.py --sections "8/225/100 8/226/100"
+uv run python main.py --tileset land_price
 MAPS_TILESETS=parcel uv run python main.py --assemble /path/to/artifacts
 uv run python -m unittest test_section_sync
 ```
 
-- `--plan` は公開中の区画と入力を比較して matrix を出力します。`--force` を付けると全区画が対象です。区画あたりの所要時間を筆45分、建物11分と見積もり、合計300分以内に分けます。
+- `--plan` は公開中のタイルセット・区画と入力を比較して matrix を出力します。`--force` を付けると全部が対象です。区画あたりの所要時間を筆45分、建物11分と見積もり、合計300分以内に分けます。
+- `--tileset` は区画に分けないタイルセットを 1 つ作ります。`data/result.json`・`data/assets/`・`data/extents.csv`（`boundaries` だけ）を `maps-<名前>/` に保存します。
+- タイルセットが読む表は `OVERLAYS`・`DATASET_TILESETS`・`BOUNDARIES`・`COVERAGE_TABLES` に書きます。更新の判定に使うので、SQL が読む表をすべて挙げます。
 - `--sections` には計画の1ジョブ分の `sections` を渡します。`--key` に計画の `key` を渡すと入力を検査します。`data/result.json` と `data/assets/` をジョブごとに `maps-<key>/` に保存します。
 - `--assemble` は計画と同じ `MAPS_TILESETS` と `--force` の設定で実行します。各 `maps-<key>/` を置いた親ディレクトリを渡すと、アセットを `data/assets/` に移し、本体と一覧を作ります。dbt と公開処理は実行しません。
 - 計画と集約は DuckLake の現行ファイル、削除ファイル、列定義、インライン変更を読みます。筆のコード列に統計がないファイルは全区画に含めます。日付やパスを固定できない作業用ディレクトリは要約に含めません。

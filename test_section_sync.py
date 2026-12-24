@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import unittest
 from contextlib import nullcontext
 from pathlib import Path
@@ -129,3 +130,58 @@ class SectionSyncTest(unittest.TestCase):
         asset.write_bytes(b"broken")
         with self.assertRaisesRegex(ValueError, "Invalid section asset"):
             main.collect(job, directory)
+
+    def test_whole_tilesets(self):
+        root = main.DATA
+        table = "geospatial.cadastral_maps.parcels"
+        made = []
+
+        def make():
+            made.append(1)
+            path = root / "whole.pmtiles"
+            path.write_bytes(b"tiles")
+            return path, {"source_date": "2026-01-01", "source_urls": []}
+
+        def digests(names):
+            return {name: main.digest(main.table_files(self.con, table)) for name in names}
+
+        published = []
+        self.enterContext(patch.object(main, "WHOLE", {"zoning": (make, (table,)), "poi": (make, (table,))}))
+        self.enterContext(patch.object(main, "whole_digests", side_effect=digests))
+        self.enterContext(patch.object(main, "run"))
+        self.enterContext(patch.object(
+            main, "published", side_effect=lambda only: ([r for r in published if r["name"] not in only], [])
+        ))
+        output = root / "output"
+        self.enterContext(patch.dict(os.environ, {"SYNC_MODE": "", "GITHUB_OUTPUT": str(output)}))
+
+        def command(tilesets, *args):
+            output.write_text("")
+            with patch.dict(os.environ, {"MAPS_TILESETS": tilesets}), patch("sys.argv", ["main.py", *args]):
+                main.main()
+            return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+        plan = command("zoning poi", "--plan")
+        self.assertEqual([job["key"] for job in json.loads(plan["matrix"])["include"]], ["poi", "zoning"])
+        self.assertTrue(plan["mode"].startswith("maps-assemble:poi,zoning:0:"))
+        for name in ("poi", "zoning"):
+            command("", "--tileset", name)
+            directory = root / f"maps-{name}"
+            directory.mkdir()
+            for file in ("result.json", "assets"):
+                (root / file).rename(directory / file)
+        command("zoning poi", "--assemble", str(root))
+        published = [json.loads(line) for line in (root / "tiles.jsonl").read_text().splitlines()]
+        self.assertEqual([row["name"] for row in published], ["poi", "zoning"])
+        self.assertEqual(len(made), 2)
+        self.assertEqual(command("zoning poi", "--plan")["count"], "0")
+        self.assertEqual(command("zoning", "--plan", "--force")["count"], "1")
+        self.con.sql(f"UPDATE {table} SET file = 'changed'")
+        self.assertEqual(command("zoning", "--plan")["count"], "1")
+
+    def test_tables_read(self):
+        """The tables listed for the change check are the ones the SQL reads."""
+        for name, tables, sql, *_ in main.OVERLAYS:
+            self.assertEqual(set(re.findall(r"(?:FROM|JOIN) (\w+\.\w+\.\w+)", sql)), set(tables), name)
+        sql = " ".join(layer[4] for layer in main.COVERAGE_LAYERS)
+        self.assertEqual(set(re.findall(r"(?:FROM|JOIN) (\w+\.\w+\.\w+)", sql)), set(main.COVERAGE_TABLES))
