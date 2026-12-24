@@ -17,7 +17,7 @@ export type PointProfile = {
   inundation: Record<"flood" | "pluvial_flood" | "storm_surge" | "tsunami", ProfileValue<Depth>>;
   landslide: ProfileValue<Record<string, unknown>[]>;
   liquefaction: ProfileValue<{ liquefaction_note: string }>;
-  elevation: ProfileValue<{ elevation_m: number }>;
+  elevation: ProfileValue<{ elevation: number }>;
   source: { attribution: string };
 };
 
@@ -45,6 +45,7 @@ export const readProfile = async (position: Position, { area: code = null, city:
   const pointUrl = new URL(`${PROFILE_ORIGIN}/v1/points`);
   pointUrl.searchParams.set("latitude", String(position.latitude));
   pointUrl.searchParams.set("longitude", String(position.longitude));
+  pointUrl.searchParams.set("include", "pluvial_flood,storm_surge,tsunami,landslide,liquefaction");
   // An area profile does not have (a new or merged small area) is left out rather than failing the card
   const areaOf = (c: string | null) => (c ? read<AreaProfile>(new URL(`${PROFILE_ORIGIN}/v1/areas/${c}`), key).catch(() => null) : Promise.resolve(null));
   const [point, area, city] = await Promise.all([read<PointProfile>(pointUrl, key), areaOf(code), areaOf(cityCode)]);
@@ -88,7 +89,7 @@ const pointRows = (p: PointProfile, w: Words): [string, string][] => {
     ...(["flood", "pluvial_flood", "storm_surge", "tsunami"] as const).map((k): [string, string] => [w[k], hazard(p.inundation[k], p.inundation[k].value?.depth_label ?? null, w)]),
     [w.landslide, hazard(p.landslide, slides.length > 0 ? [...new Set(slideNames)].join("・") : null, w)],
     [w.liquefaction, hazard(p.liquefaction, p.liquefaction.value?.liquefaction_note ?? null, w)],
-    [w.elevation, p.elevation.value ? `${number(p.elevation.value.elevation_m, 1)} m` : w.noData],
+    [w.elevation, p.elevation.value ? `${number(p.elevation.value.elevation, 1)} m` : w.noData],
   ];
 };
 
@@ -115,7 +116,7 @@ const areaRows = (a: AreaProfile, w: Words): [string, string][] => {
     return typeof value === "number" ? `${number(value, digits)} ${unit}${rank(v(key), w)}` : null;
   };
   const station = v("nearest_station_name")?.value;
-  const distance = v("nearest_station_distance_m")?.value;
+  const distance = v("nearest_station_distance")?.value;
   const rows: [string, string | null][] = [
     [w.population, num("census_population", isJa(w) ? "人" : "")],
     [w.households, num("census_households", isJa(w) ? "世帯" : "")],

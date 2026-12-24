@@ -34,11 +34,11 @@ export default defineConfig({
             if (q === "新宿駅") {
               return request.headers.has("referer")
                 ? Response.json({
-                    places: [{ name: "新宿駅", address: null, longitude: 139.7, latitude: 35.69 }],
+                    results: [{ name: "新宿駅", address: null, longitude: 139.7, latitude: 35.69 }],
                   })
                 : Response.json({ error: "origin_not_allowed" }, { status: 403 });
             }
-            const places =
+            const results =
               q === "東京駅"
                 ? [
                     {
@@ -49,7 +49,7 @@ export default defineConfig({
                     },
                   ]
                 : [];
-            return Response.json({ places });
+            return Response.json({ results });
           },
           // The geocoder answers only an address that places does not have
           GEOCODER: (request) => {

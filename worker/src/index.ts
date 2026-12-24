@@ -45,7 +45,7 @@ import {
 } from "./style";
 import { vectorTileServer } from "./arcgis";
 import { POI_SPRITE } from "./poi-sprite";
-import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
+import { EMBED_LANGUAGE, embedHtml, embedOptions, type EmbedPlace } from "./embed";
 import { errorBody } from "./api/errors";
 import { checkKey, keyOf, type KeyService } from "./api/keys";
 import { renderPng, staticHtml, staticOptions } from "./static";
@@ -404,7 +404,7 @@ type PlaceLookup = { ok: boolean; place: EmbedPlace | null };
 const PLACE_SKIPPED: PlaceLookup = { ok: true, place: null };
 
 type PlacesBody = {
-  places?: { name: string; address?: string | null; longitude: number; latitude: number }[];
+  results?: { name: string; address?: string | null; longitude: number; latitude: number }[];
 };
 type ForwardBody = {
   results?: { full_address: string; latitude: number | null; longitude: number | null }[];
@@ -461,10 +461,10 @@ async function findPlace(
   const placesUrl = new URL("https://places.queria.io/v1/autocomplete");
   placesUrl.searchParams.set("q", q);
   placesUrl.searchParams.set("limit", "1");
-  // The labels of the map are Japanese, and places answers in English when no language is given
-  placesUrl.searchParams.set("language", "ja");
+  // The labels of the map are Japanese
+  placesUrl.searchParams.set("language", EMBED_LANGUAGE);
   const found = await lookup<PlacesBody>(places, placesUrl, request, (body) => {
-    const p = body.places?.[0];
+    const p = body.results?.[0];
     const lngLat = p ? finite(p.longitude, p.latitude) : null;
     return p && lngLat ? { lngLat, label: [p.name, p.address].filter(Boolean).join(" ") } : null;
   });

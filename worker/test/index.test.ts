@@ -491,6 +491,19 @@ describe("Tiles of dataset assets", () => {
     expect(html).not.toContain("places.queria.io");
   });
 
+  it("embed asks places for the language of the page even with an English browser", async () => {
+    const response = await handler.fetch(
+      new Request("https://maps.queria.io/v1/embed?q=東京駅", {
+        headers: { "Accept-Language": "en-US" },
+      }),
+      env,
+      createExecutionContext(),
+    );
+    const html = await response.text();
+    expect(html).toContain('<html lang="ja">');
+    expect(html).toContain('"label":"東京駅 東京都千代田区丸の内一丁目"');
+  });
+
   it("a place found by embed's q is centered before center", async () => {
     const response = await fetchMaps(
       `/v1/embed?q=${encodeURIComponent("東京駅")}&center=34.7,135.5`,
