@@ -86,12 +86,18 @@ export const renderPng = async (
   html: string,
   o: StaticOptions,
 ): Promise<ArrayBuffer> => {
-  const session = await puppeteer.launch(browser);
+  // MapLibre needs WebGL, which Browser Run provides only in lab sessions since Chrome 159 (experimental):
+  // https://developers.cloudflare.com/browser-run/features/lab/
+  const session = await puppeteer.launch(browser, { lab: true });
   try {
     const page = await session.newPage();
     await page.setViewport({ width: o.width, height: o.height, deviceScaleFactor: o.scale });
-    await page.setContent(html, { waitUntil: "load" });
-    await page.waitForFunction("window.done === true", { timeout: 20_000 });
+    // An exception in the page (such as no WebGL) means the map never finishes, so fail with it instead of timing out
+    const failed = new Promise<never>((_, reject) => page.once("pageerror", reject));
+    const drawn = page
+      .setContent(html, { waitUntil: "load" })
+      .then(() => page.waitForFunction("window.done === true", { timeout: 20_000 }));
+    await Promise.race([drawn, failed]);
     const png = await page.screenshot({ type: "png" });
     return png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer;
   } finally {
