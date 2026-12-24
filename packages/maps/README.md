@@ -32,10 +32,16 @@ map.addControl(new SearchBox(map), "top-left");
 await map.paintAreas({ level: "city", name: "人口", values: { "13101": 68000, "13102": 170000 } });
 
 // 経路と到達圏
-const { route } = await map.showRoute([[139.767, 35.681], [139.7528, 35.6852]], { mode: "walk" });
-console.log(route.properties.minutes, route.properties.distance_m);
-await map.showIsochrone([139.767, 35.681], { minutes: 10 });
+const start = { latitude: 35.681, longitude: 139.767 };
+const end = { latitude: 35.6852, longitude: 139.7528 };
+const { route } = await map.showRoute([start, end], { mode: "walk" });
+console.log(route.properties.minutes, route.properties.distance);
+console.log(route.properties.legs[0].distance, route.properties.points[0]?.snap_distance);
+const { isochrone } = await map.showIsochrone(start, { minutes: 10 });
+console.log(isochrone.properties.spacing);
 ```
+
+経路の `distance` は全体の道のり、`legs[].distance` は区間ごとの道のり、`points[].snap_distance` は入力地点から道に寄せた地点までの直線距離です。到達圏の `spacing` は輪郭を引く格子の間隔です。いずれも単位はメートルです。
 
 ページに明暗の切り替えがあるときは、地図を作り直さずに `map.setStyle("dark")` で背景だけを替えます。塗り分け・GeoJSON・経路と、`map.maplibre` に足したソースとレイヤーは残ります。ページの下の方の地図は `await nearViewport(element)` のあとで作ると、開いた時点で読み込みません。
 
@@ -68,7 +74,7 @@ map.addControl(
 
 - 座標は `{ latitude, longitude }`
 - スタイルは `light`・`dark`・`photo`（国土地理院の航空写真の上に地名）
-- `layers` で公的データを文字の下に重ねる: `zoning`（用途地域）・`land_price`（地価公示・地価調査）・`mesh_250m`（250m メッシュの人口）・`poi`（店と施設。寄るほど増える）・`flood`（洪水浸水想定区域）・`tsunami_inundation`（津波浸水想定）・`storm_surge_inundation`（高潮浸水想定区域）・`pluvial_flood_inundation`（内水浸水想定区域）・`landslide_hazard_area`（土砂災害警戒区域・特別警戒区域）・`large_fill_area`（大規模盛土造成地）・`location_optimization`（立地適正化計画の居住誘導区域・都市機能誘導区域）・`medical_institution`・`school`・`public_facility`・`welfare`（医療機関・学校・公共施設・福祉施設）・`elementary_school_district`・`junior_high_school_district`（小学校区・中学校区）・`did`（人口集中地区）・`future_population_mesh_250m`（250m メッシュの将来推計人口の増減）・`mesh_100m`（100m メッシュの土地利用）。例 `new Map(el, { layers: ["zoning"] })`
+- `layers` で公的データを文字の下に重ねる: `zoning`（用途地域）・`land_price`（地価公示・地価調査）・`mesh_250m`（250m メッシュの人口）・`poi`（店と施設。寄るほど増える）・`flood`（洪水浸水想定区域）・`tsunami_inundation`（津波浸水想定）・`storm_surge_inundation`（高潮浸水想定区域）・`pluvial_flood_inundation`（内水浸水想定区域）・`landslide_hazard_area`（土砂災害警戒区域・特別警戒区域）・`large_fill_area`（大規模盛土造成地）・`location_optimization`（立地適正化計画の居住誘導区域・都市機能誘導区域）・`traffic_volume`（道路の交通量と混雑度）・`medical_institution`・`school`・`public_facility`・`welfare`（医療機関・学校・公共施設・福祉施設）・`elementary_school_district`・`junior_high_school_district`（小学校区・中学校区）・`did`（人口集中地区）・`future_population_mesh_250m`（250m メッシュの将来推計人口の増減）・`mesh_100m`（100m メッシュの土地利用）。例 `new Map(el, { layers: ["zoning"] })`
 - `poi` の店を押すと、名前・種類・住所・営業時間・電話・サイトのカードを開く。`new Map(el, { layers: ["poi"], poi: { groups: ["food"], onClick: (place) => …, card: false } })` で業種を絞り、押したときの動きを変えられる。`card: "panel"` にすると詳細を地図の左の欄（幅 600px 未満の地図では下から出るシート）に出す。`render` でカードの中身を作り替えられる（例: `render: (place) => { const card = placeCard(place); card.append(myLink(place)); return card; }`）
 - 駅と公共施設（役所・病院・学校など）は places.queria.io の場所から描いてあり、押すと `poi` の店と同じカードを開く
 - 地図の上のものを Queria のデータの ID で受け取れる。`await map.featuresAt([139.7518, 35.6736])` は、その地点の場所（駅・公共施設・`poi` の店）の `place_id` と、建物の ID（`building`。Overture の GERS ID で、ズーム 16 から）、筆（`parcel`。`id` はアドレス・ベース・レジストリの町字キー 13 桁と地番 ID 15 桁をつないだもので geocoder の `address.parcels` と同じ、`land_number`、位置が推定なら `estimated: true`。ズーム 16 から）、地域コード（`prefecture`・`city`・`small_area`）を返す（例 `{ places: [{ id, name: "霞ヶ関駅", kind: "station", type: "train_station" }], building: "…", areas: { prefecture: "13", city: "13101", small_area: "13101005001" } }`）。押すたびに受け取るなら `new Map(el, { click: (features, at) => … })`。ID は places・geocoder・profile の API にそのまま渡せる。地点は地図に映っている範囲で指定する

@@ -12,6 +12,6 @@ maps.queria.io の地図のスタイル・タイルと、それを使うライ�
 
 ## 筆と建物の更新
 
-[Sync (maps)](../../.github/workflows/maps-sync.yml) は毎月3日午前3時（日本時間）に `parcel` と `building` を更新します。手動実行では `tilesets` で対象を選べます。`force` を有効にすると、選んだタイルセットの全区画を作り直します。ほかのタイルセットと市区町村の外接矩形は公開中のものを使います。
+[Apply](https://github.com/queria-io/maps/blob/main/.github/workflows/sync.yml) は毎月3日午前3時（日本時間）に `parcel` と `building` を更新します。手動実行では `tilesets` で対象を選べます。`force` を有効にすると、選んだタイルセットの全区画を作り直します。ほかのタイルセットと市区町村の外接矩形は公開中のものを使います。
 
 `tilesets.tileset_sections.input_digest` は、区画ごとの入力と作成条件を表す SHA-256 です。公開中の値と一致する区画は、同じアセットを使います。筆は重なる市区町村のコードと、そのコードを含み得る入力ファイルを使って判定します。建物は入力表全体のファイルを使います。対象から外れた区画と、作成時にタイルができなかった区画は一覧に含めません。

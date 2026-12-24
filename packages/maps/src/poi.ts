@@ -1,10 +1,10 @@
 // The shops and facilities of the poi layer: a click opens a card with the details from places.queria.io
-import { places, type Place } from "@queria-io/client/places";
+import { places, type Place as ClientPlace } from "@queria-io/client/places";
 import type { MapLayerMouseEvent } from "maplibre-gl";
 import type { Map } from "./map.js";
 import { InfoWindow } from "./marker.js";
 import { fromLngLat } from "./position.js";
-import { PLACES_ORIGIN } from "./services.js";
+import { pageLanguage, placeDetails, PLACES_ORIGIN } from "./services.js";
 import { PLACE_LAYERS } from "./features.js";
 
 /** The groups of places in the poi layer, to show only some of them */
@@ -12,6 +12,8 @@ export const POI_GROUPS = ["food", "grocery", "retail", "medical", "care", "educ
 export type PoiGroup = (typeof POI_GROUPS)[number];
 
 export const isPoiGroup = (name: string): name is PoiGroup => (POI_GROUPS as readonly string[]).includes(name);
+
+type Place = Omit<ClientPlace, "photos"> & { photos: ClientPlace["photos"] | null };
 
 export type PoiOptions = {
   /**
@@ -48,7 +50,7 @@ const link = (href: string, text: string): HTMLElement => {
 const JA_DAYS: Readonly<Record<string, string>> = { Mo: "月", Tu: "火", We: "水", Th: "木", Fr: "金", Sa: "土", Su: "日", PH: "祝" };
 
 /** Whether the page is in Japanese, by its lang or else the browser's language */
-export const isJapanese = (): boolean => (document.documentElement.lang || navigator.language).toLowerCase().startsWith("ja");
+export const isJapanese = (): boolean => pageLanguage() === "ja";
 
 /** Opening hours in the OpenStreetMap format ("Mo-Fr 09:00-18:00; Sa off"), in Japanese words on a Japanese page */
 export const formatHours = (hours: string, ja = isJapanese()): string =>
@@ -60,12 +62,6 @@ export const formatHours = (hours: string, ja = isJapanese()): string =>
         .replace(/;\s*/g, "、")
     : hours.replace("24/7", "Open 24 hours");
 
-/** The opening hours the API returns, which the client's type does not list yet */
-const hoursOf = (place: object): string | null => {
-  const value: unknown = Reflect.get(place, "opening_hours");
-  return typeof value === "string" && value !== "" ? value : null;
-};
-
 /** The card of a place: name, type, brand, address, opening hours, phone and website */
 export const placeCard = (place: Pick<Place, "name"> & Partial<Place>): HTMLElement => {
   const card = el("div", "font:13px/1.5 sans-serif;color:#222;min-width:180px");
@@ -73,8 +69,7 @@ export const placeCard = (place: Pick<Place, "name"> & Partial<Place>): HTMLElem
   const kind = [place.typeLabel, place.brand].filter(Boolean).join(" ・ ");
   if (kind) card.append(el("div", "color:#666;font-size:12px", kind));
   if (place.address) card.append(el("div", "margin-top:4px", place.address));
-  const hours = hoursOf(place);
-  if (hours) card.append(el("div", "", formatHours(hours)));
+  if (place.openingHours) card.append(el("div", "", formatHours(place.openingHours)));
   if (place.phone) {
     const row = el("div", "");
     row.append(link(`tel:${place.phone.replace(/[^\d+]/g, "")}`, place.phone));
@@ -146,7 +141,7 @@ export const watchPoi = (map: Map, { card = true, render = placeCard, onClick, o
     const click = ++last;
     const first = render({ name });
     const info = panel ? panel.open(first) : card ? new InfoWindow({ content: first, position: fromLngLat(e.lngLat), offset: 8 }).open(map) : null;
-    api.place(id).then(
+    placeDetails(api, id, onClick !== undefined || render !== placeCard).then(
       ({ place }) => {
         if (click !== last) return;
         if (info instanceof PoiPanel) info.open(render(place));

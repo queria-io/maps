@@ -4,7 +4,7 @@ import type { IControl } from "maplibre-gl";
 import type { Map } from "./map.js";
 import { Marker } from "./marker.js";
 import { fromLngLat } from "./position.js";
-import { searchPlaces, type Place } from "./services.js";
+import { pageLanguage, searchPlaces, type Place } from "./services.js";
 
 export type SearchBoxOptions = {
   placeholder?: string;
@@ -26,7 +26,7 @@ export type SearchBoxOptions = {
 
 /** The default words, in Japanese when the page is in Japanese and in English otherwise */
 const words = () =>
-  (document.documentElement.lang || navigator.language).toLowerCase().startsWith("ja")
+  pageLanguage() === "ja"
     ? { placeholder: "場所・駅・住所を検索", empty: "見つかりませんでした" }
     : { placeholder: "Search places, stations and addresses", empty: "No results" };
 

@@ -31,7 +31,7 @@ export default defineConfig({
             // Like places, answer in English unless Japanese is asked for
             const ja = params.get("language") === "ja";
             if (q === "上限") return Response.json({ error: "rate_limited" }, { status: 429 });
-            const places =
+            const results =
               q === "東京駅"
                 ? [
                     {
@@ -42,7 +42,7 @@ export default defineConfig({
                     },
                   ]
                 : [];
-            return Response.json({ places });
+            return Response.json({ results });
           },
           // The geocoder answers only an address that places does not have
           GEOCODER: (request) => {

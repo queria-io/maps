@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { places } from "@queria-io/client/places";
+import { placeDetails } from "./services.js";
 import { describe, expect, it } from "vitest";
 import { styleUrl } from "./map.js";
 import { formatHours, placeCard, PoiPanel } from "./poi.js";
@@ -11,6 +13,17 @@ describe("styleUrl with the poi layer", () => {
 });
 
 describe("placeCard", () => {
+  it("shows brand and opening hours from the places client", async () => {
+    const api = places({
+      key: "qa_test",
+      fetch: async () => Response.json({ place: { name: "東京駅前店", brand: "Example", opening_hours: "07:00-21:00" } }),
+    });
+    const { place } = await placeDetails(api, "shop");
+    const card = placeCard(place);
+    expect(card.textContent).toContain("Example");
+    expect(card.textContent).toContain("07:00-21:00");
+  });
+
   it("shows the details it has, and links only to web pages and phones", () => {
     const card = placeCard({ name: "東京駅前店", typeLabel: "コンビニ", phone: "03-1234-5678", websites: ["javascript:alert(1)"] });
     expect(card.textContent).toContain("東京駅前店");
