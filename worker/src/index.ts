@@ -412,7 +412,8 @@ type ForwardBody = {
 
 /**
  * Call a Queria API for embed's q with the key and IP of the user's request. A call from the iframe page has Origin
- * maps.queria.io, so a key limited to the user's site would not pass there
+ * maps.queria.io, so a key limited to the user's site would not pass there. An iframe is loaded without Origin,
+ * so the site the key is checked against comes from Referer
  */
 async function lookup<T>(
   api: Fetcher,
@@ -423,7 +424,7 @@ async function lookup<T>(
   const key = new URL(request.url).searchParams.get("key");
   if (key) url.searchParams.set("key", key);
   const headers = new Headers();
-  for (const name of ["authorization", "origin", "cf-connecting-ip"]) {
+  for (const name of ["authorization", "origin", "referer", "cf-connecting-ip"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
