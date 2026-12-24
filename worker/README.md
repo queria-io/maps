@@ -49,6 +49,7 @@ https://maps.queria.io/v1/sprites/<名前>
 - `/v1/extents.json` は都道府県・市区町村コードごとの範囲 `[西, 南, 東, 北]`（データセットの tilesets.extents）。スタイルの `metadata["queria:bbox"]` がこれを指し、ライブラリがコードで地図を寄せるのに使う
 - `parcel` と `building` は、URL が指す本体の `sections` メタデータからズーム 8 の区画別 PMTiles を選ぶ。以前の本体を指す URL も、その本体の区画からタイルを返す。タイルは `immutable` で返す。対応する区画が無い座標やズーム 8 未満は本文が空の 200 を返す
 - アセットは `https://data.queria.io/datasets/queria/maps/assets/<sha256>` にある。PMTiles を Range で読み、読んだ範囲は拠点のキャッシュに置く
+- データセットの版のファイルと表（`tilesets.tilesets`・`tilesets.extents`）も拠点のキャッシュに 1 日、main の参照は 60 秒置く
 
 R2 に置いた日付入りの PMTiles のタイルは `/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt` で返す。同じタイルは `https://assets.queria.io/{basemap,boundaries}/tiles/<アーカイブ名>/<z>/<x>/<y>.mvt` でも返す。
 
