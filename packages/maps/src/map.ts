@@ -250,14 +250,14 @@ export class Map {
     return this.#draw(layer, rows, legend, fit);
   }
 
-  /** Draw the route through the points along the roads. Resolves with the route (its minutes and distance_m). */
+  /** Draw the route through the points along the roads. The route includes distance in meters for the whole trip and each leg, and snap_distance in meters for each snapped point. */
   async showRoute(points: readonly Position[], { mode = "walk", color = "#7846be", fit = true }: { mode?: TravelMode; color?: string; fit?: boolean } = {}): Promise<Drawn & { route: Route }> {
     const route = await findRoute(points, { key: this.key, mode });
     const drawn = await this.#drawPlain(route, color, fit);
     return { ...drawn, route };
   }
 
-  /** Draw the area from which the place can be reached within the minutes */
+  /** Draw the area from which the place can be reached within the minutes. The isochrone includes grid spacing in meters. */
   async showIsochrone(center: Position, { minutes, mode = "walk", color = "#7846be", fit = true }: { minutes: number; mode?: TravelMode; color?: string; fit?: boolean }): Promise<Drawn & { isochrone: Isochrone }> {
     const isochrone = await findIsochrone(center, { key: this.key, minutes, mode });
     const drawn = await this.#drawPlain(isochrone, color, fit);

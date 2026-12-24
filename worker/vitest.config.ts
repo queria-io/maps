@@ -26,9 +26,11 @@ export default defineConfig({
         serviceBindings: {
           DATA_GATEWAY: () => new Response("Not Found", { status: 404 }),
           PLACES: (request) => {
-            const q = new URL(request.url).searchParams.get("q");
+            const params = new URL(request.url).searchParams;
+            if (params.get("language") !== "ja") return new Response(null, { status: 400 });
+            const q = params.get("q");
             if (q === "上限") return Response.json({ error: "rate_limited" }, { status: 429 });
-            const places =
+            const results =
               q === "東京駅"
                 ? [
                     {
@@ -39,7 +41,7 @@ export default defineConfig({
                     },
                   ]
                 : [];
-            return Response.json({ places });
+            return Response.json({ results });
           },
           // The geocoder answers only an address that places does not have
           GEOCODER: (request) => {

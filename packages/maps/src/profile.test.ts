@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
-import { profileCard, type AreaProfile, type PointProfile } from "./profile.js";
+import { describe, expect, it, vi } from "vitest";
+import { profileCard, readProfile, type AreaProfile, type PointProfile } from "./profile.js";
 
 const value = <T>(v: T | null, covered: boolean | null = true) => ({ value: v, covered, as_of: "2025", source: "x" });
 
@@ -13,9 +13,9 @@ const point: PointProfile = {
     storm_surge: value(null),
     tsunami: value(null, null),
   },
-  landslide: value([]),
+  landslide: value(null),
   liquefaction: value({ liquefaction_note: "やや液状化しやすい" }),
-  elevation: value({ elevation_m: 9.26 }),
+  elevation: value({ elevation: 9.26 }),
   source: { attribution: "出典：国土数値情報" },
 };
 
@@ -26,7 +26,7 @@ const area: AreaProfile = {
     census_households: value(600),
     commercial_price_median: { ...value(12580000), percentile: { national: 30, prefecture: 1, city: 1 } },
     nearest_station_name: value("霞ヶ関"),
-    nearest_station_distance_m: value(89),
+    nearest_station_distance: value(89),
   },
   source: { attribution: "出典：国勢調査" },
 };
@@ -37,6 +37,25 @@ const city: AreaProfile = {
   source: { attribution: "出典：国勢調査" },
 };
 
+describe("readProfile", () => {
+  it("requests the card's additional hazards only for the point", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      return Response.json(url.pathname === "/v1/points" ? point : area);
+    });
+    try {
+      const profile = await readProfile(point.point, { area: area.area.code }, "test");
+      const urls = fetch.mock.calls.map(([input]) => new URL(String(input)));
+      expect(urls.map((url) => url.pathname)).toEqual(["/v1/points", "/v1/areas/13101005001"]);
+      expect(urls[0].searchParams.get("include")).toBe("pluvial_flood,storm_surge,tsunami,landslide,liquefaction");
+      expect(urls[1].searchParams.has("include")).toBe(false);
+      expect(profileCard(profile, { ja: true }).textContent).toContain("やや液状化しやすい");
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+});
+
 describe("profileCard", () => {
   it("shows the area's numbers with their rank, then the point's zoning and hazards", () => {
     const text = profileCard({ point, area, city }, { ja: true }).textContent ?? "";
@@ -44,6 +63,7 @@ describe("profileCard", () => {
     expect(text).toContain("1,200 人（全国で上位 12%）");
     expect(text).toContain("（全国で下位 30%）");
     expect(text).toContain("霞ヶ関 89 m");
+    expect(text).toContain("12,580,000 円/㎡");
     expect(text).toContain("昼間人口（千代田区）903,780 人（夜間の 1,355%）");
     expect(text).toContain("商業地域（容積率 500%・建ぺい率 80%）");
     expect(text).toContain("0.5m未満");

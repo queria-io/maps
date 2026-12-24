@@ -32,10 +32,16 @@ map.addControl(new SearchBox(map), "top-left");
 await map.paintAreas({ level: "city", name: "人口", values: { "13101": 68000, "13102": 170000 } });
 
 // 経路と到達圏
-const { route } = await map.showRoute([[139.767, 35.681], [139.7528, 35.6852]], { mode: "walk" });
-console.log(route.properties.minutes, route.properties.distance_m);
-await map.showIsochrone([139.767, 35.681], { minutes: 10 });
+const start = { latitude: 35.681, longitude: 139.767 };
+const end = { latitude: 35.6852, longitude: 139.7528 };
+const { route } = await map.showRoute([start, end], { mode: "walk" });
+console.log(route.properties.minutes, route.properties.distance);
+console.log(route.properties.legs[0].distance, route.properties.points[0]?.snap_distance);
+const { isochrone } = await map.showIsochrone(start, { minutes: 10 });
+console.log(isochrone.properties.spacing);
 ```
+
+経路の `distance` は全体の道のり、`legs[].distance` は区間ごとの道のり、`points[].snap_distance` は入力地点から道に寄せた地点までの直線距離です。到達圏の `spacing` は輪郭を引く格子の間隔です。いずれも単位はメートルです。
 
 ページに明暗の切り替えがあるときは、地図を作り直さずに `map.setStyle("dark")` で背景だけを替えます。塗り分け・GeoJSON・経路と、`map.maplibre` に足したソースとレイヤーは残ります。ページの下の方の地図は `await nearViewport(element)` のあとで作ると、開いた時点で読み込みません。
 

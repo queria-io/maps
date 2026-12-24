@@ -7,6 +7,7 @@
 // with MapLibre in the browser.
 import { type LayerName, type PoiGroup, parseLayers, parsePoiGroups, THEMES } from "./style";
 
+export const EMBED_LANGUAGE = "ja";
 export const MAPLIBRE = "https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist";
 const STYLES = new Set<string>(THEMES);
 
@@ -78,7 +79,7 @@ export const embedHtml = (
     poi: o.layers.includes("poi"),
   };
   return `<!doctype html>
-<html lang="ja">
+<html lang="${EMBED_LANGUAGE}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
