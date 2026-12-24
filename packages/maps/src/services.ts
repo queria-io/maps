@@ -75,9 +75,8 @@ export const nearbyPlaces = (api: ReturnType<typeof places>, query: Omit<NearbyQ
 
 /** The built-in card uses contact and brand. Custom renderers and click handlers receive all details. */
 export const placeDetails = (api: ReturnType<typeof places>, id: string, allDetails = false) => {
-  const include = allDetails ? "contact,industry,lines,photos,wikidata" : "contact,industry";
-  const query = { language: placeLanguage(), include };
-  return api.place(id, query);
+  const include = allDetails ? (["contact", "industry", "lines", "photos", "wikidata"] as const) : (["contact", "industry"] as const);
+  return api.place(id, { language: placeLanguage(), include });
 };
 
 /** The route through the points in order (2 to 10) */
