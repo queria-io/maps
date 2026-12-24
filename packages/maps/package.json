@@ -41,6 +41,7 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json && esbuild src/define.ts --bundle --format=esm --minify --sourcemap --outfile=dist/queria-maps.js && cp node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs dist/",
     "prepack": "pnpm build && cp ../../LICENSE.md .",
     "test": "vitest run",
+    "check": "pnpm typecheck && pnpm test",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
