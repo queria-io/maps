@@ -7,9 +7,10 @@
 4. <dataset>_<schema> (nlftp_hazard and so on): make one tileset of a schema of a Queria dataset, a layer per table
 5. geocoder_coverage: how far the geocoder resolves the land number of each parcel of the land registry map,
       by municipality and small area (shares) and by geocoded point
-6. parcel and building: make zoom-8 section archives and a PMTiles archive that indexes them
-   Tilesets 1 to 5 are made whole, one job each (--tileset). --plan picks those whose source tables or recipe changed
-7. Put the archives in data/assets/<sha256>, list them in data/tiles.jsonl and data/tile_sections.jsonl, and build the tables with dbt
+6. municipal_parcel: the parcel maps published by municipalities, from Queria's municipal_chiban
+7. parcel and building: make zoom-8 section archives and a PMTiles archive that indexes them
+   Tilesets 1 to 6 are made whole, one job each (--tileset). --plan picks those whose source tables or recipe changed
+8. Put the archives in data/assets/<sha256>, list them in data/tiles.jsonl and data/tile_sections.jsonl, and build the tables with dbt
 
 Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missing).
 """
@@ -178,6 +179,7 @@ OVERLAY_SOURCES = {
     "area_profile": "https://queria.io/datasets/queria/area_profile",
     "places": "https://queria.io/datasets/queria/places",
     "nlftp": "https://queria.io/datasets/queria/nlftp",
+    "gsi": "https://queria.io/datasets/queria/gsi",
 }
 OVERLAY_ATTRIBUTION = {
     "zoning": '<a href="https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html">City Planning GIS Data (MLIT)</a>',
@@ -253,6 +255,19 @@ DATASET_TILESETS = (
         },
     ),
     (
+        # Points, like nlftp_facility
+        "gsi_disaster", "gsi", "disaster", 10, 14, ["-r1", "--drop-densest-as-needed"],
+        {
+            "emergency_evacuation_site": ("emergency_evacuation_sites", [
+                "site_id", "site_name", "address", "for_flood", "for_landslide", "for_storm_surge", "for_earthquake",
+                "for_tsunami", "for_large_fire", "for_inland_flooding", "for_volcano", "same_address_as_shelter", "note",
+            ]),
+            "designated_shelter": ("designated_shelters", [
+                "site_id", "site_name", "address", "accepted_evacuees", "same_address_as_evacuation_site", "note",
+            ]),
+        },
+    ),
+    (
         "nlftp_education", "nlftp", "education", 8, 14, AREAS,
         {
             "elementary_school_district": ("elementary_school_districts", ["city_code", "school_code", "school_name"]),
@@ -288,6 +303,10 @@ MULTI = {0: "MULTIPOINT", 1: "MULTILINESTRING", 2: "MULTIPOLYGON"}
 DATASET_ATTRIBUTION = {
     "nlftp": '<a href="https://nlftp.mlit.go.jp/ksj/">National Land Numerical Information (MLIT)</a>',
     "mlit": OVERLAY_ATTRIBUTION["zoning"],
+    "gsi": (
+        '<a href="https://www.gsi.go.jp/bousaichiri/hinanbasho.html">Emergency Evacuation Site and Shelter Data '
+        "(Geospatial Information Authority of Japan)</a>"
+    ),
 }
 # Tilesets whose source is not the one of the rest of the dataset
 TILESET_ATTRIBUTION = {
@@ -306,6 +325,15 @@ COVERAGE_SHARE = "round((address_br_count + municipal_count + estimated_count) /
 COVERAGE_ATTRIBUTION = (
     '<a href="https://queria.io/datasets/queria/geocoder_coverage">Queria Geocoder</a> '
     '<a href="https://www.moj.go.jp/MINJI/minji05_00494.html">Land registry map data (Ministry of Justice)</a>'
+)
+# Parcels are tiled at zoom 14 only. Two extra bits of tile detail keep the coordinate resolution of zoom 16 when overzooming
+PARCEL_TIPPECANOE = ["--no-tile-size-limit", "--no-simplification-of-shared-nodes", "-Z14", "-z14", "-d14"]
+MUNICIPAL_PARCEL_TABLE = "municipal_chiban.ods.parcel_numbers"
+MUNICIPAL_PARCEL_SQL = f"""SELECT "全国地方公共団体コード" AS local_government_code, "町字" AS town, "地番" AS land_number, source_url,
+        ST_Force2D(ST_Multi(ST_CollectionExtract(ST_GeomFromText("形状"), 3))) AS geometry
+    FROM {MUNICIPAL_PARCEL_TABLE} WHERE "形状" IS NOT NULL"""
+MUNICIPAL_PARCEL_ATTRIBUTION = (
+    '<a href="https://queria.io/datasets/queria/municipal_chiban">Parcel maps of municipalities (processed by Queria)</a>'
 )
 # Layer, zoom range, extra tippecanoe arguments, SQL
 COVERAGE_LAYERS = (
@@ -535,6 +563,25 @@ def geocoder_coverage() -> tuple[Path, dict]:
     return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": sources}
 
 
+def municipal_parcel() -> tuple[Path, dict]:
+    """Make the tileset of the parcel maps published by municipalities, at the same zoom and detail as the parcel tileset"""
+    con = duckdb.connect()
+    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+    con.sql(f"ATTACH 'ducklake:{QUERIA}/municipal_chiban/metadata.db' AS municipal_chiban (READ_ONLY)")
+    con.sql("SET geometry_always_xy = true")
+    fgb, out = DATA / "municipal_parcel.fgb", DATA / "municipal_parcel.pmtiles"
+    logger.info("municipal_parcel: %s", MUNICIPAL_PARCEL_TABLE)
+    con.sql(f"""COPY (SELECT * FROM ({MUNICIPAL_PARCEL_SQL}) WHERE NOT ST_IsEmpty(geometry))
+        TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE 'MULTIPOLYGON')""")
+    run(
+        "tippecanoe", *OVERLAY_TIPPECANOE, *PARCEL_TIPPECANOE, "-l", "municipal_parcel", "-n", "municipal_parcel",
+        "-A", MUNICIPAL_PARCEL_ATTRIBUTION, "-o", str(out), str(fgb),
+    )  # fmt: skip
+    fgb.unlink()
+    source = "https://queria.io/datasets/queria/municipal_chiban"
+    return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": [source]}
+
+
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -738,8 +785,9 @@ def building_cell(fgb: Path, work_dir: Path, bbox: str) -> Path | None:
 
 # Parcels of the land registry maps with the ID of the Address Base Registry: the street address code (13 digits) and
 # the land ID (15 digits), as in geocoder's address.parcels. The shapes come from public coordinate maps or
-# estimated positions of maps in local coordinates (estimated is then true). A parcel may have no registry ID.
-PARCEL_SQL = """SELECT p.street_address_code || p.land_id AS id, c.land_number, e.geometry IS NOT NULL AS estimated,
+# estimated positions of maps in local coordinates (estimated is then true, and level is the reliability in
+# estimated_parcels: sheet, block or the less certain estimate). A parcel may have no registry ID.
+PARCEL_SQL = """SELECT p.street_address_code || p.land_id AS id, c.land_number, e.geometry IS NOT NULL AS estimated, e.level,
     c.coverage, c.point_source, c.reason,
     ST_Force2D(ST_Multi(ST_CollectionExtract(coalesce(e.geometry, g.geometry), 3))) AS geometry
 FROM geocoder_coverage.address.parcel_coverages c
@@ -827,6 +875,7 @@ WHOLE = {
     **{o[0]: (overlay(*o), tuple(o[1])) for o in OVERLAYS},
     **{t[0]: (dataset_tileset(*t), tuple(f"{t[1]}.{t[2]}.{spec[0]}" for spec in t[-1].values())) for t in DATASET_TILESETS},
     "geocoder_coverage": (geocoder_coverage, COVERAGE_TABLES),
+    "municipal_parcel": (municipal_parcel, (MUNICIPAL_PARCEL_TABLE,)),
 }
 
 
@@ -836,6 +885,7 @@ def whole_recipe(name: str) -> list:
         "basemap": (BBOX, BASEMAP_MAXZOOM),
         "boundaries": (BOUNDARIES, TIPPECANOE, BOUNDARY_ATTRIBUTION),
         "geocoder_coverage": (COVERAGE_LAYERS, COVERAGE_COUNTS, COVERAGE_ATTRIBUTION, OVERLAY_TIPPECANOE),
+        "municipal_parcel": (MUNICIPAL_PARCEL_SQL, PARCEL_TIPPECANOE, MUNICIPAL_PARCEL_ATTRIBUTION),
     }[name]
     attribution = (OVERLAY_ATTRIBUTION.get(name), TILESET_ATTRIBUTION.get(name), DATASET_ATTRIBUTION)
     tool = ["pmtiles", "version"] if name == "basemap" else ["tippecanoe", "--version"]

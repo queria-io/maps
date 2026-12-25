@@ -104,6 +104,16 @@ export const TILESETS = {
       url: "https://www.mlit.go.jp/road/census/r3/",
     },
   },
+  gsi_disaster: {
+    zooms: [10, 14],
+    source: {
+      title: {
+        ja: "指定緊急避難場所・指定避難所データ（国土地理院）",
+        en: "Emergency Evacuation Site and Shelter Data (Geospatial Information Authority of Japan)",
+      },
+      url: "https://www.gsi.go.jp/bousaichiri/hinanbasho.html",
+    },
+  },
   nlftp_facility: { zooms: [10, 14], source: NLFTP },
   nlftp_education: { zooms: [8, 14], source: NLFTP },
   nlftp_boundary: { zooms: [6, 14], source: NLFTP },
@@ -147,6 +157,9 @@ const depthColor = (
   DEPTH_COLORS[0],
   ...steps.flatMap((m, i) => [m, DEPTH_COLORS[i + 1]]),
 ];
+
+/** Many evacuation sites are also shelters, at the same point: those have one color in both layers */
+const EVACUATION_COLORS = { site: "#2f9e44", shelter: "#1971c2", both: "#5f3dc4" } as const;
 
 const DEFINITIONS = {
   zoning: {
@@ -497,6 +510,86 @@ const DEFINITIONS = {
       mark: "fill",
       // fill_type_code 1 valley fill, 2 side-hill fill
       color: ["match", ["get", "fill_type_code"], "1", "#8c6d31", "2", "#bd9e39", "#a0a0a0"],
+    },
+  },
+  emergency_evacuation_site: {
+    table: "gsi.disaster.emergency_evacuation_sites",
+    tileset: "gsi_disaster",
+    category: "hazard",
+    title: {
+      ja: "指定緊急避難場所",
+      en: "Emergency evacuation sites",
+    },
+    summary: {
+      ja: "災害の危険が迫ったときに逃げる場所です。洪水・津波・地震など8種類の災害のうち、どれに対応するかを持ちます。",
+      en: "Places to escape to when a disaster is imminent. Each has which of 8 kinds of disasters it is for, such as floods, tsunamis and earthquakes.",
+    },
+    period: {
+      ja: "市区町村が国土地理院に登録したデータです。登録の時点は市区町村ごとに違います。",
+      en: "As registered by municipalities with the Geospatial Information Authority of Japan. The date differs by municipality.",
+    },
+    coverage: {
+      ja: "登録して公開に同意した市区町村だけです。点の無い場所には、データの無い市区町村も含まれます。避難に使うときは、市区町村の最新の情報を確認してください。",
+      en: "Only municipalities that registered their sites and agreed to publish them. A place without points may be in a municipality without data. Before relying on a site, check the latest information from the municipality.",
+    },
+    usage: {
+      ja: "災害の区域と重ねて、逃げる先を見せるときに使います。対応する災害は場所ごとに違うので、名前がfor_で始まる属性（洪水・津波など）で絞り込みます。避難した人が滞在する施設はdesignated_shelterにあります。",
+      en: "Use it over the hazard layers to show where to escape to. Each site is for certain disasters only, so filter by the attributes that start with for_ (floods, tsunamis and others). Facilities where people stay after evacuating are in designated_shelter.",
+    },
+    example: { latitude: 33.567, longitude: 133.543, zoom: 14 },
+    legend: legend(["指定緊急避難場所", "Emergency evacuation sites"], "circle", [
+      [EVACUATION_COLORS.site, "緊急避難場所", "Evacuation site"],
+      [EVACUATION_COLORS.both, "指定避難所と同じ住所", "Same address as a shelter"],
+    ]),
+    draw: {
+      layer: "emergency_evacuation_site",
+      mark: "circle",
+      color: [
+        "case",
+        ["==", ["get", "same_address_as_shelter"], true],
+        EVACUATION_COLORS.both,
+        EVACUATION_COLORS.site,
+      ],
+    },
+  },
+  designated_shelter: {
+    table: "gsi.disaster.designated_shelters",
+    tileset: "gsi_disaster",
+    category: "hazard",
+    title: {
+      ja: "指定避難所",
+      en: "Designated shelters",
+    },
+    summary: {
+      ja: "災害で家に戻れない人が、しばらく滞在する施設です。受け入れる人が決まっている施設は、その対象も持ちます。",
+      en: "Facilities where people who cannot return home after a disaster stay for a while. Those that accept only certain people have whom they accept.",
+    },
+    period: {
+      ja: "市区町村が国土地理院に登録したデータです。登録の時点は市区町村ごとに違います。",
+      en: "As registered by municipalities with the Geospatial Information Authority of Japan. The date differs by municipality.",
+    },
+    coverage: {
+      ja: "登録して公開に同意した市区町村だけです。点の無い場所には、データの無い市区町村も含まれます。避難に使うときは、市区町村の最新の情報を確認してください。",
+      en: "Only municipalities that registered their shelters and agreed to publish them. A place without points may be in a municipality without data. Before relying on a shelter, check the latest information from the municipality.",
+    },
+    usage: {
+      ja: "避難生活を送る施設を見せるときに使います。危険が迫ったときに逃げる先はemergency_evacuation_siteにあります。",
+      en: "Use it to show the facilities where people stay after evacuating. Places to escape to when a disaster is imminent are in emergency_evacuation_site.",
+    },
+    example: { latitude: 33.567, longitude: 133.543, zoom: 14 },
+    legend: legend(["指定避難所", "Designated shelters"], "circle", [
+      [EVACUATION_COLORS.shelter, "避難所", "Shelter"],
+      [EVACUATION_COLORS.both, "緊急避難場所と同じ住所", "Same address as an evacuation site"],
+    ]),
+    draw: {
+      layer: "designated_shelter",
+      mark: "circle",
+      color: [
+        "case",
+        ["==", ["get", "same_address_as_evacuation_site"], true],
+        EVACUATION_COLORS.both,
+        EVACUATION_COLORS.shelter,
+      ],
     },
   },
   location_optimization: {

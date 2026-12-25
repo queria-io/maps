@@ -18,6 +18,7 @@ const NAMES = [
   "nlftp_hazard",
   "mlit_city_planning",
   "mlit_road",
+  "gsi_disaster",
   "nlftp_facility",
   "nlftp_education",
   "nlftp_boundary",
