@@ -3,6 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import worker, { makeHandler } from "../src/index";
+import { OVERLAYS, TILESETS } from "../src/layers";
 import { NotFoundError } from "@queria-io/fdl";
 
 // Only z0-1 cut from the production map (`pmtiles extract … --maxzoom=1`).
@@ -236,6 +237,33 @@ describe("Tiles of dataset assets", () => {
       metadata: Record<string, string>;
     };
     expect(style.metadata["queria:bbox"]).toBe("https://maps.queria.io/v1/extents.json");
+  });
+
+  it("lists the layers with the day their tiles were made", async () => {
+    const all = makeHandler(() => ({
+      store,
+      tilesets: async () =>
+        new Map(
+          Object.keys(TILESETS).map((name) => [
+            name,
+            { name, sha256: SHA, source_date: new Date("2026-12-25T00:00:00Z") },
+          ]),
+        ),
+      extents: async () => ({}),
+    }));
+    const response = await all.fetch(
+      new Request("https://maps.queria.io/v1/layers.json"),
+      env,
+      createExecutionContext(),
+    );
+    expect(response.status).toBe(200);
+    const { base, data } = (await response.json()) as {
+      base: string[];
+      data: { name: string; tiles_date: string }[];
+    };
+    expect(base).toContain("road");
+    expect(data).toHaveLength(OVERLAYS.length);
+    expect(data.every((l) => l.tiles_date === "2026-12-25")).toBe(true);
   });
 
   it("returns a tile from a sha256 asset", async () => {

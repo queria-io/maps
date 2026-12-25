@@ -32,16 +32,14 @@ import type { Store } from "@queria-io/fdl";
 import {
   mapStyle,
   BASE_LAYERS,
-  LAYERS,
   onlyBaseLayers,
-  OVERLAYS,
   overlayStyle,
-  overlayTileset,
   parseLayers,
   parsePoiGroups,
   type StyleTileset,
   type Theme,
 } from "./style";
+import { LAYERS, layerList, OVERLAYS, type TilesetFacts } from "./layers";
 import { vectorTileServer } from "./arcgis";
 import { POI_SPRITE } from "./poi-sprite";
 import { EMBED_LANGUAGE, embedHtml, embedOptions, type EmbedPlace } from "./embed";
@@ -273,7 +271,7 @@ async function serveArcgis(
 ): Promise<Response> {
   const overlay = OVERLAYS.find((o) => o === name);
   if (!overlay) return errorResponse(404);
-  const tilesetName = overlayTileset(overlay);
+  const tilesetName = LAYERS[overlay].tileset;
   if (z !== undefined && y !== undefined && x !== undefined) {
     return serveLatestTile([tilesetName, z, x, y], source, waitUntil);
   }
@@ -599,10 +597,7 @@ async function serveMaps(
   if (latest) return serveLatestTile(latest.slice(1), source(), waitUntil);
   const arcgis = ARCGIS_PATH.exec(pathname);
   if (arcgis) return serveArcgis(arcgis.slice(1), source(), waitUntil);
-  if (pathname === "/v1/layers.json")
-    return new Response(JSON.stringify(LAYERS), {
-      headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
-    });
+  if (pathname === "/v1/layers.json") return serveLayers(source(), waitUntil);
   if (pathname === "/v1/extents.json") return serveExtents(source(), waitUntil);
   if (pathname === "/v1/embed") return serveEmbed(search, request, env, head, source(), waitUntil);
   if (pathname === "/v1/static") return serveStatic(search, env, source(), waitUntil);
@@ -634,6 +629,44 @@ async function serveMaps(
 }
 
 /** Extents of prefectures and municipalities by code, for fitting the map to an area (the style's queria:bbox) */
+/**
+ * What ?layers= takes: the parts of the basemap by name, and the public data by table and short name, each with what
+ * it shows, when its tiles were made and where it has data. The columns of a table are in its dataset on queria.io
+ */
+async function serveLayers(
+  source: Datasource,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<Response> {
+  try {
+    const tilesets = await source.tilesets(waitUntil);
+    const used = [...new Set(OVERLAYS.map((name) => LAYERS[name].tileset))];
+    const withAreas = new Set(
+      OVERLAYS.filter((name) => LAYERS[name].areas).map((name) => LAYERS[name].tileset),
+    );
+    const facts = await Promise.all(
+      used.map(async (name): Promise<[string, TilesetFacts]> => {
+        const tileset = tilesets.get(name);
+        if (!tileset) throw new Error(`${name} is missing`);
+        return [
+          name,
+          {
+            date: tileset.source_date?.toISOString().slice(0, 10) ?? null,
+            areas: withAreas.has(name)
+              ? (await assetMetadata(source, tileset.sha256)).areas
+              : new Map(),
+          },
+        ];
+      }),
+    );
+    return new Response(JSON.stringify({ base: BASE_LAYERS, data: layerList(new Map(facts)) }), {
+      headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
+    });
+  } catch (e) {
+    console.error("layers", e);
+    return errorResponse(500);
+  }
+}
+
 async function serveExtents(
   source: Datasource,
   waitUntil: (p: Promise<unknown>) => void,

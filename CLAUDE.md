@@ -8,6 +8,7 @@ Queria Maps。maps.queria.io で地図のスタイル・タイル・フォント
 - `tilesets.tilesets` はタイルセットごとの本体 PMTiles、`tilesets.tileset_sections` は `8/<x>/<y>` ごとの PMTiles を指す。本体の `sections` メタデータは区画をアセットの SHA-256 に対応させる
 - 筆のポリゴンは `parcel` の `parcel` レイヤーにズーム 14 のみで格納する。属性は `id`・`land_number`・`estimated`・`coverage`・`point_source`・`reason`。worker のスタイルはズーム 16 から描画する
 - `geocoder_coverage` は `city`（4〜9）・`small_area`（10〜13）・`point`（14）の 3 レイヤー
+- `layers` で重ねるデータの定義（表・色・凡例・説明・収録範囲・使い分け）は `worker/src/layers.ts` だけに書く。queria.io の開発者ページも `/v1/layers.json` を読む
 - タイルセットの名前（`tilesets.tilesets` の name）と、境界のレイヤー名・`code` の値は外で使われる。変えない
 - タイルの URL `/v1/tiles/<name>/<sha256>/{z}/{x}/{y}.mvt` は本体 PMTiles の SHA-256 を使う。区画がある場合は、その本体が指す区画からタイルを読む
 - `main` への直接コミットはしない。PR にして出し、マージは人間が行う。コミットメッセージは Conventional Commits
