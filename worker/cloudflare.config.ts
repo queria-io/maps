@@ -15,7 +15,7 @@ const compatibilityFlags = ["nodejs_compat"];
 const entrypoint = "src/index.ts";
 // 呼び出しのログ (URL に場所の名前や地点が入る) は残さない
 const observability = { enabled: true, logs: { invocationLogs: false }, issues: { enabled: true } };
-// Tileset dataset. Reads the version that refs/heads/main of data.queria.io/datasets/queria/maps/ points to (src/dataset.ts)
+// Tileset dataset. Reads the latest version of data.queria.io/datasets/queria/maps/ (src/dataset.ts)
 const DATASET = bindings.text("queria/maps");
 // data.queria.io is a Worker route in the same zone, so call it by service binding, not fetch.
 // The Internal entrypoint is for Queria API Workers; it reads public data without a token
