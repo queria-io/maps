@@ -39,7 +39,7 @@ class SectionSyncTest(unittest.TestCase):
                 city_code VARCHAR, file VARCHAR, parcel_id VARCHAR, geometry GEOMETRY
             );
             CREATE TABLE estimated_parcels.cadastral_maps.parcels AS
-                FROM geospatial.cadastral_maps.parcels;
+                SELECT *, NULL::VARCHAR AS level FROM geospatial.cadastral_maps.parcels;
             CREATE TABLE geocoder.address.parcels (
                 local_government_code VARCHAR, street_address_id VARCHAR, land_number VARCHAR,
                 street_address_code VARCHAR, land_id VARCHAR
