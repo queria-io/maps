@@ -506,10 +506,20 @@ async function serveStatic(
 }
 
 /** Return the reason for rejection as JSON. Same shape as other APIs */
-function errorJson(status: number, code: string, message: string): Response {
+function errorJson(
+  status: number,
+  code: string,
+  message: string,
+  headers: Record<string, string> = {},
+): Response {
   return new Response(JSON.stringify(errorBody(code, message)), {
     status,
-    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...CORS },
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      ...CORS,
+      ...headers,
+    },
   });
 }
 
@@ -712,7 +722,17 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
         console.error("keys", e);
         return errorJson(500, "internal", "Could not check the API key");
       }
-      if (!checked.ok) return errorJson(checked.status, checked.code, checked.message);
+      if (!checked.ok) {
+        // Browsers read Retry-After across origins only when it is exposed
+        const wait: Record<string, string> =
+          checked.retryAfter === undefined
+            ? {}
+            : {
+                "Retry-After": String(checked.retryAfter),
+                "Access-Control-Expose-Headers": "Retry-After",
+              };
+        return errorJson(checked.status, checked.code, checked.message, wait);
+      }
     }
     // The key does not affect the response, so remove it from the key
     url.searchParams.delete("key");
