@@ -582,6 +582,26 @@ describe("Tiles of dataset assets", () => {
       expect(((await bad.json()) as { error: { code: string } }).error.code).toBe("invalid_key");
     });
 
+    it("a call over the limit is 429 with Retry-After", async () => {
+      const over = {
+        check: async () => ({
+          ok: false as const,
+          status: 429 as const,
+          code: "rate_limited" as const,
+          message: "Too many calls",
+          retryAfter: 12,
+        }),
+      };
+      const response = await handler.fetch(
+        new Request("https://maps.queria.io/v1/styles/light.json?key=qa_ok"),
+        { ...env, KEYS: over },
+        createExecutionContext(),
+      );
+      expect(response.status).toBe(429);
+      expect(response.headers.get("Retry-After")).toBe("12");
+      expect(response.headers.get("Access-Control-Expose-Headers")).toBe("Retry-After");
+    });
+
     it("no key is counted as a trial", async () => {
       calls.length = 0;
       expect((await fetchWithKeys("/v1/embed")).status).toBe(200);
