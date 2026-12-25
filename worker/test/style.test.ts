@@ -2,8 +2,8 @@ import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { layers, namedFlavor } from "@protomaps/basemaps";
 import { describe, expect, it } from "vitest";
 
-import type { Legend } from "../src/legends";
-import { LAYERS, mapStyle, onlyBaseLayers, OVERLAYS, parseLayers, THEMES } from "../src/style";
+import { LAYERS, type Legend, OVERLAYS } from "../src/layers";
+import { mapStyle, onlyBaseLayers, parseLayers, THEMES } from "../src/style";
 
 const NAMES = [
   "basemap",
@@ -202,7 +202,7 @@ describe("Minimal styles", () => {
   });
 
   it("lists every layer once", () => {
-    expect(new Set(LAYERS.data.map((l) => l.table)).size).toBe(OVERLAYS.length);
+    expect(new Set(OVERLAYS.map((name) => LAYERS[name].table)).size).toBe(OVERLAYS.length);
     expect([onlyBaseLayers("road,railway"), onlyBaseLayers("road,zoning")]).toEqual([true, false]);
   });
 });

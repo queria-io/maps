@@ -11,7 +11,7 @@ import {
   type Store,
   tableFiles,
 } from "@queria-io/fdl";
-import { type RangeCache } from "./api/dataset";
+import { cachedStore, type RangeCache } from "./api/dataset";
 
 export const TILES_TABLE = "tilesets.tilesets";
 export const EXTENTS_TABLE = "tilesets.extents";
@@ -26,7 +26,8 @@ export type Extents = Record<string, [number, number, number, number]>;
 
 export { NotFoundError };
 
-export type Tileset = { name: string; sha256: string };
+/** source_date is the day the tileset was made */
+export type Tileset = { name: string; sha256: string; source_date?: Date };
 
 const SECTION_ZOOM = 8;
 
@@ -62,7 +63,9 @@ const readTilesets = async (store: Store, version: Version) => {
   if (!files) throw new Error(`${TILES_TABLE} is missing`);
   const rows = await Promise.all(
     files.map(async (f) =>
-      readRows<Tileset>(await openParquet(store, f), { columns: ["name", "sha256"] }),
+      readRows<Tileset>(await openParquet(store, f), {
+        columns: ["name", "sha256", "source_date"],
+      }),
     ),
   );
   return new Map(rows.flat().map((tileset) => [tileset.name, tileset]));
@@ -98,3 +101,13 @@ export const tilesetsOf = (store: Store) => latestOf(store, readTilesets);
 
 /** The dataset's main extents */
 export const extentsOf = (store: Store) => latestOf(store, readExtents);
+
+/**
+ * The dataset's readers. Refs, version files and tables go through the colo's cache, so a cold isolate does
+ * not wait for one round trip after another. Assets are read from `store` itself: assetSource keeps their
+ * ranges in the same cache, and going through both would store them twice
+ */
+export const openDataset = (dataset: string, store: Store, cache: RangeCache) => {
+  const cached = cachedStore(store, cache, `https://maps.invalid/object/${encodeURI(dataset)}/`);
+  return { store, tilesets: tilesetsOf(cached), extents: extentsOf(cached), cache };
+};

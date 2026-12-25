@@ -3,6 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import worker, { makeHandler } from "../src/index";
+import { OVERLAYS, TILESETS } from "../src/layers";
 import { NotFoundError } from "@queria-io/fdl";
 
 // Only z0-1 cut from the production map (`pmtiles extract … --maxzoom=1`).
@@ -236,6 +237,33 @@ describe("Tiles of dataset assets", () => {
       metadata: Record<string, string>;
     };
     expect(style.metadata["queria:bbox"]).toBe("https://maps.queria.io/v1/extents.json");
+  });
+
+  it("lists the layers with the day their tiles were made", async () => {
+    const all = makeHandler(() => ({
+      store,
+      tilesets: async () =>
+        new Map(
+          Object.keys(TILESETS).map((name) => [
+            name,
+            { name, sha256: SHA, source_date: new Date("2026-12-25T00:00:00Z") },
+          ]),
+        ),
+      extents: async () => ({}),
+    }));
+    const response = await all.fetch(
+      new Request("https://maps.queria.io/v1/layers.json"),
+      env,
+      createExecutionContext(),
+    );
+    expect(response.status).toBe(200);
+    const { base, data } = (await response.json()) as {
+      base: string[];
+      data: { name: string; tiles_date: string }[];
+    };
+    expect(base).toContain("road");
+    expect(data).toHaveLength(OVERLAYS.length);
+    expect(data.every((l) => l.tiles_date === "2026-12-25")).toBe(true);
   });
 
   it("returns a tile from a sha256 asset", async () => {
@@ -527,6 +555,17 @@ describe("Tiles of dataset assets", () => {
     expect(await response.text()).toContain('"marker":null');
   });
 
+  it("embed's q is looked up with the Referer of the page that holds the iframe", async () => {
+    const response = await handler.fetch(
+      new Request(`https://maps.queria.io/v1/embed?q=${encodeURIComponent("新宿駅")}`, {
+        headers: { Referer: "https://example.com/access" },
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(await response.text()).toContain('"marker":[139.7,35.69]');
+  });
+
   it("embed text does not close a script tag", async () => {
     const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("</script><b>")}`);
     expect(await response.text()).not.toContain("</script><b>");
@@ -569,6 +608,26 @@ describe("Tiles of dataset assets", () => {
       const bad = await fetchWithKeys("/v1/styles/light.json?key=qa_bad");
       expect(bad.status).toBe(401);
       expect(((await bad.json()) as { error: { code: string } }).error.code).toBe("invalid_key");
+    });
+
+    it("a call over the limit is 429 with Retry-After", async () => {
+      const over = {
+        check: async () => ({
+          ok: false as const,
+          status: 429 as const,
+          code: "rate_limited" as const,
+          message: "Too many calls",
+          retryAfter: 12,
+        }),
+      };
+      const response = await handler.fetch(
+        new Request("https://maps.queria.io/v1/styles/light.json?key=qa_ok"),
+        { ...env, KEYS: over },
+        createExecutionContext(),
+      );
+      expect(response.status).toBe(429);
+      expect(response.headers.get("Retry-After")).toBe("12");
+      expect(response.headers.get("Access-Control-Expose-Headers")).toBe("Retry-After");
     });
 
     it("no key is counted as a trial", async () => {

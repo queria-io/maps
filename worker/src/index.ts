@@ -21,11 +21,10 @@ import {
   type Tileset,
   NotFoundError,
   httpOptionsOf,
+  openDataset,
   storeOf,
   tileSection,
   tileTemplate,
-  tilesetsOf,
-  extentsOf,
   type Extents,
 } from "./dataset";
 import { assetArchive, assetMetadata, forgetAsset, tileExtent } from "./asset-tilesets";
@@ -33,16 +32,14 @@ import type { Store } from "@queria-io/fdl";
 import {
   mapStyle,
   BASE_LAYERS,
-  LAYERS,
   onlyBaseLayers,
-  OVERLAYS,
   overlayStyle,
-  overlayTileset,
   parseLayers,
   parsePoiGroups,
   type StyleTileset,
   type Theme,
 } from "./style";
+import { LAYERS, layerList, OVERLAYS, type TilesetFacts } from "./layers";
 import { vectorTileServer } from "./arcgis";
 import { POI_SPRITE } from "./poi-sprite";
 import { EMBED_LANGUAGE, embedHtml, embedOptions, type EmbedPlace } from "./embed";
@@ -274,7 +271,7 @@ async function serveArcgis(
 ): Promise<Response> {
   const overlay = OVERLAYS.find((o) => o === name);
   if (!overlay) return errorResponse(404);
-  const tilesetName = overlayTileset(overlay);
+  const tilesetName = LAYERS[overlay].tileset;
   if (z !== undefined && y !== undefined && x !== undefined) {
     return serveLatestTile([tilesetName, z, x, y], source, waitUntil);
   }
@@ -412,7 +409,8 @@ type ForwardBody = {
 
 /**
  * Call a Queria API for embed's q with the key and IP of the user's request. A call from the iframe page has Origin
- * maps.queria.io, so a key limited to the user's site would not pass there
+ * maps.queria.io, so a key limited to the user's site would not pass there. An iframe is loaded without Origin,
+ * so the site the key is checked against comes from Referer
  */
 async function lookup<T>(
   api: Fetcher,
@@ -423,7 +421,7 @@ async function lookup<T>(
   const key = new URL(request.url).searchParams.get("key");
   if (key) url.searchParams.set("key", key);
   const headers = new Headers();
-  for (const name of ["authorization", "origin", "cf-connecting-ip"]) {
+  for (const name of ["authorization", "origin", "referer", "cf-connecting-ip"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
@@ -506,10 +504,20 @@ async function serveStatic(
 }
 
 /** Return the reason for rejection as JSON. Same shape as other APIs */
-function errorJson(status: number, code: string, message: string): Response {
+function errorJson(
+  status: number,
+  code: string,
+  message: string,
+  headers: Record<string, string> = {},
+): Response {
   return new Response(JSON.stringify(errorBody(code, message)), {
     status,
-    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...CORS },
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      ...CORS,
+      ...headers,
+    },
   });
 }
 
@@ -589,10 +597,7 @@ async function serveMaps(
   if (latest) return serveLatestTile(latest.slice(1), source(), waitUntil);
   const arcgis = ARCGIS_PATH.exec(pathname);
   if (arcgis) return serveArcgis(arcgis.slice(1), source(), waitUntil);
-  if (pathname === "/v1/layers.json")
-    return new Response(JSON.stringify(LAYERS), {
-      headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
-    });
+  if (pathname === "/v1/layers.json") return serveLayers(source(), waitUntil);
   if (pathname === "/v1/extents.json") return serveExtents(source(), waitUntil);
   if (pathname === "/v1/embed") return serveEmbed(search, request, env, head, source(), waitUntil);
   if (pathname === "/v1/static") return serveStatic(search, env, source(), waitUntil);
@@ -624,6 +629,44 @@ async function serveMaps(
 }
 
 /** Extents of prefectures and municipalities by code, for fitting the map to an area (the style's queria:bbox) */
+/**
+ * What ?layers= takes: the parts of the basemap by name, and the public data by table and short name, each with what
+ * it shows, when its tiles were made and where it has data. The columns of a table are in its dataset on queria.io
+ */
+async function serveLayers(
+  source: Datasource,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<Response> {
+  try {
+    const tilesets = await source.tilesets(waitUntil);
+    const used = [...new Set(OVERLAYS.map((name) => LAYERS[name].tileset))];
+    const withAreas = new Set(
+      OVERLAYS.filter((name) => LAYERS[name].areas).map((name) => LAYERS[name].tileset),
+    );
+    const facts = await Promise.all(
+      used.map(async (name): Promise<[string, TilesetFacts]> => {
+        const tileset = tilesets.get(name);
+        if (!tileset) throw new Error(`${name} is missing`);
+        return [
+          name,
+          {
+            date: tileset.source_date?.toISOString().slice(0, 10) ?? null,
+            areas: withAreas.has(name)
+              ? (await assetMetadata(source, tileset.sha256)).areas
+              : new Map(),
+          },
+        ];
+      }),
+    );
+    return new Response(JSON.stringify({ base: BASE_LAYERS, data: layerList(new Map(facts)) }), {
+      headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
+    });
+  } catch (e) {
+    console.error("layers", e);
+    return errorResponse(500);
+  }
+}
+
 async function serveExtents(
   source: Datasource,
   waitUntil: (p: Promise<unknown>) => void,
@@ -676,12 +719,7 @@ const datasourceOf = (env: Env): Datasource => {
   const found = opened.get(dataset);
   if (found) return found;
   const store = storeOf(dataset, httpOptionsOf(env.DATA_GATEWAY));
-  const source = {
-    store,
-    tilesets: tilesetsOf(store),
-    extents: extentsOf(store),
-    cache: caches.default,
-  };
+  const source = openDataset(dataset, store, caches.default);
   opened.set(dataset, source);
   return source;
 };
@@ -717,7 +755,17 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
         console.error("keys", e);
         return errorJson(500, "internal", "Could not check the API key");
       }
-      if (!checked.ok) return errorJson(checked.status, checked.code, checked.message);
+      if (!checked.ok) {
+        // Browsers read Retry-After across origins only when it is exposed
+        const wait: Record<string, string> =
+          checked.retryAfter === undefined
+            ? {}
+            : {
+                "Retry-After": String(checked.retryAfter),
+                "Access-Control-Expose-Headers": "Retry-After",
+              };
+        return errorJson(checked.status, checked.code, checked.message, wait);
+      }
     }
     // The key does not affect the response, so remove it from the key
     url.searchParams.delete("key");

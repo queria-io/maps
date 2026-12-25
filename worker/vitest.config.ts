@@ -3,11 +3,11 @@ import { readFileSync } from "node:fs";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig, type Plugin } from "vitest/config";
 
-/** Lets the test PMTiles (test/fixture.pmtiles) be imported as an ArrayBuffer */
-const pmtilesFixture: Plugin = {
-  name: "pmtiles-fixture",
+/** Lets the test PMTiles and Parquet files (test/fixture*) be imported as ArrayBuffers */
+const binaryFixture: Plugin = {
+  name: "binary-fixture",
   load(id) {
-    if (!id.endsWith(".pmtiles")) return null;
+    if (!/\.(pmtiles|parquet)$/.test(id)) return null;
     const base64 = readFileSync(id).toString("base64");
     return `export default Uint8Array.from(atob("${base64}"), (c) => c.charCodeAt(0)).buffer;`;
   },
@@ -15,14 +15,14 @@ const pmtilesFixture: Plugin = {
 
 export default defineConfig({
   plugins: [
-    pmtilesFixture,
+    binaryFixture,
     cloudflareTest({
       // Read cloudflare.config.ts in mode test (the same compatibility date and bindings as production)
       config: true,
       // data-gateway, places, the geocoder and key checks are not in the tests, so replace them. data-gateway returns an empty response,
       // and the key check passes every call as a trial (key tests swap env.KEYS)
       miniflare: {
-        // places finds only "東京駅" and rejects "上限" with a limit (429)
+        // places finds only "東京駅", rejects "上限" with a limit (429) and answers "新宿駅" only to a call with Referer
         serviceBindings: {
           DATA_GATEWAY: () => new Response("Not Found", { status: 404 }),
           PLACES: (request) => {
@@ -31,6 +31,13 @@ export default defineConfig({
             // Like places, answer in English unless Japanese is asked for
             const ja = params.get("language") === "ja";
             if (q === "上限") return Response.json({ error: "rate_limited" }, { status: 429 });
+            if (q === "新宿駅") {
+              return request.headers.has("referer")
+                ? Response.json({
+                    results: [{ name: "新宿駅", address: null, longitude: 139.7, latitude: 35.69 }],
+                  })
+                : Response.json({ error: "origin_not_allowed" }, { status: 403 });
+            }
             const results =
               q === "東京駅"
                 ? [

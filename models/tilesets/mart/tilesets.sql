@@ -6,6 +6,7 @@ select
     bytes,
     'application/vnd.pmtiles' as media_type,
     source_date,
-    source_urls
+    source_urls,
+    input_digest
 from {{ ref('stg_tiles') }}
 order by name
