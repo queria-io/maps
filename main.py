@@ -7,9 +7,10 @@
 4. <dataset>_<schema> (nlftp_hazard and so on): make one tileset of a schema of a Queria dataset, a layer per table
 5. geocoder_coverage: how far the geocoder resolves the land number of each parcel of the land registry map,
       by municipality and small area (shares) and by geocoded point
-6. parcel and building: make zoom-8 section archives and a PMTiles archive that indexes them
-   Tilesets 1 to 5 are made whole, one job each (--tileset). --plan picks those whose source tables or recipe changed
-7. Put the archives in data/assets/<sha256>, list them in data/tiles.jsonl and data/tile_sections.jsonl, and build the tables with dbt
+6. municipal_parcel: the parcel maps published by municipalities, from Queria's municipal_chiban
+7. parcel and building: make zoom-8 section archives and a PMTiles archive that indexes them
+   Tilesets 1 to 6 are made whole, one job each (--tileset). --plan picks those whose source tables or recipe changed
+8. Put the archives in data/assets/<sha256>, list them in data/tiles.jsonl and data/tile_sections.jsonl, and build the tables with dbt
 
 Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missing).
 """
@@ -307,6 +308,15 @@ COVERAGE_ATTRIBUTION = (
     '<a href="https://queria.io/datasets/queria/geocoder_coverage">Queria Geocoder</a> '
     '<a href="https://www.moj.go.jp/MINJI/minji05_00494.html">Land registry map data (Ministry of Justice)</a>'
 )
+# Parcels are tiled at zoom 14 only. Two extra bits of tile detail keep the coordinate resolution of zoom 16 when overzooming
+PARCEL_TIPPECANOE = ["--no-tile-size-limit", "--no-simplification-of-shared-nodes", "-Z14", "-z14", "-d14"]
+MUNICIPAL_PARCEL_TABLE = "municipal_chiban.ods.parcel_numbers"
+MUNICIPAL_PARCEL_SQL = f"""SELECT "全国地方公共団体コード" AS local_government_code, "町字" AS town, "地番" AS land_number, source_url,
+        ST_Force2D(ST_Multi(ST_CollectionExtract(ST_GeomFromText("形状"), 3))) AS geometry
+    FROM {MUNICIPAL_PARCEL_TABLE} WHERE "形状" IS NOT NULL"""
+MUNICIPAL_PARCEL_ATTRIBUTION = (
+    '<a href="https://queria.io/datasets/queria/municipal_chiban">Parcel maps of municipalities (processed by Queria)</a>'
+)
 # Layer, zoom range, extra tippecanoe arguments, SQL
 COVERAGE_LAYERS = (
     (
@@ -533,6 +543,25 @@ def geocoder_coverage() -> tuple[Path, dict]:
         part.unlink()
     sources = [OVERLAY_SOURCES.get(d, f"https://queria.io/datasets/queria/{d}") for d in datasets]
     return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": sources}
+
+
+def municipal_parcel() -> tuple[Path, dict]:
+    """Make the tileset of the parcel maps published by municipalities, at the same zoom and detail as the parcel tileset"""
+    con = duckdb.connect()
+    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+    con.sql(f"ATTACH 'ducklake:{QUERIA}/municipal_chiban/metadata.db' AS municipal_chiban (READ_ONLY)")
+    con.sql("SET geometry_always_xy = true")
+    fgb, out = DATA / "municipal_parcel.fgb", DATA / "municipal_parcel.pmtiles"
+    logger.info("municipal_parcel: %s", MUNICIPAL_PARCEL_TABLE)
+    con.sql(f"""COPY (SELECT * FROM ({MUNICIPAL_PARCEL_SQL}) WHERE NOT ST_IsEmpty(geometry))
+        TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE 'MULTIPOLYGON')""")
+    run(
+        "tippecanoe", *OVERLAY_TIPPECANOE, *PARCEL_TIPPECANOE, "-l", "municipal_parcel", "-n", "municipal_parcel",
+        "-A", MUNICIPAL_PARCEL_ATTRIBUTION, "-o", str(out), str(fgb),
+    )  # fmt: skip
+    fgb.unlink()
+    source = "https://queria.io/datasets/queria/municipal_chiban"
+    return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": [source]}
 
 
 def sha256(path: Path) -> str:
@@ -828,6 +857,7 @@ WHOLE = {
     **{o[0]: (overlay(*o), tuple(o[1])) for o in OVERLAYS},
     **{t[0]: (dataset_tileset(*t), tuple(f"{t[1]}.{t[2]}.{spec[0]}" for spec in t[-1].values())) for t in DATASET_TILESETS},
     "geocoder_coverage": (geocoder_coverage, COVERAGE_TABLES),
+    "municipal_parcel": (municipal_parcel, (MUNICIPAL_PARCEL_TABLE,)),
 }
 
 
@@ -837,6 +867,7 @@ def whole_recipe(name: str) -> list:
         "basemap": (BBOX, BASEMAP_MAXZOOM),
         "boundaries": (BOUNDARIES, TIPPECANOE, BOUNDARY_ATTRIBUTION),
         "geocoder_coverage": (COVERAGE_LAYERS, COVERAGE_COUNTS, COVERAGE_ATTRIBUTION, OVERLAY_TIPPECANOE),
+        "municipal_parcel": (MUNICIPAL_PARCEL_SQL, PARCEL_TIPPECANOE, MUNICIPAL_PARCEL_ATTRIBUTION),
     }[name]
     attribution = (OVERLAY_ATTRIBUTION.get(name), TILESET_ATTRIBUTION.get(name), DATASET_ATTRIBUTION)
     tool = ["pmtiles", "version"] if name == "basemap" else ["tippecanoe", "--version"]
