@@ -205,6 +205,10 @@ DATASET_TILESETS = (
             # Tens of millions of small areas: keeping each tile to 500 KB takes hours of retries from zoom 10.
             # So they are tiled on their own from zoom 12, with no tile size limit (the largest tile is about 2.6 MB)
             "flood_inundation": ("flood_inundation_areas", ["river_code", "river_name", "depth_rank"], 12, 14, ["--no-tile-size-limit", "--detect-shared-borders"]),
+            # As many and as small as those of flood_inundation
+            "flood_duration": ("flood_duration_areas", ["river_code", "river_name", "duration_rank"], 12, 14, ["--no-tile-size-limit", "--detect-shared-borders"]),
+            # On its own, so that its areas do not add to the tiles in which the smallest areas are dropped
+            "flood_collapse": ("flood_collapse_areas", ["river_code", "river_name", "hazard_class"], 10, 14, AREAS),
             "multi_stage_flood_inundation": ("multi_stage_flood_inundation_areas", [
                 "river_system_code", "rainfall_probability_denominator", "depth_rank_6", "depth_min_m", "depth_max_m",
             ]),
