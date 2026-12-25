@@ -23,24 +23,10 @@ https://maps.queria.io/v1/sprites/<名前>
 - 駅と公共施設（役所・裁判所・警察署・消防署・図書館・病院・学校・大学・博物館）は places.queria.io の場所から描き、地物に `id`（place_id）・`name`・`kind`・`type` を持たせる（タイルセット `landmark`）。駅はズーム 12 から、役所・病院などは 14 から、学校・博物館は 15 から。役所は国土数値情報の一覧と Wikidata にある場所だけ（ほかの出典は部署・窓口・催しも役所として持つため）。背景地図の OpenStreetMap の駅・役所・学校・図書館・博物館の記号は出さない。`landmark` のタイルセットが無いあいだは OpenStreetMap の記号のまま
 - `minimal-light`・`minimal-dark` はデータを重ねるための下地で、陸・水・境界・地名だけを描く。`minimal-photo` は航空写真に地名だけを重ねる。道路（`road`）・鉄道と駅（`railway`）・建物（`building`）・目印の施設（`landmark`）は `layers` に書いたものだけを足す。ほかのスタイルは 4 つとも描く
 - どのスタイルにも、道路と重ねたデータの上・文字の下に、空のレイヤー `queria-data` がある。自分の面や線は `map.addLayer(layer, "queria-data")` で入れると、スタイルを替えても地名の下に入る
-- `layers` のデータは、元の表の名前（`nlftp.hazard.flood_inundation_areas` など、SQL に書く名前）で指定する。短い名前（`flood` など）も使える。一覧と凡例（色の意味、日本語と英語）は `/v1/layers.json`。スタイルの `metadata["queria:legends"]` にも、そのスタイルで重ねたデータの凡例が入る。表の説明と出典は queria.io のデータセットにある
+- `layers` のデータは、元の表の名前（`nlftp.hazard.flood_inundation_areas` など、SQL に書く名前）で指定する。短い名前（`flood` など）も使える。一覧は `/v1/layers.json`。レイヤーごとに、説明・データの時点・収録範囲・使い分け（日本語と英語）、出典、タイルセットと表示するズーム、タイルの作成日（`tiles_date`）、データのある都道府県（`prefecture_codes`）か市区町村の数（`cities`）、凡例を返す。スタイルの `metadata["queria:legends"]` にも、そのスタイルで重ねたデータの凡例が入る。表の説明と出典は queria.io のデータセットにある
 - `layers` はカンマ区切りで公的データを重ねる。道路や建物の上、文字の下に、並べた順で重ねる。知らない名前は 400
-  - `zoning`: 用途地域（ズーム 8〜）。用途地域ごとに色を塗る
-  - `land_price`: 地価公示・地価調査の最新の年の地点（ズーム 8〜）。価格（円/㎡）で色を変える
-  - `mesh_250m`: 250m メッシュの人口（ズーム 9〜、令和2年国勢調査）
   - `poi`: 店と施設（places.queria.io の場所）。業種ごとの色と絵柄の丸いアイコン（絵柄は [Maki](https://github.com/mapbox/maki)、CC0）で、ズーム 15 から横に同じ色で名前を出す。重なる場所は大きい施設を残して隠す。ズーム 10 から病院・大学・百貨店など、12 からチェーン・学校・スーパーなど、14 から全部（店の多い都心は 14・15 では間引き、16 で全部）。`poi=food,medical` のように業種で絞れる（food・grocery・retail・medical・care・education・public・lodging・leisure・beauty・finance・auto・services・other・facility）。facility は人のいない設備（ATM・駐車場・宅配ロッカー・自動販売機など）で、`poi=` で名指ししたときだけ出す。背景地図の OpenStreetMap の店のアイコンは出さない。アイコンの画像は `/v1/sprites/poi` で Worker が返す（`scripts/poi-sprite.mjs` で作る）
-  - `flood`: 洪水浸水想定区域（想定最大規模）。タイルセット `nlftp_hazard` のレイヤー `flood_inundation` を浸水深のランクで塗る（区域が細かく多いので、ズーム 12 から）
-  - `tsunami_inundation`・`storm_surge_inundation`・`pluvial_flood_inundation`: 津波・高潮・内水の浸水想定。`nlftp_hazard` の同じ名前のレイヤーを浸水深で塗る（色は国交省のハザードマップと同じ段階）
-  - `landslide_hazard_area`: 土砂災害警戒区域（黄）と特別警戒区域（赤）
-  - `large_fill_area`: 大規模盛土造成地（谷埋め型・腹付け型）
-  - `location_optimization`: 立地適正化計画の居住誘導区域（青）・都市機能誘導区域（赤）・居住調整地域（灰）。タイルセット `mlit_city_planning` のレイヤー `location_optimization`（ズーム 8 から）
-  - `traffic_volume`: 道路の交通量（令和3年度 道路交通センサス）。線の太さが24時間交通量、色が混雑度。タイルセット `mlit_road` のレイヤー `traffic_volume`（ズーム 9 から）
-  - `medical_institution`・`school`・`public_facility`・`welfare`: 医療機関・学校・公共施設・福祉施設の点（`nlftp_facility`、ズーム 10 から）
-  - `elementary_school_district`・`junior_high_school_district`: 小学校区・中学校区の境界線（`nlftp_education`、ズーム 8 から）
-  - `did`: 人口集中地区（`nlftp_boundary`、ズーム 6 から）
-  - `future_population_mesh_250m`: 250m メッシュの 2025→2050 年の人口の増減率。減るほど青、増えるほど赤（`nlftp_population`、ズーム 9 から）
-  - `mesh_100m`: 100m メッシュの土地利用（`nlftp_landuse`、ズーム 10 から）
-  - `nlftp_hazard` のレイヤーはどれもズーム 10 から。`nlftp_hazard` にはほかに多段階の浸水想定・急傾斜地崩壊危険区域・地すべり防止区域・砂防指定地・災害危険区域・低地（凹地）のレイヤーがあり、スタイルには入れていない。TileJSON から読んで自分で塗れる
+  - `nlftp_hazard` には一覧のほかに多段階の浸水想定・急傾斜地崩壊危険区域・地すべり防止区域・砂防指定地・災害危険区域・低地（凹地）のレイヤーがあり、スタイルには入れていない。TileJSON から読んで自分で塗れる
 - `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places に無いとき（丁目・番地までの住所）は geocoder の `/v1/forward` で引く。places・geocoder の呼び出しは要求のキーと IP で数える（キャッシュに当たったページは呼ばない）。places か geocoder が断った・答えなかったページはピンなしで返し、キャッシュに置かない。地図はブラウザの MapLibre が描く。`layers=poi` の店は押すと名前を出す。引数が読めなければ 400
 - `/v1/static` は地図の PNG。Cloudflare の Browser Rendering で MapLibre に描かせて撮る。大きさは 50〜1280、ピンは 50 個まで。同じ URL は 30 日キャッシュする
 - `/v1/tilesets/<タイルセット名>.json` は TileJSON 3.0.0。`tiles` は公開中の本体 PMTiles の SHA-256 を含む URL を指す。ズーム範囲、地理的範囲、レイヤー、出典は本体のヘッダーとメタデータから取得する。データセットの main が進めば、デプロイなしで新しい本体を指す
@@ -60,6 +46,13 @@ R2 に置いた日付入りの PMTiles のタイルは `/v1/tiles/{basemap,bound
 - アーカイブが読めないときは 500 (`Cache-Control: no-store`)
 - 地図の読み込み（スタイル・TileJSON・埋め込み）は 1 回ごとに API キーを照合して数える（`Authorization: Bearer`。`key` の問い合わせは Origin を登録したブラウザ用のキーだけ）。重ねる層（`layers`・`poi`）の無い背景地図のスタイルはキーなしで読める。断るときは 401・403・429 と `{"error":{"code","message"}}`。タイル・フォント・スプライトは数えない。ただし固定 URL のタイルと ArcGIS のタイルはキーが要り、続けて読むタイルを 1 つのセッション（50 枚か 3 分ごとに 1 回）として数える。ArcGIS のサービスの説明は地図の読み込みと同じく 1 回ごとに数える
 - どの応答にも `Access-Control-Allow-Origin: *` を付ける
+
+## レイヤーを足す
+
+1. `main.py` の `DATASET_TILESETS` に、タイルにする表と列を書く。属性の説明を `models/tilesets/mart/tilesets.tabledoc.yml` に足す
+2. `worker/src/layers.ts` に、表の名前・色・凡例・説明・収録範囲・使い分け・見本の場所を書く
+
+スタイル・凡例・ArcGIS のサービス・`/v1/layers.json` は `layers.ts` から作る。タイルを公開してから Worker をデプロイする。先に Worker を出すと、タイルの無いレイヤーを描こうとする。
 
 ## 開発とデプロイ
 
