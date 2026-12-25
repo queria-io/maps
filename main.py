@@ -179,6 +179,7 @@ OVERLAY_SOURCES = {
     "area_profile": "https://queria.io/datasets/queria/area_profile",
     "places": "https://queria.io/datasets/queria/places",
     "nlftp": "https://queria.io/datasets/queria/nlftp",
+    "gsi": "https://queria.io/datasets/queria/gsi",
 }
 OVERLAY_ATTRIBUTION = {
     "zoning": '<a href="https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html">City Planning GIS Data (MLIT)</a>',
@@ -254,6 +255,19 @@ DATASET_TILESETS = (
         },
     ),
     (
+        # Points, like nlftp_facility
+        "gsi_disaster", "gsi", "disaster", 10, 14, ["-r1", "--drop-densest-as-needed"],
+        {
+            "emergency_evacuation_site": ("emergency_evacuation_sites", [
+                "site_id", "site_name", "address", "for_flood", "for_landslide", "for_storm_surge", "for_earthquake",
+                "for_tsunami", "for_large_fire", "for_inland_flooding", "for_volcano", "same_address_as_shelter", "note",
+            ]),
+            "designated_shelter": ("designated_shelters", [
+                "site_id", "site_name", "address", "accepted_evacuees", "same_address_as_evacuation_site", "note",
+            ]),
+        },
+    ),
+    (
         "nlftp_education", "nlftp", "education", 8, 14, AREAS,
         {
             "elementary_school_district": ("elementary_school_districts", ["city_code", "school_code", "school_name"]),
@@ -289,6 +303,10 @@ MULTI = {0: "MULTIPOINT", 1: "MULTILINESTRING", 2: "MULTIPOLYGON"}
 DATASET_ATTRIBUTION = {
     "nlftp": '<a href="https://nlftp.mlit.go.jp/ksj/">National Land Numerical Information (MLIT)</a>',
     "mlit": OVERLAY_ATTRIBUTION["zoning"],
+    "gsi": (
+        '<a href="https://www.gsi.go.jp/bousaichiri/hinanbasho.html">Emergency Evacuation Site and Shelter Data '
+        "(Geospatial Information Authority of Japan)</a>"
+    ),
 }
 # Tilesets whose source is not the one of the rest of the dataset
 TILESET_ATTRIBUTION = {
