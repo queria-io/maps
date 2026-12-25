@@ -158,6 +158,20 @@ const depthColor = (
   ...steps.flatMap((m, i) => [m, DEPTH_COLORS[i + 1]]),
 ];
 
+/**
+ * Colors of the duration ranks 1 to 7. Areas of different rivers overlap and the shorter shows through the longer, so
+ * the colors go from light to dark in one direction: colors of different hues, as on MLIT's maps, would mix into others
+ */
+const DURATION_COLORS = [
+  "#fff3b0",
+  "#ffd166",
+  "#f9a03f",
+  "#ef6c35",
+  "#d7263d",
+  "#9b1b5a",
+  "#4a1042",
+] as const;
+
 /** Many evacuation sites are also shelters, at the same point: those have one color in both layers */
 const EVACUATION_COLORS = { site: "#2f9e44", shelter: "#1971c2", both: "#5f3dc4" } as const;
 
@@ -319,8 +333,8 @@ const DEFINITIONS = {
       en: "Only rivers whose inundation areas have been published. Places without color may flood too.",
     },
     usage: {
-      ja: "河川の氾濫による浸水を見せるときに使います。大雨で下水道や水路があふれる浸水はpluvial_flood_inundationにあります。",
-      en: "Use it to show inundation from rivers. Inundation from overflowing sewers and channels is in pluvial_flood_inundation.",
+      ja: "河川の氾濫による浸水を見せるときに使います。大雨で下水道や水路があふれる浸水はpluvial_flood_inundation、水が引くまでの時間はflood_duration、家が倒壊するおそれのある区域はflood_collapseにあります。",
+      en: "Use it to show inundation from rivers. Inundation from overflowing sewers and channels is in pluvial_flood_inundation, how long the water stays in flood_duration, and where houses may collapse in flood_collapse.",
     },
     example: { latitude: 35.7, longitude: 139.8, zoom: 12 },
     legend: depth("洪水の浸水深", "Flood depth"),
@@ -332,6 +346,91 @@ const DEFINITIONS = {
       // depth_rank 1-6: under 0.5 m, 0.5-3, 3-5, 5-10, 10-20, 20 m and over
       color: depthColor(["get", "depth_rank"], [2, 3, 4, 5, 6]),
       sort: ["get", "depth_rank"],
+    },
+  },
+  flood_duration: {
+    table: "nlftp.hazard.flood_duration_areas",
+    tileset: "nlftp_hazard",
+    category: "hazard",
+    title: {
+      ja: "浸水継続時間",
+      en: "Flood duration",
+    },
+    summary: {
+      ja: "想定できる最大の大雨で河川が氾濫したときに、深さ0.5m以上の浸水が続く時間です。",
+      en: "How long inundation of 0.5 m or more lasts when rivers flood in the largest rainfall assumed.",
+    },
+    period: {
+      ja: "2025年度のデータです。",
+      en: "Fiscal year 2025.",
+    },
+    coverage: {
+      ja: "浸水継続時間が公表された河川だけです。浸水の範囲が公表されていても、時間は公表されていない河川があります。",
+      en: "Only rivers whose duration has been published. Some rivers have published inundation areas without the duration.",
+    },
+    usage: {
+      ja: "水が引くまで何日もかかる場所を見せるときに使います。長く続く場所では、家の上の階に逃げても孤立するおそれがあります。浸水の深さはfloodにあります。",
+      en: "Use it to show where the water stays for days. There, people who go upstairs at home may be cut off. The depth is in flood.",
+    },
+    example: { latitude: 35.7, longitude: 139.8, zoom: 12 },
+    legend: legend(["浸水継続時間", "Flood duration"], "fill", [
+      [DURATION_COLORS[0], "12時間未満", "Under 12 hours"],
+      [DURATION_COLORS[1], "12時間〜1日", "12 hours–1 day"],
+      [DURATION_COLORS[2], "1〜3日", "1–3 days"],
+      [DURATION_COLORS[3], "3日〜1週間", "3 days–1 week"],
+      [DURATION_COLORS[4], "1〜2週間", "1–2 weeks"],
+      [DURATION_COLORS[5], "2〜4週間", "2–4 weeks"],
+      [DURATION_COLORS[6], "4週間以上", "4 weeks or more"],
+    ]),
+    draw: {
+      layer: "flood_duration",
+      mark: "fill",
+      // main.py tiles flood_duration from zoom 12
+      minzoom: 12,
+      color: [
+        "step",
+        ["get", "duration_rank"],
+        DURATION_COLORS[0],
+        ...DURATION_COLORS.slice(1).flatMap((color, i) => [i + 2, color]),
+      ],
+      sort: ["get", "duration_rank"],
+    },
+  },
+  flood_collapse: {
+    table: "nlftp.hazard.flood_collapse_areas",
+    tileset: "nlftp_hazard",
+    category: "hazard",
+    title: {
+      ja: "家屋倒壊等氾濫想定区域",
+      en: "House collapse areas in floods",
+    },
+    summary: {
+      ja: "想定できる最大の大雨で河川が氾濫したときに、家が倒れたり流されたりするおそれのある区域です。水の流れによる区域と、川岸が削られる区域に分かれます。",
+      en: "Areas where houses may collapse or be washed away when rivers flood in the largest rainfall assumed, by the force of the water or by erosion of the river bank.",
+    },
+    period: {
+      ja: "2025年度のデータです。",
+      en: "Fiscal year 2025.",
+    },
+    coverage: {
+      ja: "家屋倒壊等氾濫想定区域が公表された河川だけです。色の無い場所には、公表されていない河川の近くも含まれます。",
+      en: "Only rivers whose areas have been published. A place without color may be near a river without published areas.",
+    },
+    usage: {
+      ja: "家にとどまらず、早めに離れる必要がある場所を見せるときに使います。浸水の深さはfloodにあります。",
+      en: "Use it to show where people need to leave home early instead of staying. The depth of inundation is in flood.",
+    },
+    example: { latitude: 35.7, longitude: 139.8, zoom: 12 },
+    legend: legend(["家屋倒壊等氾濫想定区域", "House collapse areas in floods"], "fill", [
+      ["#e8503a", "河岸侵食", "River bank erosion"],
+      ["#f5a85a", "氾濫流", "Force of the water"],
+    ]),
+    draw: {
+      layer: "flood_collapse",
+      mark: "fill",
+      // hazard_class 1 force of the water, 2 river bank erosion
+      color: ["match", ["get", "hazard_class"], 2, "#e8503a", "#f5a85a"],
+      sort: ["get", "hazard_class"],
     },
   },
   tsunami_inundation: {
