@@ -98,6 +98,8 @@ spatial_coverage: [JP]
 update_frequency: monthly
 schemas:
   - name: tilesets
-    title: タイルセット
+    title:
+      ja: タイルセット
+      en: Tilesets
 
 synonyms: [背景地図, ベースマップ, 境界タイル, 用途地域, 地価, 250m メッシュ, vector tiles, basemap]
