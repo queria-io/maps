@@ -144,7 +144,7 @@ const ROAD_WIDTH: ExpressionSpecification = [
 /** An overlay whose layer in layers.ts says how to draw it */
 const drawnOverlay = (
   name: Overlay,
-  { layer, mark, minzoom, filter, color, sort }: Draw,
+  { layer, mark, minzoom, filter, color, sort, scale = ["literal", 1] }: Draw,
   tileset: StyleTileset,
 ): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
   const source = `queria-${LAYERS[name].tileset}`;
@@ -162,9 +162,18 @@ const drawnOverlay = (
             id,
             type: "circle",
             ...common,
+            ...(sort === undefined ? {} : { layout: { "circle-sort-key": sort } }),
             paint: {
               "circle-color": color,
-              "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 2, 14, 5],
+              "circle-radius": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                10,
+                ["*", 2, scale],
+                14,
+                ["*", 5, scale],
+              ],
               "circle-stroke-color": "#ffffff",
               "circle-stroke-width": 1,
             },
