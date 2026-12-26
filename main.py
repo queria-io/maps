@@ -790,7 +790,8 @@ def building_cell(fgb: Path, work_dir: Path, bbox: str) -> Path | None:
 # Parcels of the land registry maps with the ID of the Address Base Registry: the street address code (13 digits) and
 # the land ID (15 digits), as in geocoder's address.parcels. The shapes come from public coordinate maps or
 # estimated positions of maps in local coordinates (estimated is then true, and level is the reliability in
-# estimated_parcels: sheet, block or the less certain estimate). A parcel may have no registry ID.
+# estimated_parcels: sheet or block). The less certain estimates are left out, and so are all the estimates in the
+# municipalities whose own parcel map is in municipal_parcel. A parcel may have no registry ID.
 PARCEL_SQL = """SELECT p.street_address_code || p.land_id AS id, c.land_number, e.geometry IS NOT NULL AS estimated, e.level,
     c.coverage, c.point_source, c.reason,
     ST_Force2D(ST_Multi(ST_CollectionExtract(coalesce(e.geometry, g.geometry), 3))) AS geometry
@@ -799,12 +800,16 @@ LEFT JOIN geospatial.cadastral_maps.parcels g
     ON g.city_code IN ({city_codes}) AND g.city_code = c.city_code AND g.file = c.file AND g.parcel_id = c.fude_id
 LEFT JOIN estimated_parcels.cadastral_maps.parcels e
     ON e.city_code IN ({city_codes}) AND e.city_code = c.city_code AND e.file = c.file AND e.parcel_id = c.fude_id
+    AND e.level IN ('sheet', 'block') AND e.city_code NOT IN (
+        SELECT left("全国地方公共団体コード", 5) FROM municipal_chiban.ods.parcel_numbers
+        WHERE "全国地方公共団体コード" IN ({government_codes}) AND "形状" IS NOT NULL
+    )
 LEFT JOIN geocoder.address.parcels p
     ON p.local_government_code IN ({government_codes}) AND p.local_government_code = c.local_government_code
     AND p.street_address_id = c.street_address_id
     AND p.land_number = c.land_number
 WHERE c.city_code IN ({city_codes}) AND coalesce(e.geometry, g.geometry) IS NOT NULL"""
-PARCEL_DATASETS = ("geocoder_coverage", "geospatial", "estimated_parcels", "geocoder")
+PARCEL_DATASETS = ("geocoder_coverage", "geospatial", "estimated_parcels", "geocoder", "municipal_chiban")
 PARCEL_ATTRIBUTION = (
     '<a href="https://www.moj.go.jp/MINJI/minji05_00494.html">Land registry map data (Ministry of Justice)</a>, '
     '<a href="https://www.digital.go.jp/policies/base_registry_address">Address Base Registry (Digital Agency)</a>'
