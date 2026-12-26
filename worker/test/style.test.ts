@@ -19,6 +19,9 @@ const NAMES = [
   "mlit_city_planning",
   "mlit_road",
   "gsi_disaster",
+  "liquefaction",
+  "station_passengers",
+  "nlftp_transit",
   "nlftp_facility",
   "nlftp_education",
   "nlftp_boundary",
@@ -200,6 +203,36 @@ describe("Minimal styles", () => {
     expect(JSON.stringify(road?.paint)).toContain("volume_24h");
     expect(JSON.stringify(road?.layout)).toContain("line-sort-key");
     expect(parseLayers("mlit.road.traffic_census_sections")).toEqual(["traffic_volume"]);
+  });
+
+  it("draws busier stations larger and on top", () => {
+    const style = mapStyle("light", tilesets, ["station_passengers"]);
+    expect(style.layers.find((l) => l.id === "queria-station_passengers")).toMatchObject({
+      type: "circle",
+      layout: { "circle-sort-key": ["get", "passengers"] },
+      paint: {
+        "circle-radius": expect.arrayContaining([["*", 2, LAYERS.station_passengers.draw?.scale]]),
+      },
+    });
+  });
+
+  it("draws the names of stations without icons over the station passengers", () => {
+    const station = (names: Parameters<typeof mapStyle>[2]) =>
+      mapStyle("light", tilesets, names).layers.find((l) => l.id === "queria-landmark-station")
+        ?.layout;
+    expect(station([])).toHaveProperty("icon-image");
+    expect(station(["station_passengers"])).not.toHaveProperty("icon-image");
+    expect(station(["station_passengers"])).toHaveProperty("text-field");
+  });
+
+  it("draws only the fire prevention districts of the districts table", () => {
+    const layers = mapStyle("light", tilesets, ["fire_prevention_district"]).layers.filter((l) =>
+      l.id.startsWith("queria-fire_prevention_district"),
+    );
+    expect(layers.map((l) => l.type)).toEqual(["fill", "line"]);
+    for (const layer of layers) {
+      expect(layer).toMatchObject({ filter: ["==", ["get", "layer"], "bouka"] });
+    }
   });
 
   it("lists every layer once", () => {

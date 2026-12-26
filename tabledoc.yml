@@ -61,7 +61,7 @@ sources:
     title: 都市計画決定GISデータ 用途地域（Queria の mlit データセット）
     url: https://queria.io/datasets/queria/mlit
   - id: reinfolib
-    title: 不動産情報ライブラリ 地価公示・地価調査（Queria の reinfolib データセット）
+    title: 不動産情報ライブラリ 地価公示・地価調査・液状化の発生傾向（Queria の reinfolib データセット）
     url: https://queria.io/datasets/queria/reinfolib
   - id: area_profile
     title: 250m メッシュの人口・店舗数（Queria の area_profile データセット）

@@ -12,7 +12,7 @@ export type Legend = {
 };
 type Source = { title: Words; url: string };
 
-/** How a layer is drawn: filled areas, area outlines only, roads as lines, or points as circles */
+/** How a layer is drawn: filled areas, area outlines or plain lines, roads as lines, or points as circles */
 type Mark = "fill" | "outline" | "road" | "circle";
 export type Draw = {
   /** The layer in the tileset */
@@ -20,9 +20,13 @@ export type Draw = {
   mark: Mark;
   /** Where it starts at a higher zoom than its tileset */
   minzoom?: number;
+  /** Where the layer in the tileset has other things too */
+  filter?: ExpressionSpecification;
   color: ExpressionSpecification;
-  /** Areas of different rivers or scenarios overlap: the greater is drawn on top */
+  /** Where features overlap, such as areas of different rivers: the greater is drawn on top */
   sort?: ExpressionSpecification;
+  /** How many times larger than usual a circle is */
+  scale?: ExpressionSpecification;
 };
 
 export const CATEGORIES = ["population", "land", "boundary", "facility", "hazard"] as const;
@@ -114,6 +118,18 @@ export const TILESETS = {
       url: "https://www.gsi.go.jp/bousaichiri/hinanbasho.html",
     },
   },
+  liquefaction: {
+    zooms: [10, 13],
+    source: {
+      title: {
+        ja: "地形区分に基づく液状化の発生傾向図（国土交通省）",
+        en: "Map of Liquefaction Tendency by Landform (MLIT)",
+      },
+      url: "https://www.mlit.go.jp/toshi/toshi_tobou_tk_000038.html",
+    },
+  },
+  station_passengers: { zooms: [8, 14], source: NLFTP },
+  nlftp_transit: { zooms: [10, 14], source: NLFTP },
   nlftp_facility: { zooms: [10, 14], source: NLFTP },
   nlftp_education: { zooms: [8, 14], source: NLFTP },
   nlftp_boundary: { zooms: [6, 14], source: NLFTP },
@@ -157,6 +173,20 @@ const depthColor = (
   DEPTH_COLORS[0],
   ...steps.flatMap((m, i) => [m, DEPTH_COLORS[i + 1]]),
 ];
+
+/**
+ * Colors of the duration ranks 1 to 7. Areas of different rivers overlap and the shorter shows through the longer, so
+ * the colors go from light to dark in one direction: colors of different hues, as on MLIT's maps, would mix into others
+ */
+const DURATION_COLORS = [
+  "#fff3b0",
+  "#ffd166",
+  "#f9a03f",
+  "#ef6c35",
+  "#d7263d",
+  "#9b1b5a",
+  "#4a1042",
+] as const;
 
 /** Many evacuation sites are also shelters, at the same point: those have one color in both layers */
 const EVACUATION_COLORS = { site: "#2f9e44", shelter: "#1971c2", both: "#5f3dc4" } as const;
@@ -202,6 +232,126 @@ const DEFINITIONS = {
       ["#8ec3e6", "工業地域", "Industrial"],
       ["#4a8fd6", "工業専用地域", "Exclusively industrial"],
     ]),
+  },
+  city_planning_area: {
+    table: "mlit.city_planning.areas",
+    tileset: "mlit_city_planning",
+    category: "land",
+    title: {
+      ja: "市街化区域・市街化調整区域",
+      en: "Urbanization promotion and control areas",
+    },
+    summary: {
+      ja: "市街地にする市街化区域と、市街地になるのを抑える市街化調整区域です。どちらにも分けていない都市計画区域と、準都市計画区域も色分けします。",
+      en: "Urbanization promotion areas, meant to become urban, and urbanization control areas, where building is restricted. City planning areas without this division and quasi-city planning areas have colors too.",
+    },
+    period: {
+      ja: "国土交通省の都市計画決定GISデータの時点です。時点は市区町村ごとに違います。",
+      en: "As of MLIT's City Planning GIS Data. The date differs by municipality.",
+    },
+    coverage: {
+      ja: "都市計画のGISデータを公表した市区町村だけです。色の無い場所には、都市計画区域の外と、データの無い市区町村が含まれます。境界はおおよその位置です。",
+      en: "Only municipalities that publish GIS data of their city plans. A place without color is outside the city planning areas or in a municipality without data. Borders are approximate.",
+    },
+    usage: {
+      ja: "家や店を原則として建てられない市街化調整区域を見分けるときに使います。市街化区域の中で建てられる建物の種類はzoningにあります。",
+      en: "Use it to tell the control areas, where houses and shops cannot be built in principle. What can be built where in the promotion areas is in zoning.",
+    },
+    example: { latitude: 36.083, longitude: 140.111, zoom: 11 },
+    legend: legend(["区域区分", "Area division"], "fill", [
+      ["#f08c3a", "市街化区域", "Urbanization promotion area"],
+      ["#8fcf8a", "市街化調整区域", "Urbanization control area"],
+      ["#b9b9e6", "都市計画区域（区域区分なし）", "City planning area without the division"],
+      ["#c98bc0", "準都市計画区域", "Quasi-city planning area"],
+    ]),
+    draw: {
+      layer: "areas",
+      mark: "fill",
+      // type_code 21 city planning area, 22 promotion area, 23 control area, 26 quasi-city planning area
+      color: [
+        "match",
+        ["get", "type_code"],
+        22,
+        "#f08c3a",
+        23,
+        "#8fcf8a",
+        26,
+        "#c98bc0",
+        "#b9b9e6",
+      ],
+      // A city planning area covers its promotion and control areas
+      sort: ["match", ["get", "type_code"], 21, 0, 1],
+    },
+  },
+  fire_prevention_district: {
+    table: "mlit.city_planning.districts",
+    tileset: "mlit_city_planning",
+    category: "land",
+    title: {
+      ja: "防火地域・準防火地域",
+      en: "Fire prevention districts",
+    },
+    summary: {
+      ja: "火災が広がるのを防ぐために、燃えにくい建物を求める地域です。防火地域のほうが、準防火地域より厳しい決まりです。",
+      en: "Districts that require fire-resistant buildings to keep fires from spreading. Fire prevention districts have stricter rules than quasi-fire prevention districts.",
+    },
+    period: {
+      ja: "国土交通省の都市計画決定GISデータの時点です。時点は市区町村ごとに違います。",
+      en: "As of MLIT's City Planning GIS Data. The date differs by municipality.",
+    },
+    coverage: {
+      ja: "都市計画のGISデータを公表した市区町村だけです。色の無い場所には、データの無い市区町村も含まれます。境界はおおよその位置です。",
+      en: "Only municipalities that publish GIS data of their city plans. A place without color may be in a municipality without data. Borders are approximate.",
+    },
+    usage: {
+      ja: "建物に求められる燃えにくさの違いを見せるときに使います。建てられる建物の種類はzoningにあります。",
+      en: "Use it to show how fire-resistant buildings have to be. What can be built where is in zoning.",
+    },
+    example: { latitude: 35.681, longitude: 139.767, zoom: 13 },
+    legend: legend(["防火地域・準防火地域", "Fire prevention districts"], "fill", [
+      ["#d9480f", "防火地域", "Fire prevention district"],
+      ["#ffc078", "準防火地域", "Quasi-fire prevention district"],
+    ]),
+    draw: {
+      layer: "districts",
+      mark: "fill",
+      // The table has 15 kinds of districts, which overlap: only the fire prevention ones are drawn
+      filter: ["==", ["get", "layer"], "bouka"],
+      // type_code 24 fire prevention district, 25 quasi-fire prevention district
+      color: ["match", ["get", "type_code"], 24, "#d9480f", "#ffc078"],
+    },
+  },
+  city_planning_road: {
+    table: "mlit.city_planning.roads",
+    tileset: "mlit_city_planning",
+    category: "land",
+    title: {
+      ja: "都市計画道路",
+      en: "City planning roads",
+    },
+    summary: {
+      ja: "都市計画で位置を決めた道路と広場の線です。完成した道路と、これから造る道路の両方を含みます。",
+      en: "Lines of the roads and squares set by city planning, both built and yet to be built.",
+    },
+    period: {
+      ja: "国土交通省の都市計画決定GISデータの時点です。時点は市区町村ごとに違います。",
+      en: "As of MLIT's City Planning GIS Data. The date differs by municipality.",
+    },
+    coverage: {
+      ja: "都市計画道路のGISデータを公表した市区町村だけです。線の無い場所には、データの無い市区町村も含まれます。完成したかどうかはデータにありません。位置はおおよそです。",
+      en: "Only municipalities that publish GIS data of these roads. A place without lines may be in a municipality without data. The data does not tell which roads have been built. Positions are approximate.",
+    },
+    usage: {
+      ja: "道路ができるか広がる計画のある場所を見せるときに使います。背景地図の道路と見比べると、まだ無い道路が分かります。交通量はtraffic_volumeにあります。",
+      en: "Use it to show where roads are planned or to be widened. Compared with the roads of the base map, it shows those not built yet. Traffic is in traffic_volume.",
+    },
+    example: { latitude: 36.083, longitude: 140.111, zoom: 13 },
+    legend: single("都市計画道路", "City planning roads", "line", "#c2255c"),
+    draw: {
+      layer: "roads",
+      mark: "outline",
+      color: ["literal", "#c2255c"],
+    },
   },
   land_price: {
     table: "reinfolib.real_estate.land_prices",
@@ -319,8 +469,8 @@ const DEFINITIONS = {
       en: "Only rivers whose inundation areas have been published. Places without color may flood too.",
     },
     usage: {
-      ja: "河川の氾濫による浸水を見せるときに使います。大雨で下水道や水路があふれる浸水はpluvial_flood_inundationにあります。",
-      en: "Use it to show inundation from rivers. Inundation from overflowing sewers and channels is in pluvial_flood_inundation.",
+      ja: "河川の氾濫による浸水を見せるときに使います。大雨で下水道や水路があふれる浸水はpluvial_flood_inundation、水が引くまでの時間はflood_duration、家が倒壊するおそれのある区域はflood_collapseにあります。",
+      en: "Use it to show inundation from rivers. Inundation from overflowing sewers and channels is in pluvial_flood_inundation, how long the water stays in flood_duration, and where houses may collapse in flood_collapse.",
     },
     example: { latitude: 35.7, longitude: 139.8, zoom: 12 },
     legend: depth("洪水の浸水深", "Flood depth"),
@@ -332,6 +482,91 @@ const DEFINITIONS = {
       // depth_rank 1-6: under 0.5 m, 0.5-3, 3-5, 5-10, 10-20, 20 m and over
       color: depthColor(["get", "depth_rank"], [2, 3, 4, 5, 6]),
       sort: ["get", "depth_rank"],
+    },
+  },
+  flood_duration: {
+    table: "nlftp.hazard.flood_duration_areas",
+    tileset: "nlftp_hazard",
+    category: "hazard",
+    title: {
+      ja: "浸水継続時間",
+      en: "Flood duration",
+    },
+    summary: {
+      ja: "想定できる最大の大雨で河川が氾濫したときに、深さ0.5m以上の浸水が続く時間です。",
+      en: "How long inundation of 0.5 m or more lasts when rivers flood in the largest rainfall assumed.",
+    },
+    period: {
+      ja: "2025年度のデータです。",
+      en: "Fiscal year 2025.",
+    },
+    coverage: {
+      ja: "浸水継続時間が公表された河川だけです。浸水の範囲が公表されていても、時間は公表されていない河川があります。",
+      en: "Only rivers whose duration has been published. Some rivers have published inundation areas without the duration.",
+    },
+    usage: {
+      ja: "水が引くまで何日もかかる場所を見せるときに使います。長く続く場所では、家の上の階に逃げても孤立するおそれがあります。浸水の深さはfloodにあります。",
+      en: "Use it to show where the water stays for days. There, people who go upstairs at home may be cut off. The depth is in flood.",
+    },
+    example: { latitude: 35.7, longitude: 139.8, zoom: 12 },
+    legend: legend(["浸水継続時間", "Flood duration"], "fill", [
+      [DURATION_COLORS[0], "12時間未満", "Under 12 hours"],
+      [DURATION_COLORS[1], "12時間〜1日", "12 hours–1 day"],
+      [DURATION_COLORS[2], "1〜3日", "1–3 days"],
+      [DURATION_COLORS[3], "3日〜1週間", "3 days–1 week"],
+      [DURATION_COLORS[4], "1〜2週間", "1–2 weeks"],
+      [DURATION_COLORS[5], "2〜4週間", "2–4 weeks"],
+      [DURATION_COLORS[6], "4週間以上", "4 weeks or more"],
+    ]),
+    draw: {
+      layer: "flood_duration",
+      mark: "fill",
+      // main.py tiles flood_duration from zoom 12
+      minzoom: 12,
+      color: [
+        "step",
+        ["get", "duration_rank"],
+        DURATION_COLORS[0],
+        ...DURATION_COLORS.slice(1).flatMap((color, i) => [i + 2, color]),
+      ],
+      sort: ["get", "duration_rank"],
+    },
+  },
+  flood_collapse: {
+    table: "nlftp.hazard.flood_collapse_areas",
+    tileset: "nlftp_hazard",
+    category: "hazard",
+    title: {
+      ja: "家屋倒壊等氾濫想定区域",
+      en: "House collapse areas in floods",
+    },
+    summary: {
+      ja: "想定できる最大の大雨で河川が氾濫したときに、家が倒れたり流されたりするおそれのある区域です。水の流れによる区域と、川岸が削られる区域に分かれます。",
+      en: "Areas where houses may collapse or be washed away when rivers flood in the largest rainfall assumed, by the force of the water or by erosion of the river bank.",
+    },
+    period: {
+      ja: "2025年度のデータです。",
+      en: "Fiscal year 2025.",
+    },
+    coverage: {
+      ja: "家屋倒壊等氾濫想定区域が公表された河川だけです。色の無い場所には、公表されていない河川の近くも含まれます。",
+      en: "Only rivers whose areas have been published. A place without color may be near a river without published areas.",
+    },
+    usage: {
+      ja: "家にとどまらず、早めに離れる必要がある場所を見せるときに使います。浸水の深さはfloodにあります。",
+      en: "Use it to show where people need to leave home early instead of staying. The depth of inundation is in flood.",
+    },
+    example: { latitude: 35.7, longitude: 139.8, zoom: 12 },
+    legend: legend(["家屋倒壊等氾濫想定区域", "House collapse areas in floods"], "fill", [
+      ["#e8503a", "河岸侵食", "River bank erosion"],
+      ["#f5a85a", "氾濫流", "Force of the water"],
+    ]),
+    draw: {
+      layer: "flood_collapse",
+      mark: "fill",
+      // hazard_class 1 force of the water, 2 river bank erosion
+      color: ["match", ["get", "hazard_class"], 2, "#e8503a", "#f5a85a"],
+      sort: ["get", "hazard_class"],
     },
   },
   tsunami_inundation: {
@@ -472,6 +707,59 @@ const DEFINITIONS = {
       // zone_code 1 and 3 are warning zones, 2 and 4 special warning zones
       color: ["match", ["get", "zone_code"], [2, 4], "#e8503a", "#f5d33f"],
       sort: ["match", ["get", "zone_code"], [2, 4], 1, 0],
+    },
+  },
+  liquefaction: {
+    table: "reinfolib.disaster.liquefaction_tendency_by_mesh_250m",
+    tileset: "liquefaction",
+    category: "hazard",
+    title: {
+      ja: "液状化の発生傾向（250mメッシュ）",
+      en: "Liquefaction tendency by 250 m mesh",
+    },
+    summary: {
+      ja: "地震のときの液状化の起こりやすさを、地形の種類から5段階に分けて250mメッシュで塗り分けます。地形の種類も持ちます。",
+      en: "How prone the ground is to liquefaction in an earthquake, in five levels judged from the landform, by 250 m mesh. It has the landform too.",
+    },
+    period: {
+      ja: "国土交通省が公表した「地形区分に基づく液状化の発生傾向図」です。特定の年のデータではありません。",
+      en: "MLIT's map of liquefaction tendency by landform. It is not of a particular year.",
+    },
+    coverage: {
+      ja: "全国です。川と湖は評価していません。埋立地や盛土など、人が造成した土地の細かい位置は反映されていません。",
+      en: "All of Japan. Rivers and lakes are not assessed. The exact extent of land made by people, such as landfills and embankments, is not reflected.",
+    },
+    usage: {
+      ja: "広い範囲で液状化の起こりやすい場所を見せるときに使います。特定の地震を想定した危険度ではないので、1つの敷地の判断には使えません。宅地の盛土はlarge_fill_areaにあります。",
+      en: "Use it to show which places are prone to liquefaction over a wide area. It does not assume a particular earthquake, so it cannot be used to judge a single site. Fills under housing land are in large_fill_area.",
+    },
+    example: { latitude: 35.65, longitude: 139.9, zoom: 11 },
+    legend: legend(["液状化の発生傾向", "Liquefaction tendency"], "fill", [
+      ["#b2182b", "非常に液状化しやすい", "Very likely"],
+      ["#ef6548", "液状化しやすい", "Likely"],
+      ["#fdbb84", "やや液状化しやすい", "Somewhat likely"],
+      ["#fef0b5", "やや液状化しにくい", "Somewhat unlikely"],
+      ["#c7e3d4", "液状化しにくい", "Unlikely"],
+      ["#bdbdbd", "評価対象外", "Not assessed"],
+    ]),
+    draw: {
+      layer: "liquefaction",
+      mark: "fill",
+      color: [
+        "match",
+        ["get", "level"],
+        1,
+        "#b2182b",
+        2,
+        "#ef6548",
+        3,
+        "#fdbb84",
+        4,
+        "#fef0b5",
+        5,
+        "#c7e3d4",
+        "#bdbdbd",
+      ],
     },
   },
   large_fill_area: {
@@ -835,6 +1123,139 @@ const DEFINITIONS = {
       layer: "welfare",
       mark: "circle",
       color: ["literal", "#c2255c"],
+    },
+  },
+  station_passengers: {
+    table: "nlftp.railway.passengers_by_station_annual",
+    tileset: "station_passengers",
+    category: "facility",
+    title: {
+      ja: "駅の乗降客数",
+      en: "Station passengers",
+    },
+    summary: {
+      ja: "駅の1日あたりの乗降客数を、鉄道会社ごとの点の色と大きさで表します。",
+      en: "Passengers getting on and off at stations per day, as the color and size of points, one for each railway company.",
+    },
+    period: {
+      ja: "2024年度のデータです。",
+      en: "Fiscal year 2024.",
+    },
+    coverage: {
+      ja: "全国です。乗降客数を公表していない駅には点がありません。1つの点が複数の路線の合計のことがあり、含む路線は属性のnoteにあります。数え方は鉄道会社ごとに違います。",
+      en: "All of Japan. Stations whose numbers are not public have no point. A point can be the total of several lines, which the attribute note names. Each company counts in its own way.",
+    },
+    usage: {
+      ja: "駅のにぎわいを比べるときに使います。複数の会社が乗り入れる駅では、会社ごとに点が分かれます。",
+      en: "Use it to compare how busy stations are. A station that several companies serve has a point for each.",
+    },
+    example: { latitude: 35.69, longitude: 139.7, zoom: 11 },
+    legend: legend(["乗降客数（人/日）", "Passengers per day"], "circle", [
+      ["#ffd166", "1,000人未満", "Under 1,000"],
+      ["#f9a03f", "1,000〜1万人", "1,000–10,000"],
+      ["#ef6c35", "1万〜5万人", "10,000–50,000"],
+      ["#d7263d", "5万〜10万人", "50,000–100,000"],
+      ["#9b1b5a", "10万〜50万人", "100,000–500,000"],
+      ["#4a1042", "50万人以上", "500,000 or more"],
+    ]),
+    draw: {
+      layer: "station_passengers",
+      mark: "circle",
+      color: [
+        "step",
+        ["get", "passengers"],
+        "#ffd166",
+        1000,
+        "#f9a03f",
+        10000,
+        "#ef6c35",
+        50000,
+        "#d7263d",
+        100000,
+        "#9b1b5a",
+        500000,
+        "#4a1042",
+      ],
+      sort: ["get", "passengers"],
+      scale: [
+        "step",
+        ["get", "passengers"],
+        1,
+        1000,
+        1.2,
+        10000,
+        1.5,
+        50000,
+        1.9,
+        100000,
+        2.4,
+        500000,
+        3,
+      ],
+    },
+  },
+  bus_stop: {
+    table: "nlftp.transit.bus_stops",
+    tileset: "nlftp_transit",
+    category: "facility",
+    title: {
+      ja: "バス停",
+      en: "Bus stops",
+    },
+    summary: {
+      ja: "路線バスとコミュニティバスの停留所の地点です。事業者と系統の名前も持ちます。",
+      en: "Stops of route buses and community buses, with the operator and the names of the routes.",
+    },
+    period: {
+      ja: "2022年度のデータです。",
+      en: "Fiscal year 2022.",
+    },
+    coverage: {
+      ja: "全国です。高速バス・デマンドバス・貸切バス・スクールバスは入っていません。2022年度より後の新設と廃止も入っていません。",
+      en: "All of Japan, without express, on-demand, chartered and school buses. Stops opened or closed after fiscal year 2022 are not reflected.",
+    },
+    usage: {
+      ja: "バス停の近さや、バスの通らない地域を見せるときに使います。走る道路はbus_routeにあります。運行の本数はデータにありません。",
+      en: "Use it to show how near bus stops are, or areas without buses. The roads they run on are in bus_route. The data does not tell how often buses run.",
+    },
+    example: { latitude: 36.083, longitude: 140.111, zoom: 13 },
+    legend: single("バス停", "Bus stops", "circle", "#0b7285"),
+    draw: {
+      layer: "bus_stop",
+      mark: "circle",
+      color: ["literal", "#0b7285"],
+    },
+  },
+  bus_route: {
+    table: "nlftp.transit.bus_routes",
+    tileset: "nlftp_transit",
+    category: "facility",
+    title: {
+      ja: "バス路線",
+      en: "Bus routes",
+    },
+    summary: {
+      ja: "路線バスとコミュニティバスが走る道路の線です。事業者の名前も持ちます。",
+      en: "Lines of the roads that route buses and community buses run on, with the operator.",
+    },
+    period: {
+      ja: "2022年度のデータです。",
+      en: "Fiscal year 2022.",
+    },
+    coverage: {
+      ja: "全国です。2022年度より後の新設と廃止は入っていません。系統の名前と運行の本数はデータにありません。",
+      en: "All of Japan. Routes opened or closed after fiscal year 2022 are not reflected. The data has neither the names of the routes nor how often buses run.",
+    },
+    usage: {
+      ja: "バスの走る道路を見せるときに使います。停留所と系統の名前はbus_stopにあります。",
+      en: "Use it to show which roads buses run on. The stops and the names of the routes are in bus_stop.",
+    },
+    example: { latitude: 36.083, longitude: 140.111, zoom: 12 },
+    legend: single("バス路線", "Bus routes", "line", "#1098ad"),
+    draw: {
+      layer: "bus_route",
+      mark: "outline",
+      color: ["literal", "#1098ad"],
     },
   },
   elementary_school_district: {

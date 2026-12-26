@@ -144,12 +144,17 @@ const ROAD_WIDTH: ExpressionSpecification = [
 /** An overlay whose layer in layers.ts says how to draw it */
 const drawnOverlay = (
   name: Overlay,
-  { layer, mark, minzoom, color, sort }: Draw,
+  { layer, mark, minzoom, filter, color, sort, scale = ["literal", 1] }: Draw,
   tileset: StyleTileset,
 ): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
   const source = `queria-${LAYERS[name].tileset}`;
   const id = `queria-${name}`;
-  const common = { source, "source-layer": layer, ...(minzoom === undefined ? {} : { minzoom }) };
+  const common = {
+    source,
+    "source-layer": layer,
+    ...(minzoom === undefined ? {} : { minzoom }),
+    ...(filter === undefined ? {} : { filter }),
+  };
   const layers: LayerSpecification[] =
     mark === "circle"
       ? [
@@ -157,9 +162,18 @@ const drawnOverlay = (
             id,
             type: "circle",
             ...common,
+            ...(sort === undefined ? {} : { layout: { "circle-sort-key": sort } }),
             paint: {
               "circle-color": color,
-              "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 2, 14, 5],
+              "circle-radius": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                10,
+                ["*", 2, scale],
+                14,
+                ["*", 5, scale],
+              ],
               "circle-stroke-color": "#ffffff",
               "circle-stroke-width": 1,
             },
@@ -505,11 +519,13 @@ const overlay = (
 /**
  * Stations and public buildings from places, with their place_id (main.py's landmark tileset): a station icon and
  * the name from zoom 12, public buildings with the poi icon of their group from zoom 14.
- * With the poi layer shown, it draws the public buildings, so only the stations are drawn here
+ * With the poi layer shown, it draws the public buildings, so only the stations are drawn here. With the
+ * station_passengers layer shown, its points mark the stations, so only their names are drawn here
  */
 const landmarkLayers = (
   flavor: "light" | "dark",
   withPoi: boolean,
+  withStations: boolean,
   halo: string,
 ): LayerSpecification[] => {
   const colors = namedFlavor(flavor);
@@ -547,7 +563,7 @@ const landmarkLayers = (
       id: "queria-landmark-station",
       filter: ["==", ["get", "kind"], "station"],
       layout: {
-        "icon-image": "train_station",
+        ...(withStations ? {} : { "icon-image": "train_station" }),
         "symbol-sort-key": ["get", "rank"],
         "text-field": ["get", "name"],
         "text-font": ["Noto Sans Medium"],
@@ -626,9 +642,10 @@ export const mapStyle = (
         ? { ...l, filter: ["all", l.filter ?? true, dropped] as FilterSpecification }
         : l,
     );
-  const landmarks = (landmark ? landmarkLayers(flavor, withPoi, colors.earth) : []).filter((l) =>
-    shows(l.id === "queria-landmark-station" ? "railway" : "landmark"),
-  );
+  const withStations = overlays.includes("station_passengers");
+  const landmarks = (
+    landmark ? landmarkLayers(flavor, withPoi, withStations, colors.earth) : []
+  ).filter((l) => shows(l.id === "queria-landmark-station" ? "railway" : "landmark"));
   // Buildings with their GERS ID (main.py's building tileset) from zoom 14, drawn as the basemap draws its own.
   // Until the tileset is built, the basemap's own buildings stay at every zoom
   const building = shows("building") ? tilesets.get("building") : undefined;

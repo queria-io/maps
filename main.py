@@ -172,6 +172,24 @@ OVERLAYS = (
             "any", [">=", "$zoom", 15], ["all", [">=", "$zoom", 14], ["<=", "rank", 2]], ["==", "rank", 1],
         ]})],
     ),
+    (
+        # Every cell, also where liquefaction is unlikely: a place without a cell has not been assessed
+        "liquefaction", ["reinfolib.disaster.liquefaction_tendency_by_mesh_250m"],
+        """SELECT mesh_code AS code, liquefaction_level AS level, landform, geom AS geometry
+        FROM reinfolib.disaster.liquefaction_tendency_by_mesh_250m ORDER BY code""",
+        10, 13, ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
+    ),
+    (
+        # The latest year. The source gives the passengers of an operator's lines at a station on one row of them;
+        # note names the lines the number has in it. The rows without a number are left out
+        "station_passengers", ["nlftp.railway.passengers_by_station_annual"],
+        """SELECT station_code, station_name AS name, operator, line_name AS line, passenger_count AS passengers, year,
+            note, geometry
+        FROM nlftp.railway.passengers_by_station_annual
+        WHERE year = (SELECT max(year) FROM nlftp.railway.passengers_by_station_annual) AND passenger_count IS NOT NULL
+        ORDER BY passengers DESC, station_code, line""",
+        8, 14, ["--no-tile-size-limit", "-r1"],
+    ),
 )  # fmt: skip
 OVERLAY_SOURCES = {
     "mlit": "https://queria.io/datasets/queria/mlit",
@@ -187,6 +205,8 @@ OVERLAY_ATTRIBUTION = {
     "mesh_250m": '<a href="https://www.e-stat.go.jp/gis">2020 Population Census (Statistics Bureau of Japan)</a>',
     "poi": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
     "landmark": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
+    "liquefaction": '<a href="https://www.reinfolib.mlit.go.jp/">Real Estate Information Library (MLIT)</a>',
+    "station_passengers": '<a href="https://nlftp.mlit.go.jp/ksj/">National Land Numerical Information (MLIT)</a>',
 }
 OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "-P", "-q"]
 # Where a tile of areas gets too big, the smallest areas are merged into their neighbors or dropped
@@ -205,6 +225,10 @@ DATASET_TILESETS = (
             # Tens of millions of small areas: keeping each tile to 500 KB takes hours of retries from zoom 10.
             # So they are tiled on their own from zoom 12, with no tile size limit (the largest tile is about 2.6 MB)
             "flood_inundation": ("flood_inundation_areas", ["river_code", "river_name", "depth_rank"], 12, 14, ["--no-tile-size-limit", "--detect-shared-borders"]),
+            # As many and as small as those of flood_inundation
+            "flood_duration": ("flood_duration_areas", ["river_code", "river_name", "duration_rank"], 12, 14, ["--no-tile-size-limit", "--detect-shared-borders"]),
+            # On its own, so that its areas do not add to the tiles in which the smallest areas are dropped
+            "flood_collapse": ("flood_collapse_areas", ["river_code", "river_name", "hazard_class"], 10, 14, AREAS),
             "multi_stage_flood_inundation": ("multi_stage_flood_inundation_areas", [
                 "river_system_code", "rainfall_probability_denominator", "depth_rank_6", "depth_min_m", "depth_max_m",
             ]),
@@ -225,7 +249,7 @@ DATASET_TILESETS = (
         "mlit_city_planning", "mlit", "city_planning", 8, 14, AREAS,
         {
             "areas": ("areas", ["layer", "type_code", "city_code"]),
-            "districts": ("districts", ["layer", "name", "city_code"]),
+            "districts": ("districts", ["layer", "type_code", "name", "city_code"]),
             "district_plans": ("district_plans", ["name", "city_code"]),
             "facilities": ("facilities", ["layer", "name", "city_code"]),
             "land_readjustment": ("land_readjustment_projects", ["name", "city_code"]),
@@ -265,6 +289,14 @@ DATASET_TILESETS = (
             "designated_shelter": ("designated_shelters", [
                 "site_id", "site_name", "address", "accepted_evacuees", "same_address_as_evacuation_site", "note",
             ]),
+        },
+    ),
+    (
+        # Bus stops, like the points of nlftp_facility, and bus routes, tiled on their own as they are lines
+        "nlftp_transit", "nlftp", "transit", 10, 14, ["-r1", "--drop-densest-as-needed"],
+        {
+            "bus_stop": ("bus_stops", ["prefecture_code", "stop_name", "operator", "bus_classes", "route_count", "routes", "remarks"]),
+            "bus_route": ("bus_routes", ["operator"], 9, 14, ["--no-tile-size-limit"]),
         },
     ),
     (
@@ -786,7 +818,9 @@ def building_cell(fgb: Path, work_dir: Path, bbox: str) -> Path | None:
 # Parcels of the land registry maps with the ID of the Address Base Registry: the street address code (13 digits) and
 # the land ID (15 digits), as in geocoder's address.parcels. The shapes come from public coordinate maps or
 # estimated positions of maps in local coordinates (estimated is then true, and level is the reliability in
-# estimated_parcels: sheet, block or the less certain estimate). A parcel may have no registry ID.
+# estimated_parcels: sheet or block). The less certain estimates and those whose boundary cuts through a building are
+# left out, and so are all the estimates in the municipalities whose own parcel map is in municipal_parcel.
+# crosses_building is NULL where it has not been checked. A parcel may have no registry ID.
 PARCEL_SQL = """SELECT p.street_address_code || p.land_id AS id, c.land_number, e.geometry IS NOT NULL AS estimated, e.level,
     c.coverage, c.point_source, c.reason,
     ST_Force2D(ST_Multi(ST_CollectionExtract(coalesce(e.geometry, g.geometry), 3))) AS geometry
@@ -795,12 +829,16 @@ LEFT JOIN geospatial.cadastral_maps.parcels g
     ON g.city_code IN ({city_codes}) AND g.city_code = c.city_code AND g.file = c.file AND g.parcel_id = c.fude_id
 LEFT JOIN estimated_parcels.cadastral_maps.parcels e
     ON e.city_code IN ({city_codes}) AND e.city_code = c.city_code AND e.file = c.file AND e.parcel_id = c.fude_id
+    AND e.level IN ('sheet', 'block') AND e.crosses_building IS NOT TRUE AND e.city_code NOT IN (
+        SELECT left("全国地方公共団体コード", 5) FROM municipal_chiban.ods.parcel_numbers
+        WHERE "全国地方公共団体コード" IN ({government_codes}) AND "形状" IS NOT NULL
+    )
 LEFT JOIN geocoder.address.parcels p
     ON p.local_government_code IN ({government_codes}) AND p.local_government_code = c.local_government_code
     AND p.street_address_id = c.street_address_id
     AND p.land_number = c.land_number
 WHERE c.city_code IN ({city_codes}) AND coalesce(e.geometry, g.geometry) IS NOT NULL"""
-PARCEL_DATASETS = ("geocoder_coverage", "geospatial", "estimated_parcels", "geocoder")
+PARCEL_DATASETS = ("geocoder_coverage", "geospatial", "estimated_parcels", "geocoder", "municipal_chiban")
 PARCEL_ATTRIBUTION = (
     '<a href="https://www.moj.go.jp/MINJI/minji05_00494.html">Land registry map data (Ministry of Justice)</a>, '
     '<a href="https://www.digital.go.jp/policies/base_registry_address">Address Base Registry (Digital Agency)</a>'

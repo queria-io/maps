@@ -11,6 +11,7 @@ SOURCES = {
         ("geospatial", "cadastral_maps", "parcels", "city_code"),
         ("estimated_parcels", "cadastral_maps", "parcels", "city_code"),
         ("geocoder", "address", "parcels", "local_government_code"),
+        ("municipal_chiban", "ods", "parcel_numbers", "全国地方公共団体コード"),
     ),
     "building": (("overturemaps", "buildings", "building", None),),
 }
