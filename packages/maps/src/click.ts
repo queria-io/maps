@@ -4,7 +4,7 @@ import { places } from "@queria-io/client/places";
 import type { MapMouseEvent } from "maplibre-gl";
 import { addAreaLayers, featuresAtPixel, PLACE_LAYERS, type MapFeatures } from "./features.js";
 import type { Map } from "./map.js";
-import { el, isJapanese, placeCard, PoiPanel } from "./poi.js";
+import { el, isJapanese, placeCard, type PoiPanel } from "./poi.js";
 import { profileCard, readProfile } from "./profile.js";
 import { fromLngLat, type Position } from "./position.js";
 import { type Near, nearbyPlaces, placeDetails, PLACES_ORIGIN } from "./services.js";
@@ -20,6 +20,8 @@ export const isClickAction = (name: string): name is "profile" | "nearby" => nam
 /** How far around the point nearby looks (m), and how many places it lists */
 const NEARBY_RADIUS = 300;
 const NEARBY_COUNT = 10;
+/** How many to ask for (the API's most), as the towns and areas among them are left out of the list */
+const NEARBY_LIMIT = 20;
 
 /** The list of places around a point: name, type and distance. A click on one calls `open` with it */
 export const nearbyList = (list: readonly Near[] | null, open: (place: Near) => void, { failed = false, ja = isJapanese() } = {}): HTMLElement => {
@@ -41,15 +43,12 @@ export const nearbyList = (list: readonly Near[] | null, open: (place: Near) => 
   return box;
 };
 
-/** Do the action where the ground is clicked. Errors of the APIs go to onError, or else to the console */
-export const watchClick = (map: Map, action: ClickAction, onError?: (error: unknown) => void): void => {
+/** Do the action where the ground is clicked, with its card in `panel`. Errors of the APIs go to onError, or else to the console */
+export const watchClick = (map: Map, action: ClickAction, panel: PoiPanel | null, onError?: (error: unknown) => void): void => {
   const m = map.maplibre;
   m.once("load", () => addAreaLayers(m));
-  const panel = typeof action === "string" ? new PoiPanel(m.getContainer()) : null;
   const api = places({ key: map.key, api: PLACES_ORIGIN });
   const fail = (error: unknown) => (onError ? onError(error) : console.warn(`${String(action)}: could not be read`, error));
-  // Only the last click's answer is shown: an earlier, slower answer is dropped
-  let last = 0;
   m.on("click", (e: MapMouseEvent) => {
     const placeLayers = PLACE_LAYERS.filter((id) => m.getLayer(id));
     // A click on a place opens its own card
@@ -58,8 +57,7 @@ export const watchClick = (map: Map, action: ClickAction, onError?: (error: unkn
     const features = featuresAtPixel(m, e.point);
     if (typeof action === "function") return action(features, at);
     if (!panel) return;
-    const click = ++last;
-    const show = (content: HTMLElement) => click === last && panel.open(content);
+    const show = panel.begin();
     if (action === "profile") {
       show(profileCard(null));
       readProfile(at, { area: features.areas.small_area ?? null, city: features.areas.city ?? null }, map.key).then(
@@ -72,12 +70,12 @@ export const watchClick = (map: Map, action: ClickAction, onError?: (error: unkn
       return;
     }
     const open = (p: Near) => {
-      const mine = ++last;
-      panel.open(placeCard(p));
-      if (p.placeId) placeDetails(api, p.placeId).then(({ place }) => mine === last && panel.open(placeCard(place)), fail);
+      const showPlace = panel.begin();
+      showPlace(placeCard(p));
+      if (p.placeId) placeDetails(api, p.placeId).then(({ place }) => showPlace(placeCard(place)), fail);
     };
     show(nearbyList(null, open));
-    nearbyPlaces(api, { latitude: at.latitude, longitude: at.longitude, radius: NEARBY_RADIUS }).then(
+    nearbyPlaces(api, { latitude: at.latitude, longitude: at.longitude, radius: NEARBY_RADIUS, limit: NEARBY_LIMIT }).then(
       // Stations and shops and facilities: not the towns and areas the point is in
       (found) => show(nearbyList(found.filter((p) => p.kind === "poi" || p.kind === "station").slice(0, NEARBY_COUNT), open)),
       (error: unknown) => {
