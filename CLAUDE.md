@@ -6,7 +6,7 @@ Queria Maps。maps.queria.io で地図のスタイル・タイル・フォント
 - `worker/`: Cloudflare Workers の API。データセットのアセットの PMTiles を Range で読む
 - `parcel` と `building` は Web メルカトルのズーム 8 の区画ごとに、対象地物を FlatGeobuf に書き出して PMTiles を作る。筆は市区町村の外接矩形（`tilesets.extents`）から対象の市区町村を選ぶ。区画の中間ファイルは処理後に削除する
 - `tilesets.tilesets` はタイルセットごとの本体 PMTiles、`tilesets.tileset_sections` は `8/<x>/<y>` ごとの PMTiles を指す。本体の `sections` メタデータは区画をアセットの SHA-256 に対応させる
-- 筆のポリゴンは `parcel` の `parcel` レイヤーにズーム 14 のみで格納する。属性は `id`・`land_number`・`estimated`・`level`・`coverage`・`point_source`・`reason`。推定の筆は `level` が `sheet` か `block` のものだけを入れ、`municipal_chiban` に地番図がある市区町村では入れない。worker のスタイルはズーム 16 から描画する
+- 筆のポリゴンは `parcel` の `parcel` レイヤーにズーム 14 のみで格納する。属性は `id`・`land_number`・`estimated`・`level`・`coverage`・`point_source`・`reason`。推定の筆は `level` が `sheet` か `block` で `crosses_building` が true でないものだけを入れ、`municipal_chiban` に地番図がある市区町村では入れない。worker のスタイルはズーム 16 から描画する
 - `municipal_parcel` は市区町村が公開した地番図（`municipal_chiban`）をズーム 14 のみで格納する。属性は `local_government_code`・`town`・`land_number`・`source_url`
 - `geocoder_coverage` は `city`（4〜9）・`small_area`（10〜13）・`point`（14）の 3 レイヤー
 - `layers` で重ねるデータの定義（表・色・凡例・説明・収録範囲・使い分け）は `worker/src/layers.ts` だけに書く。queria.io の開発者ページも `/v1/layers.json` を読む
