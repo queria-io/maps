@@ -6,7 +6,7 @@ import { addMapLayers, geometriesBounds, legendElement, linkCss, type AreaLevel,
 import { type Palette } from "./palette.js";
 import { lngLat, type Position } from "./position.js";
 import { findIsochrone, findRoute, type Isochrone, type Route, type TravelMode } from "./services.js";
-import { watchPoi, type PoiGroup, type PoiOptions } from "./poi.js";
+import { PoiPanel, watchPoi, type PoiGroup, type PoiOptions } from "./poi.js";
 import { addAreaLayers, featuresAtPixel, type MapFeatures } from "./features.js";
 import { watchClick, type ClickAction } from "./click.js";
 
@@ -177,8 +177,10 @@ export class Map {
     this.maplibre.once("style.load", () => (this.#base = baseOf(this.maplibre.getStyle())));
     prefersDark().addEventListener("change", this.#followDevice);
     if (controls) this.maplibre.addControl(new maplibregl.NavigationControl({ showCompass: false }));
-    watchPoi(this, poi);
-    if (click) watchClick(this, click, poi.onError);
+    // One panel for the cards of places and of the ground: they open at the same corner
+    const panel = poi.card === "panel" || typeof click === "string" ? new PoiPanel(this.maplibre.getContainer()) : null;
+    watchPoi(this, poi, panel);
+    if (click) watchClick(this, click, panel, poi.onError);
     this.#loaded = this.maplibre.loaded() ? Promise.resolve() : new Promise((resolve) => this.maplibre.once("load", () => resolve()));
   }
 
