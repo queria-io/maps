@@ -8,14 +8,16 @@
 5. geocoder_coverage: how far the geocoder resolves the land number of each parcel of the land registry map,
       by municipality and small area (shares) and by geocoded point
 6. municipal_parcel: the parcel maps published by municipalities, from Queria's municipal_chiban
-7. parcel and building: make zoom-8 section archives and a PMTiles archive that indexes them
-   Tilesets 1 to 6 are made whole, one job each (--tileset). --plan picks those whose source tables or recipe changed
-8. Put the archives in data/assets/<sha256>, list them in data/tiles.jsonl and data/tile_sections.jsonl, and build the tables with dbt
+7. building_population: the estimated residents of each building, from Queria's population_estimates
+8. parcel and building: make zoom-8 section archives and a PMTiles archive that indexes them
+   Tilesets 1 to 7 are made whole, one job each (--tileset). --plan picks those whose source tables or recipe changed
+9. Put the archives in data/assets/<sha256>, list them in data/tiles.jsonl and data/tile_sections.jsonl, and build the tables with dbt
 
 Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missing).
 """
 
 import argparse
+import gzip
 import hashlib
 import inspect
 import json
@@ -23,6 +25,7 @@ import logging
 import math
 import os
 import shutil
+import sqlite3
 import subprocess
 import urllib.request
 from contextlib import contextmanager
@@ -398,6 +401,26 @@ COVERAGE_TABLES = (
     "nlftp.boundary.municipalities", "e_stat.boundary.small_area_boundaries",
 )  # fmt: skip
 
+# Residents of each building, estimated for two census years. Zooms 3 to 12 (layer "density") have a point per grid cell
+# with buildings, colored by the residents of the cell. Zoom 13 (layer "building") has every building at its own place,
+# with the range its residents fall in: the tiles never hold the number of a building
+BUILDING_POPULATION_TABLE = "population_estimates.buildings.population_by_building"
+BUILDING_POPULATION_YEARS = (2020, 2025)
+BUILDING_POPULATION_ZOOM = 13
+# Zoom range and cells per side of a tile. A finer grid where the whole country is a few tiles
+BUILDING_POPULATION_GRIDS = ((3, 7, 512), (8, 12, 256))
+# Lower ends of ranges 1 to 4. Range 0 is a building with fewer residents, or whose number is not published (NULL)
+BUILDING_POPULATION_RANGES = (10, 30, 100, 300)
+# Residents that a building without a published number adds to its cell: about one household
+BUILDING_POPULATION_HIDDEN = 2.5
+BUILDING_POPULATION_STEPS = 8
+BUILDING_POPULATION_ATTRIBUTION = (
+    '<a href="https://queria.io/datasets/queria/population_estimates">Queria population estimates</a> '
+    '<a href="https://www.mlit.go.jp/plateau/">3D city models (MLIT Project PLATEAU)</a> '
+    '<a href="https://maps.gsi.go.jp/development/ichiran.html">GSI tiles</a> '
+    '<a href="https://www.e-stat.go.jp/gis">Population Census (Statistics Bureau of Japan)</a>'
+)
+
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 logger = logging.getLogger("maps")
 
@@ -611,6 +634,96 @@ def municipal_parcel() -> tuple[Path, dict]:
     )  # fmt: skip
     fgb.unlink()
     source = "https://queria.io/datasets/queria/municipal_chiban"
+    return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": [source]}
+
+
+def building_population_tiles(con: duckdb.DuckDBPyConnection, layer: str, points: str) -> list[tuple[int, int, bytes]]:
+    """Encode points (x, y of the tile, px, py in it, and a value per year) with one multipoint per set of values"""
+    values = [f"y{year}" for year in BUILDING_POPULATION_YEARS]
+    fields = ", ".join(f"'{v}': {v}" for v in values)
+    return con.sql(f"""
+        SELECT x, y, ST_AsMVT({{{fields}, 'geom': geom}}, '{layer}', 4096, 'geom' ORDER BY {", ".join(values)})
+        FROM (
+            SELECT x, y, {", ".join(values)}, ST_Multi(ST_Collect(list(ST_Point(px, py) ORDER BY py // 32, px, py))) AS geom
+            FROM ({points}) GROUP BY ALL
+        ) GROUP BY x, y ORDER BY x, y
+    """).fetchall()
+
+
+def building_population_archive(con: duckdb.DuckDBPyConnection, source: str, out: Path) -> None:
+    """Write the tileset of the rows of source: id, year, longitude, latitude and population"""
+    years = BUILDING_POPULATION_YEARS
+    in_range = " + ".join(f"(coalesce(population, 0) >= {least})::INTEGER" for least in BUILDING_POPULATION_RANGES)
+    # The place of a building as a share of the Web Mercator square, and its residents in each year
+    con.sql(f"""CREATE TEMP TABLE places AS
+        SELECT (any_value(longitude) + 180) / 360 AS mx,
+            (1 - asinh(tan(radians(any_value(latitude)))) / pi()) / 2 AS my,
+            {", ".join(f"max(coalesce(population, {BUILDING_POPULATION_HIDDEN})) FILTER (year = {y}) AS p{y}" for y in years)},
+            {", ".join(f"max({in_range}) FILTER (year = {y}) AS r{y}" for y in years)}
+        FROM ({source}) WHERE population IS NULL OR population > 0 GROUP BY id""")
+    size = 2**BUILDING_POPULATION_ZOOM
+    tiles = {BUILDING_POPULATION_ZOOM: building_population_tiles(con, "building", f"""
+        SELECT floor(mx * {size})::INTEGER AS x, floor(my * {size})::INTEGER AS y,
+            floor(mx * {size} % 1 * 4096)::INTEGER AS px, floor(my * {size} % 1 * 4096)::INTEGER AS py,
+            {", ".join(f"r{y} AS y{y}" for y in years)}
+        FROM places""")}
+    for low, high, cells in BUILDING_POPULATION_GRIDS:
+        for zoom in range(low, high + 1):
+            side, step, steps = 2**zoom * cells, 4096 // cells, BUILDING_POPULATION_STEPS
+            # The brightness of a cell: the log of its residents over the median cell of the zoom
+            level = "least({top}, floor({steps} * ln(1 + p{y} / middle) / ln(1 + high / middle)))::INTEGER AS y{y}"
+            tiles[zoom] = building_population_tiles(con, "density", f"""
+                WITH cells AS (
+                    SELECT floor(mx * {side})::INTEGER AS cx, floor(my * {side})::INTEGER AS cy,
+                        {", ".join(f"sum(p{y}) AS p{y}" for y in years)}
+                    FROM places GROUP BY ALL
+                )
+                SELECT cx // {cells} AS x, cy // {cells} AS y,
+                    cx % {cells} * {step} + {step // 2} AS px, cy % {cells} * {step} + {step // 2} AS py,
+                    {", ".join(level.format(top=steps - 1, steps=steps, y=y) for y in years)}
+                FROM cells, (SELECT median(p{years[0]}) AS middle, quantile_cont(p{years[0]}, 0.997) AS high FROM cells)""")
+    west, south, east, north = con.sql("""SELECT min(mx) * 360 - 180, degrees(atan(sinh(pi() * (1 - 2 * max(my))))),
+        max(mx) * 360 - 180, degrees(atan(sinh(pi() * (1 - 2 * min(my))))) FROM places""").fetchall()[0]
+    fields = {f"y{y}": "Number" for y in years}
+    lowest, highest = min(tiles), max(tiles)
+    metadata = {
+        "name": "building_population", "format": "pbf", "type": "overlay", "attribution": BUILDING_POPULATION_ATTRIBUTION,
+        "minzoom": lowest, "maxzoom": highest, "bounds": f"{west:.4f},{south:.4f},{east:.4f},{north:.4f}",
+        "center": f"{(west + east) / 2:.4f},{(south + north) / 2:.4f},{lowest}",
+        "json": json.dumps({"vector_layers": [
+            {"id": "density", "fields": fields, "minzoom": lowest, "maxzoom": highest - 1},
+            {"id": "building", "fields": fields, "minzoom": highest, "maxzoom": highest},
+        ]}),
+    }  # fmt: skip
+    mbtiles = out.with_suffix(".mbtiles")
+    mbtiles.unlink(missing_ok=True)
+    db = sqlite3.connect(mbtiles)
+    db.execute("CREATE TABLE metadata (name TEXT, value TEXT)")
+    db.execute("CREATE TABLE tiles (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data BLOB)")
+    db.executemany("INSERT INTO metadata VALUES (?, ?)", [(k, str(v)) for k, v in metadata.items()])
+    for zoom, rows in sorted(tiles.items()):
+        # MBTiles counts the rows of tiles from the south
+        db.executemany("INSERT INTO tiles VALUES (?, ?, ?, ?)", (
+            (zoom, x, 2**zoom - 1 - y, gzip.compress(tile, mtime=0)) for x, y, tile in rows
+        ))
+    db.execute("CREATE UNIQUE INDEX tile_index ON tiles (zoom_level, tile_column, tile_row)")
+    db.commit()
+    db.close()
+    run("pmtiles", "convert", str(mbtiles), str(out))
+    mbtiles.unlink()
+
+
+def building_population() -> tuple[Path, dict]:
+    """Make the tileset of the estimated residents of each building"""
+    con = duckdb.connect(config={"temp_directory": str(DATA / "spill")})
+    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+    con.sql(f"ATTACH 'ducklake:{QUERIA}/population_estimates/metadata.db' AS population_estimates (READ_ONLY)")
+    logger.info("building_population: %s", BUILDING_POPULATION_TABLE)
+    out = DATA / "building_population.pmtiles"
+    building_population_archive(
+        con, f"SELECT gml_id AS id, year, longitude, latitude, population FROM {BUILDING_POPULATION_TABLE}", out
+    )
+    source = "https://queria.io/datasets/queria/population_estimates"
     return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": [source]}
 
 
@@ -914,6 +1027,7 @@ WHOLE = {
     **{t[0]: (dataset_tileset(*t), tuple(f"{t[1]}.{t[2]}.{spec[0]}" for spec in t[-1].values())) for t in DATASET_TILESETS},
     "geocoder_coverage": (geocoder_coverage, COVERAGE_TABLES),
     "municipal_parcel": (municipal_parcel, (MUNICIPAL_PARCEL_TABLE,)),
+    "building_population": (building_population, (BUILDING_POPULATION_TABLE,)),
 }
 
 
@@ -924,9 +1038,14 @@ def whole_recipe(name: str) -> list:
         "boundaries": (BOUNDARIES, TIPPECANOE, BOUNDARY_ATTRIBUTION),
         "geocoder_coverage": (COVERAGE_LAYERS, COVERAGE_COUNTS, COVERAGE_ATTRIBUTION, OVERLAY_TIPPECANOE),
         "municipal_parcel": (MUNICIPAL_PARCEL_SQL, PARCEL_TIPPECANOE, MUNICIPAL_PARCEL_ATTRIBUTION),
+        "building_population": (
+            BUILDING_POPULATION_YEARS, BUILDING_POPULATION_ZOOM, BUILDING_POPULATION_GRIDS, BUILDING_POPULATION_RANGES,
+            BUILDING_POPULATION_HIDDEN, BUILDING_POPULATION_STEPS, BUILDING_POPULATION_ATTRIBUTION,
+            inspect.getsource(building_population_archive), inspect.getsource(building_population_tiles),
+        ),
     }[name]
     attribution = (OVERLAY_ATTRIBUTION.get(name), TILESET_ATTRIBUTION.get(name), DATASET_ATTRIBUTION)
-    tool = ["pmtiles", "version"] if name == "basemap" else ["tippecanoe", "--version"]
+    tool = ["pmtiles", "version"] if name in ("basemap", "building_population") else ["tippecanoe", "--version"]
     version = subprocess.check_output(tool, stderr=subprocess.STDOUT, text=True).strip()
     return [settings, OVERLAY_TIPPECANOE, attribution, version, duckdb.__version__, inspect.getsource(WHOLE[name][0])]
 
