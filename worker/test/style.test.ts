@@ -216,6 +216,15 @@ describe("Minimal styles", () => {
     });
   });
 
+  it("draws the names of stations without icons over the station passengers", () => {
+    const station = (names: Parameters<typeof mapStyle>[2]) =>
+      mapStyle("light", tilesets, names).layers.find((l) => l.id === "queria-landmark-station")
+        ?.layout;
+    expect(station([])).toHaveProperty("icon-image");
+    expect(station(["station_passengers"])).not.toHaveProperty("icon-image");
+    expect(station(["station_passengers"])).toHaveProperty("text-field");
+  });
+
   it("draws only the fire prevention districts of the districts table", () => {
     const layers = mapStyle("light", tilesets, ["fire_prevention_district"]).layers.filter((l) =>
       l.id.startsWith("queria-fire_prevention_district"),
