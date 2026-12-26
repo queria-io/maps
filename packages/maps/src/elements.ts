@@ -42,7 +42,10 @@ const position = (text: string | null): Position | undefined => {
   return undefined;
 };
 
-export class QueriaMapElement extends HTMLElement {
+/** A server that renders a page has no HTMLElement: the package loads there too, for its Map and functions */
+const ElementBase = globalThis.HTMLElement ?? class {};
+
+export class QueriaMapElement extends ElementBase {
   static observedAttributes = ["map-style"];
   map?: Map;
   #container?: HTMLElement;
@@ -88,7 +91,7 @@ export class QueriaMapElement extends HTMLElement {
   }
 }
 
-export class QueriaMarkerElement extends HTMLElement {
+export class QueriaMarkerElement extends ElementBase {
   marker?: Marker;
 
   connectedCallback(): void {
