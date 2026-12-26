@@ -229,7 +229,7 @@ DATASET_TILESETS = (
         "mlit_city_planning", "mlit", "city_planning", 8, 14, AREAS,
         {
             "areas": ("areas", ["layer", "type_code", "city_code"]),
-            "districts": ("districts", ["layer", "name", "city_code"]),
+            "districts": ("districts", ["layer", "type_code", "name", "city_code"]),
             "district_plans": ("district_plans", ["name", "city_code"]),
             "facilities": ("facilities", ["layer", "name", "city_code"]),
             "land_readjustment": ("land_readjustment_projects", ["name", "city_code"]),

@@ -20,6 +20,8 @@ export type Draw = {
   mark: Mark;
   /** Where it starts at a higher zoom than its tileset */
   minzoom?: number;
+  /** Where the layer in the tileset has other things too */
+  filter?: ExpressionSpecification;
   color: ExpressionSpecification;
   /** Areas of different rivers or scenarios overlap: the greater is drawn on top */
   sort?: ExpressionSpecification;
@@ -216,6 +218,126 @@ const DEFINITIONS = {
       ["#8ec3e6", "工業地域", "Industrial"],
       ["#4a8fd6", "工業専用地域", "Exclusively industrial"],
     ]),
+  },
+  city_planning_area: {
+    table: "mlit.city_planning.areas",
+    tileset: "mlit_city_planning",
+    category: "land",
+    title: {
+      ja: "市街化区域・市街化調整区域",
+      en: "Urbanization promotion and control areas",
+    },
+    summary: {
+      ja: "市街地にする市街化区域と、市街地になるのを抑える市街化調整区域です。どちらにも分けていない都市計画区域と、準都市計画区域も色分けします。",
+      en: "Urbanization promotion areas, meant to become urban, and urbanization control areas, where building is restricted. City planning areas without this division and quasi-city planning areas have colors too.",
+    },
+    period: {
+      ja: "国土交通省の都市計画決定GISデータの時点です。時点は市区町村ごとに違います。",
+      en: "As of MLIT's City Planning GIS Data. The date differs by municipality.",
+    },
+    coverage: {
+      ja: "都市計画のGISデータを公表した市区町村だけです。色の無い場所には、都市計画区域の外と、データの無い市区町村が含まれます。境界はおおよその位置です。",
+      en: "Only municipalities that publish GIS data of their city plans. A place without color is outside the city planning areas or in a municipality without data. Borders are approximate.",
+    },
+    usage: {
+      ja: "家や店を原則として建てられない市街化調整区域を見分けるときに使います。市街化区域の中で建てられる建物の種類はzoningにあります。",
+      en: "Use it to tell the control areas, where houses and shops cannot be built in principle. What can be built where in the promotion areas is in zoning.",
+    },
+    example: { latitude: 36.083, longitude: 140.111, zoom: 11 },
+    legend: legend(["区域区分", "Area division"], "fill", [
+      ["#f08c3a", "市街化区域", "Urbanization promotion area"],
+      ["#8fcf8a", "市街化調整区域", "Urbanization control area"],
+      ["#b9b9e6", "都市計画区域（区域区分なし）", "City planning area without the division"],
+      ["#c98bc0", "準都市計画区域", "Quasi-city planning area"],
+    ]),
+    draw: {
+      layer: "areas",
+      mark: "fill",
+      // type_code 21 city planning area, 22 promotion area, 23 control area, 26 quasi-city planning area
+      color: [
+        "match",
+        ["get", "type_code"],
+        22,
+        "#f08c3a",
+        23,
+        "#8fcf8a",
+        26,
+        "#c98bc0",
+        "#b9b9e6",
+      ],
+      // A city planning area covers its promotion and control areas
+      sort: ["match", ["get", "type_code"], 21, 0, 1],
+    },
+  },
+  fire_prevention_district: {
+    table: "mlit.city_planning.districts",
+    tileset: "mlit_city_planning",
+    category: "land",
+    title: {
+      ja: "防火地域・準防火地域",
+      en: "Fire prevention districts",
+    },
+    summary: {
+      ja: "火災が広がるのを防ぐために、燃えにくい建物を求める地域です。防火地域のほうが、準防火地域より厳しい決まりです。",
+      en: "Districts that require fire-resistant buildings to keep fires from spreading. Fire prevention districts have stricter rules than quasi-fire prevention districts.",
+    },
+    period: {
+      ja: "国土交通省の都市計画決定GISデータの時点です。時点は市区町村ごとに違います。",
+      en: "As of MLIT's City Planning GIS Data. The date differs by municipality.",
+    },
+    coverage: {
+      ja: "都市計画のGISデータを公表した市区町村だけです。色の無い場所には、データの無い市区町村も含まれます。境界はおおよその位置です。",
+      en: "Only municipalities that publish GIS data of their city plans. A place without color may be in a municipality without data. Borders are approximate.",
+    },
+    usage: {
+      ja: "建物に求められる燃えにくさの違いを見せるときに使います。建てられる建物の種類はzoningにあります。",
+      en: "Use it to show how fire-resistant buildings have to be. What can be built where is in zoning.",
+    },
+    example: { latitude: 35.681, longitude: 139.767, zoom: 13 },
+    legend: legend(["防火地域・準防火地域", "Fire prevention districts"], "fill", [
+      ["#d9480f", "防火地域", "Fire prevention district"],
+      ["#ffc078", "準防火地域", "Quasi-fire prevention district"],
+    ]),
+    draw: {
+      layer: "districts",
+      mark: "fill",
+      // The table has 15 kinds of districts, which overlap: only the fire prevention ones are drawn
+      filter: ["==", ["get", "layer"], "bouka"],
+      // type_code 24 fire prevention district, 25 quasi-fire prevention district
+      color: ["match", ["get", "type_code"], 24, "#d9480f", "#ffc078"],
+    },
+  },
+  city_planning_road: {
+    table: "mlit.city_planning.roads",
+    tileset: "mlit_city_planning",
+    category: "land",
+    title: {
+      ja: "都市計画道路",
+      en: "City planning roads",
+    },
+    summary: {
+      ja: "都市計画で位置を決めた道路と広場の線です。完成した道路と、これから造る道路の両方を含みます。",
+      en: "Lines of the roads and squares set by city planning, both built and yet to be built.",
+    },
+    period: {
+      ja: "国土交通省の都市計画決定GISデータの時点です。時点は市区町村ごとに違います。",
+      en: "As of MLIT's City Planning GIS Data. The date differs by municipality.",
+    },
+    coverage: {
+      ja: "都市計画道路のGISデータを公表した市区町村だけです。線の無い場所には、データの無い市区町村も含まれます。完成したかどうかはデータにありません。位置はおおよそです。",
+      en: "Only municipalities that publish GIS data of these roads. A place without lines may be in a municipality without data. The data does not tell which roads have been built. Positions are approximate.",
+    },
+    usage: {
+      ja: "道路ができるか広がる計画のある場所を見せるときに使います。背景地図の道路と見比べると、まだ無い道路が分かります。交通量はtraffic_volumeにあります。",
+      en: "Use it to show where roads are planned or to be widened. Compared with the roads of the base map, it shows those not built yet. Traffic is in traffic_volume.",
+    },
+    example: { latitude: 36.083, longitude: 140.111, zoom: 13 },
+    legend: single("都市計画道路", "City planning roads", "line", "#c2255c"),
+    draw: {
+      layer: "roads",
+      mark: "outline",
+      color: ["literal", "#c2255c"],
+    },
   },
   land_price: {
     table: "reinfolib.real_estate.land_prices",
