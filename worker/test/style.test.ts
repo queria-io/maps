@@ -202,6 +202,16 @@ describe("Minimal styles", () => {
     expect(parseLayers("mlit.road.traffic_census_sections")).toEqual(["traffic_volume"]);
   });
 
+  it("draws only the fire prevention districts of the districts table", () => {
+    const layers = mapStyle("light", tilesets, ["fire_prevention_district"]).layers.filter((l) =>
+      l.id.startsWith("queria-fire_prevention_district"),
+    );
+    expect(layers.map((l) => l.type)).toEqual(["fill", "line"]);
+    for (const layer of layers) {
+      expect(layer).toMatchObject({ filter: ["==", ["get", "layer"], "bouka"] });
+    }
+  });
+
   it("lists every layer once", () => {
     expect(new Set(OVERLAYS.map((name) => LAYERS[name].table)).size).toBe(OVERLAYS.length);
     expect([onlyBaseLayers("road,railway"), onlyBaseLayers("road,zoning")]).toEqual([true, false]);
