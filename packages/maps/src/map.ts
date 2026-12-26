@@ -52,7 +52,7 @@ export type PublicLayer = (typeof PUBLIC_LAYERS)[number];
 export const isPublicLayer = (name: string): name is PublicLayer => (PUBLIC_LAYERS as readonly string[]).includes(name);
 
 export type MapOptions = {
-  /** An API key (qa_…). Without one the map works within the limits for anonymous use. */
+  /** An API key (qa_…). Without one only the base map and what you draw on it work: public layers, search, the cards of places, routes and isochrones need a key. */
   key?: string;
   center?: Position;
   zoom?: number;

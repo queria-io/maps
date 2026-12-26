@@ -7,7 +7,7 @@
 ```html
 <script type="module" src="https://cdn.jsdelivr.net/npm/@queria-io/maps/dist/queria-maps.js"></script>
 
-<queria-map center="35.681,139.767" zoom="15" search style="height: 400px">
+<queria-map key="qa_…" center="35.681,139.767" zoom="15" search style="height: 400px">
   <queria-marker position="35.681,139.767" title="東京駅">東京駅の丸の内口</queria-marker>
 </queria-map>
 ```
@@ -24,7 +24,7 @@ npm install @queria-io/maps
 ```ts
 import { InfoWindow, Map, Marker, SearchBox } from "@queria-io/maps";
 
-const map = new Map("map", { center: { latitude: 35.681, longitude: 139.767 }, zoom: 14 });
+const map = new Map("map", { key: "qa_…", center: { latitude: 35.681, longitude: 139.767 }, zoom: 14 });
 new Marker({ position: { latitude: 35.681, longitude: 139.767 }, title: "東京駅", info: "東京駅" }).addTo(map);
 map.addControl(new SearchBox(map), "top-left");
 
@@ -83,7 +83,7 @@ map.addControl(
   - `click: "nearby"`（`<queria-map click="nearby">`）: 押した地点から 300m 以内の駅・店・施設を近い順に 10 件並べ、押すとその場所のカードを開く（places.queria.io の `/v1/nearby`）
   - `click: (features, at) => …`: その地点の ID（`featuresAt` と同じ）を受け取り、動きを自分で決める
 - 下にある MapLibre の地図は `map.maplibre`。このライブラリに無い操作はそちらで行う
-- キー（`qa_…`）なしでも使える。そのときは利用の上限が低い。キーは `new Map(el, { key })` に 1 回渡せば、検索と経路にも付く
+- キー（`qa_…`）なしで使えるのは、背景地図と、その上に描く自分のデータ（ピン・塗り分け・GeoJSON）だけ。`layers`・場所の検索とカード・経路・到達圏・`click` のカードにはキーが要る。キーは [queria.io](https://queria.io/settings/developer-keys) で作り、使うページの Origin を登録する。`new Map(el, { key })`（HTML なら `key` 属性）に 1 回渡せば、全部に付く
 
 ## MapLibre の地図に行のデータを重ねる
 
