@@ -140,6 +140,12 @@ export const keepAdded = (previous: StyleSpecification | undefined, next: StyleS
   };
 };
 
+/** Light or dark, by the sprite of a style of maps.queria.io: its URL, or in a list the URL of the default one */
+export const spriteTheme = (sprite: StyleSpecification["sprite"]): "light" | "dark" => {
+  const url = Array.isArray(sprite) ? sprite.find((s) => s.id === "default")?.url : sprite;
+  return url?.endsWith("light") ? "light" : "dark";
+};
+
 /** [west, south, east, north] of a geometry, or null when it has no positions */
 const boundsOf = (geometry: GeoJSON.Geometry): [number, number, number, number] | null => geometriesBounds([geometry]);
 
@@ -296,7 +302,7 @@ export class Map {
       added.remove();
       throw new Error(error);
     }
-    const theme = this.maplibre.getStyle().sprite?.toString().endsWith("light") ? "light" : "dark";
+    const theme = spriteTheme(this.maplibre.getStyle().sprite);
     const box = legend ? legendElement(added.layers, theme, { corner: "bottom-left" }) : null;
     // The legend is a control at the bottom left: legends of several calls stack, and stay clear of a search box at the top left
     const control: IControl | null = box && {
