@@ -571,7 +571,7 @@ describe("Tiles of dataset assets", () => {
     expect(await response.text()).not.toContain("</script><b>");
   });
 
-  it.each(["style=other", "zoom=30", "center=abc", "marker=1"])(
+  it.each(["style=other", "zoom=30", "center=abc", "marker=1", "center=35.681,", "marker=,"])(
     "unreadable embed argument %s is 400",
     async (query) => {
       const response = await fetchMaps(`/v1/embed?${query}`);
@@ -700,11 +700,15 @@ describe("Tiles of dataset assets", () => {
     });
   });
 
-  it.each(["size=5000x10", "zoom=30", "markers=abc", "", "scale=3&center=35,139"])(
-    "unreadable static image argument %s is 400",
-    async (query) => {
-      const response = await fetchMaps(`/v1/static?${query}`);
-      expect(response.status).toBe(400);
-    },
-  );
+  it.each([
+    "size=5000x10",
+    "zoom=30",
+    "markers=abc",
+    "",
+    "scale=3&center=35,139",
+    "center=35.681,",
+  ])("unreadable static image argument %s is 400", async (query) => {
+    const response = await fetchMaps(`/v1/static?${query}`);
+    expect(response.status).toBe(400);
+  });
 });
