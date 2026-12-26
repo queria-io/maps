@@ -12,7 +12,7 @@ export type Legend = {
 };
 type Source = { title: Words; url: string };
 
-/** How a layer is drawn: filled areas, area outlines only, roads as lines, or points as circles */
+/** How a layer is drawn: filled areas, area outlines or plain lines, roads as lines, or points as circles */
 type Mark = "fill" | "outline" | "road" | "circle";
 export type Draw = {
   /** The layer in the tileset */
@@ -23,8 +23,10 @@ export type Draw = {
   /** Where the layer in the tileset has other things too */
   filter?: ExpressionSpecification;
   color: ExpressionSpecification;
-  /** Areas of different rivers or scenarios overlap: the greater is drawn on top */
+  /** Where features overlap, such as areas of different rivers: the greater is drawn on top */
   sort?: ExpressionSpecification;
+  /** How many times larger than usual a circle is */
+  scale?: ExpressionSpecification;
 };
 
 export const CATEGORIES = ["population", "land", "boundary", "facility", "hazard"] as const;
@@ -116,6 +118,18 @@ export const TILESETS = {
       url: "https://www.gsi.go.jp/bousaichiri/hinanbasho.html",
     },
   },
+  liquefaction: {
+    zooms: [10, 13],
+    source: {
+      title: {
+        ja: "地形区分に基づく液状化の発生傾向図（国土交通省）",
+        en: "Map of Liquefaction Tendency by Landform (MLIT)",
+      },
+      url: "https://www.mlit.go.jp/toshi/toshi_tobou_tk_000038.html",
+    },
+  },
+  station_passengers: { zooms: [8, 14], source: NLFTP },
+  nlftp_transit: { zooms: [10, 14], source: NLFTP },
   nlftp_facility: { zooms: [10, 14], source: NLFTP },
   nlftp_education: { zooms: [8, 14], source: NLFTP },
   nlftp_boundary: { zooms: [6, 14], source: NLFTP },
@@ -695,6 +709,59 @@ const DEFINITIONS = {
       sort: ["match", ["get", "zone_code"], [2, 4], 1, 0],
     },
   },
+  liquefaction: {
+    table: "reinfolib.disaster.liquefaction_tendency_by_mesh_250m",
+    tileset: "liquefaction",
+    category: "hazard",
+    title: {
+      ja: "液状化の発生傾向（250mメッシュ）",
+      en: "Liquefaction tendency by 250 m mesh",
+    },
+    summary: {
+      ja: "地震のときの液状化の起こりやすさを、地形の種類から5段階に分けて250mメッシュで塗り分けます。地形の種類も持ちます。",
+      en: "How prone the ground is to liquefaction in an earthquake, in five levels judged from the landform, by 250 m mesh. It has the landform too.",
+    },
+    period: {
+      ja: "国土交通省が公表した「地形区分に基づく液状化の発生傾向図」です。特定の年のデータではありません。",
+      en: "MLIT's map of liquefaction tendency by landform. It is not of a particular year.",
+    },
+    coverage: {
+      ja: "全国です。川と湖は評価していません。埋立地や盛土など、人が造成した土地の細かい位置は反映されていません。",
+      en: "All of Japan. Rivers and lakes are not assessed. The exact extent of land made by people, such as landfills and embankments, is not reflected.",
+    },
+    usage: {
+      ja: "広い範囲で液状化の起こりやすい場所を見せるときに使います。特定の地震を想定した危険度ではないので、1つの敷地の判断には使えません。宅地の盛土はlarge_fill_areaにあります。",
+      en: "Use it to show which places are prone to liquefaction over a wide area. It does not assume a particular earthquake, so it cannot be used to judge a single site. Fills under housing land are in large_fill_area.",
+    },
+    example: { latitude: 35.65, longitude: 139.9, zoom: 11 },
+    legend: legend(["液状化の発生傾向", "Liquefaction tendency"], "fill", [
+      ["#b2182b", "非常に液状化しやすい", "Very likely"],
+      ["#ef6548", "液状化しやすい", "Likely"],
+      ["#fdbb84", "やや液状化しやすい", "Somewhat likely"],
+      ["#fef0b5", "やや液状化しにくい", "Somewhat unlikely"],
+      ["#c7e3d4", "液状化しにくい", "Unlikely"],
+      ["#bdbdbd", "評価対象外", "Not assessed"],
+    ]),
+    draw: {
+      layer: "liquefaction",
+      mark: "fill",
+      color: [
+        "match",
+        ["get", "level"],
+        1,
+        "#b2182b",
+        2,
+        "#ef6548",
+        3,
+        "#fdbb84",
+        4,
+        "#fef0b5",
+        5,
+        "#c7e3d4",
+        "#bdbdbd",
+      ],
+    },
+  },
   large_fill_area: {
     table: "nlftp.hazard.large_fill_areas",
     tileset: "nlftp_hazard",
@@ -1056,6 +1123,139 @@ const DEFINITIONS = {
       layer: "welfare",
       mark: "circle",
       color: ["literal", "#c2255c"],
+    },
+  },
+  station_passengers: {
+    table: "nlftp.railway.passengers_by_station_annual",
+    tileset: "station_passengers",
+    category: "facility",
+    title: {
+      ja: "駅の乗降客数",
+      en: "Station passengers",
+    },
+    summary: {
+      ja: "駅の1日あたりの乗降客数を、鉄道会社ごとの点の色と大きさで表します。",
+      en: "Passengers getting on and off at stations per day, as the color and size of points, one for each railway company.",
+    },
+    period: {
+      ja: "2024年度のデータです。",
+      en: "Fiscal year 2024.",
+    },
+    coverage: {
+      ja: "全国です。乗降客数を公表していない駅には点がありません。1つの点が複数の路線の合計のことがあり、含む路線は属性のnoteにあります。数え方は鉄道会社ごとに違います。",
+      en: "All of Japan. Stations whose numbers are not public have no point. A point can be the total of several lines, which the attribute note names. Each company counts in its own way.",
+    },
+    usage: {
+      ja: "駅のにぎわいを比べるときに使います。複数の会社が乗り入れる駅では、会社ごとに点が分かれます。",
+      en: "Use it to compare how busy stations are. A station that several companies serve has a point for each.",
+    },
+    example: { latitude: 35.69, longitude: 139.7, zoom: 11 },
+    legend: legend(["乗降客数（人/日）", "Passengers per day"], "circle", [
+      ["#ffd166", "1,000人未満", "Under 1,000"],
+      ["#f9a03f", "1,000〜1万人", "1,000–10,000"],
+      ["#ef6c35", "1万〜5万人", "10,000–50,000"],
+      ["#d7263d", "5万〜10万人", "50,000–100,000"],
+      ["#9b1b5a", "10万〜50万人", "100,000–500,000"],
+      ["#4a1042", "50万人以上", "500,000 or more"],
+    ]),
+    draw: {
+      layer: "station_passengers",
+      mark: "circle",
+      color: [
+        "step",
+        ["get", "passengers"],
+        "#ffd166",
+        1000,
+        "#f9a03f",
+        10000,
+        "#ef6c35",
+        50000,
+        "#d7263d",
+        100000,
+        "#9b1b5a",
+        500000,
+        "#4a1042",
+      ],
+      sort: ["get", "passengers"],
+      scale: [
+        "step",
+        ["get", "passengers"],
+        1,
+        1000,
+        1.2,
+        10000,
+        1.5,
+        50000,
+        1.9,
+        100000,
+        2.4,
+        500000,
+        3,
+      ],
+    },
+  },
+  bus_stop: {
+    table: "nlftp.transit.bus_stops",
+    tileset: "nlftp_transit",
+    category: "facility",
+    title: {
+      ja: "バス停",
+      en: "Bus stops",
+    },
+    summary: {
+      ja: "路線バスとコミュニティバスの停留所の地点です。事業者と系統の名前も持ちます。",
+      en: "Stops of route buses and community buses, with the operator and the names of the routes.",
+    },
+    period: {
+      ja: "2022年度のデータです。",
+      en: "Fiscal year 2022.",
+    },
+    coverage: {
+      ja: "全国です。高速バス・デマンドバス・貸切バス・スクールバスは入っていません。2022年度より後の新設と廃止も入っていません。",
+      en: "All of Japan, without express, on-demand, chartered and school buses. Stops opened or closed after fiscal year 2022 are not reflected.",
+    },
+    usage: {
+      ja: "バス停の近さや、バスの通らない地域を見せるときに使います。走る道路はbus_routeにあります。運行の本数はデータにありません。",
+      en: "Use it to show how near bus stops are, or areas without buses. The roads they run on are in bus_route. The data does not tell how often buses run.",
+    },
+    example: { latitude: 36.083, longitude: 140.111, zoom: 13 },
+    legend: single("バス停", "Bus stops", "circle", "#0b7285"),
+    draw: {
+      layer: "bus_stop",
+      mark: "circle",
+      color: ["literal", "#0b7285"],
+    },
+  },
+  bus_route: {
+    table: "nlftp.transit.bus_routes",
+    tileset: "nlftp_transit",
+    category: "facility",
+    title: {
+      ja: "バス路線",
+      en: "Bus routes",
+    },
+    summary: {
+      ja: "路線バスとコミュニティバスが走る道路の線です。事業者の名前も持ちます。",
+      en: "Lines of the roads that route buses and community buses run on, with the operator.",
+    },
+    period: {
+      ja: "2022年度のデータです。",
+      en: "Fiscal year 2022.",
+    },
+    coverage: {
+      ja: "全国です。2022年度より後の新設と廃止は入っていません。系統の名前と運行の本数はデータにありません。",
+      en: "All of Japan. Routes opened or closed after fiscal year 2022 are not reflected. The data has neither the names of the routes nor how often buses run.",
+    },
+    usage: {
+      ja: "バスの走る道路を見せるときに使います。停留所と系統の名前はbus_stopにあります。",
+      en: "Use it to show which roads buses run on. The stops and the names of the routes are in bus_stop.",
+    },
+    example: { latitude: 36.083, longitude: 140.111, zoom: 12 },
+    legend: single("バス路線", "Bus routes", "line", "#1098ad"),
+    draw: {
+      layer: "bus_route",
+      mark: "outline",
+      color: ["literal", "#1098ad"],
     },
   },
   elementary_school_district: {

@@ -172,6 +172,24 @@ OVERLAYS = (
             "any", [">=", "$zoom", 15], ["all", [">=", "$zoom", 14], ["<=", "rank", 2]], ["==", "rank", 1],
         ]})],
     ),
+    (
+        # Every cell, also where liquefaction is unlikely: a place without a cell has not been assessed
+        "liquefaction", ["reinfolib.disaster.liquefaction_tendency_by_mesh_250m"],
+        """SELECT mesh_code AS code, liquefaction_level AS level, landform, geom AS geometry
+        FROM reinfolib.disaster.liquefaction_tendency_by_mesh_250m ORDER BY code""",
+        10, 13, ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
+    ),
+    (
+        # The latest year. The source gives the passengers of an operator's lines at a station on one row of them;
+        # note names the lines the number has in it. The rows without a number are left out
+        "station_passengers", ["nlftp.railway.passengers_by_station_annual"],
+        """SELECT station_code, station_name AS name, operator, line_name AS line, passenger_count AS passengers, year,
+            note, geometry
+        FROM nlftp.railway.passengers_by_station_annual
+        WHERE year = (SELECT max(year) FROM nlftp.railway.passengers_by_station_annual) AND passenger_count IS NOT NULL
+        ORDER BY passengers DESC, station_code, line""",
+        8, 14, ["--no-tile-size-limit", "-r1"],
+    ),
 )  # fmt: skip
 OVERLAY_SOURCES = {
     "mlit": "https://queria.io/datasets/queria/mlit",
@@ -187,6 +205,8 @@ OVERLAY_ATTRIBUTION = {
     "mesh_250m": '<a href="https://www.e-stat.go.jp/gis">2020 Population Census (Statistics Bureau of Japan)</a>',
     "poi": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
     "landmark": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
+    "liquefaction": '<a href="https://www.reinfolib.mlit.go.jp/">Real Estate Information Library (MLIT)</a>',
+    "station_passengers": '<a href="https://nlftp.mlit.go.jp/ksj/">National Land Numerical Information (MLIT)</a>',
 }
 OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "-P", "-q"]
 # Where a tile of areas gets too big, the smallest areas are merged into their neighbors or dropped
@@ -269,6 +289,14 @@ DATASET_TILESETS = (
             "designated_shelter": ("designated_shelters", [
                 "site_id", "site_name", "address", "accepted_evacuees", "same_address_as_evacuation_site", "note",
             ]),
+        },
+    ),
+    (
+        # Bus stops, like the points of nlftp_facility, and bus routes, tiled on their own as they are lines
+        "nlftp_transit", "nlftp", "transit", 10, 14, ["-r1", "--drop-densest-as-needed"],
+        {
+            "bus_stop": ("bus_stops", ["prefecture_code", "stop_name", "operator", "bus_classes", "route_count", "routes", "remarks"]),
+            "bus_route": ("bus_routes", ["operator"], 9, 14, ["--no-tile-size-limit"]),
         },
     ),
     (
