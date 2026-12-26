@@ -20,6 +20,8 @@ export const isClickAction = (name: string): name is "profile" | "nearby" => nam
 /** How far around the point nearby looks (m), and how many places it lists */
 const NEARBY_RADIUS = 300;
 const NEARBY_COUNT = 10;
+/** How many to ask for (the API's most), as the towns and areas among them are left out of the list */
+const NEARBY_LIMIT = 20;
 
 /** The list of places around a point: name, type and distance. A click on one calls `open` with it */
 export const nearbyList = (list: readonly Near[] | null, open: (place: Near) => void, { failed = false, ja = isJapanese() } = {}): HTMLElement => {
@@ -73,7 +75,7 @@ export const watchClick = (map: Map, action: ClickAction, panel: PoiPanel | null
       if (p.placeId) placeDetails(api, p.placeId).then(({ place }) => showPlace(placeCard(place)), fail);
     };
     show(nearbyList(null, open));
-    nearbyPlaces(api, { latitude: at.latitude, longitude: at.longitude, radius: NEARBY_RADIUS }).then(
+    nearbyPlaces(api, { latitude: at.latitude, longitude: at.longitude, radius: NEARBY_RADIUS, limit: NEARBY_LIMIT }).then(
       // Stations and shops and facilities: not the towns and areas the point is in
       (found) => show(nearbyList(found.filter((p) => p.kind === "poi" || p.kind === "station").slice(0, NEARBY_COUNT), open)),
       (error: unknown) => {
