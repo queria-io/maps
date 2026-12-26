@@ -106,8 +106,7 @@ const COUNTED_PATH =
  * They are counted as one session: a run of tiles counts as one map load
  */
 const keyedTile = (pathname: string): boolean =>
-  (LATEST_TILE_PATH.test(pathname) && !MAPS_TILE_PATH.test(pathname)) ||
-  ARCGIS_TILE_PATH.test(pathname);
+  LATEST_TILE_PATH.test(pathname) || ARCGIS_TILE_PATH.test(pathname);
 const TILE_SESSION = "desktop-tiles";
 /**
  * A base style (no layers but parts of the basemap, no poi) asked for without a key. It is not checked: the base map's tiles, fonts and
@@ -591,10 +590,11 @@ async function serveMaps(
   if (asset) return serveAssetTile(asset.slice(1), source());
   const tileset = TILESET_PATH.exec(pathname);
   if (tileset) return serveTileset(tileset[1], source(), waitUntil);
-  const tile = MAPS_TILE_PATH.exec(pathname);
-  if (tile) return serveTile(`/${tile[1]}/tiles/${tile[2]}`, env);
+  // Before the archives of basemap and boundaries, which are also the names of tilesets
   const latest = LATEST_TILE_PATH.exec(pathname);
   if (latest) return serveLatestTile(latest.slice(1), source(), waitUntil);
+  const tile = MAPS_TILE_PATH.exec(pathname);
+  if (tile) return serveTile(`/${tile[1]}/tiles/${tile[2]}`, env);
   const arcgis = ARCGIS_PATH.exec(pathname);
   if (arcgis) return serveArcgis(arcgis.slice(1), source(), waitUntil);
   if (pathname === "/v1/layers.json") return serveLayers(source(), waitUntil);

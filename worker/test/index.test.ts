@@ -274,8 +274,12 @@ describe("Tiles of dataset assets", () => {
   });
 
   it("returns a tile of the current asset at a URL without the sha256, cached briefly", async () => {
-    for (const ext of ["mvt", "pbf"]) {
-      const response = await fetchMaps(`/v1/tiles/nlftp_boundary/1/1/0.${ext}`);
+    for (const path of [
+      "nlftp_boundary/1/1/0.mvt",
+      "nlftp_boundary/1/1/0.pbf",
+      "basemap/1/1/0.mvt",
+    ]) {
+      const response = await fetchMaps(`/v1/tiles/${path}`);
       expect(response.status).toBe(200);
       expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
       expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
@@ -686,10 +690,12 @@ describe("Tiles of dataset assets", () => {
         (await fetchRecorded("/v1/arcgis/did/VectorTileServer/tile/1/0/1.pbf?key=qa_bad")).status,
       ).toBe(401);
       expect((await fetchRecorded("/v1/arcgis/did/VectorTileServer?key=qa_ok")).status).toBe(200);
+      expect((await fetchRecorded("/v1/tiles/basemap/1/1/0.mvt?key=qa_bad")).status).toBe(401);
       expect(seen).toEqual([
         { key: "qa_ok", session: "desktop-tiles" },
         { key: "qa_bad", session: "desktop-tiles" },
         { key: "qa_ok", session: undefined },
+        { key: "qa_bad", session: "desktop-tiles" },
       ]);
     });
 
