@@ -1,0 +1,59 @@
+"""Check what the building_population tiles say about a building."""
+
+import gzip
+import shutil
+import sqlite3
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import duckdb
+
+import main
+
+ROW = "SELECT '{id}' AS id, {year} AS year, {lon} AS longitude, 35.0 AS latitude, {population}::DOUBLE AS population"
+
+
+def tiles(rows: list[dict]) -> dict[tuple[int, int, int], bytes]:
+    with TemporaryDirectory() as tmp, duckdb.connect() as con:
+        con.sql("INSTALL spatial; LOAD spatial")
+        kept = Path(tmp) / "kept.mbtiles"
+        with patch.object(main, "run", side_effect=lambda *args: shutil.copy(args[2], kept)):
+            main.building_population_archive(con, " UNION ALL ".join(ROW.format(**r) for r in rows), Path(tmp) / "out.pmtiles")
+        db = sqlite3.connect(kept)
+        found = {(z, x, y): gzip.decompress(data) for z, x, y, data in db.execute("SELECT * FROM tiles")}
+        db.close()
+        return found
+
+
+def building(population, year=2020, lon=139.0) -> dict:
+    return {"id": f"b{lon}", "year": year, "lon": lon, "population": population}
+
+
+class BuildingPopulationTest(unittest.TestCase):
+    def test_zooms(self):
+        self.assertEqual({z for z, _, _ in tiles([building(50)])}, set(range(3, 14)))
+
+    def test_small_buildings_look_the_same(self):
+        crowd = building(500, lon=139.0001)
+        at_13 = [
+            {key: tile for key, tile in tiles([building(population), crowd]).items() if key[0] == 13}
+            for population in ("NULL", 0.4, 9.9, 10)
+        ]
+        self.assertEqual(at_13[0], at_13[1])
+        self.assertEqual(at_13[0], at_13[2])
+        self.assertNotEqual(at_13[0], at_13[3])
+
+    def test_no_residents(self):
+        self.assertEqual(tiles([building(50)]), tiles([building(50), building(0, lon=140.0)]))
+
+    def test_year_without_an_estimate_has_no_attribute(self):
+        only = tiles([building(50)])
+        both = tiles([building(50), building(50, year=2025)])
+        self.assertTrue(all(b"y2020" in tile for tile in only.values()))
+        self.assertNotEqual(only, both)
+
+
+if __name__ == "__main__":
+    unittest.main()

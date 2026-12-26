@@ -7,14 +7,17 @@
 4. <dataset>_<schema> (nlftp_hazard and so on): make one tileset of a schema of a Queria dataset, a layer per table
 5. geocoder_coverage: how far the geocoder resolves the land number of each parcel of the land registry map,
       by municipality and small area (shares) and by geocoded point
-6. parcel and building: make zoom-8 section archives and a PMTiles archive that indexes them
-   Tilesets 1 to 5 are made whole, one job each (--tileset). --plan picks those whose source tables or recipe changed
-7. Put the archives in data/assets/<sha256>, list them in data/tiles.jsonl and data/tile_sections.jsonl, and build the tables with dbt
+6. municipal_parcel: the parcel maps published by municipalities, from Queria's municipal_chiban
+7. building_population: the estimated residents of each building, from Queria's population_estimates
+8. parcel and building: make zoom-8 section archives and a PMTiles archive that indexes them
+   Tilesets 1 to 7 are made whole, one job each (--tileset). --plan picks those whose source tables or recipe changed
+9. Put the archives in data/assets/<sha256>, list them in data/tiles.jsonl and data/tile_sections.jsonl, and build the tables with dbt
 
 Needs pmtiles, tippecanoe and tile-join (scripts/build.sh installs them if missing).
 """
 
 import argparse
+import gzip
 import hashlib
 import inspect
 import json
@@ -22,6 +25,7 @@ import logging
 import math
 import os
 import shutil
+import sqlite3
 import subprocess
 import urllib.request
 from contextlib import contextmanager
@@ -171,6 +175,24 @@ OVERLAYS = (
             "any", [">=", "$zoom", 15], ["all", [">=", "$zoom", 14], ["<=", "rank", 2]], ["==", "rank", 1],
         ]})],
     ),
+    (
+        # Every cell, also where liquefaction is unlikely: a place without a cell has not been assessed
+        "liquefaction", ["reinfolib.disaster.liquefaction_tendency_by_mesh_250m"],
+        """SELECT mesh_code AS code, liquefaction_level AS level, landform, geom AS geometry
+        FROM reinfolib.disaster.liquefaction_tendency_by_mesh_250m ORDER BY code""",
+        10, 13, ["--no-tile-size-limit", "--no-tiny-polygon-reduction", "--no-simplification"],
+    ),
+    (
+        # The latest year. The source gives the passengers of an operator's lines at a station on one row of them;
+        # note names the lines the number has in it. The rows without a number are left out
+        "station_passengers", ["nlftp.railway.passengers_by_station_annual"],
+        """SELECT station_code, station_name AS name, operator, line_name AS line, passenger_count AS passengers, year,
+            note, geometry
+        FROM nlftp.railway.passengers_by_station_annual
+        WHERE year = (SELECT max(year) FROM nlftp.railway.passengers_by_station_annual) AND passenger_count IS NOT NULL
+        ORDER BY passengers DESC, station_code, line""",
+        8, 14, ["--no-tile-size-limit", "-r1"],
+    ),
 )  # fmt: skip
 OVERLAY_SOURCES = {
     "mlit": "https://queria.io/datasets/queria/mlit",
@@ -178,6 +200,7 @@ OVERLAY_SOURCES = {
     "area_profile": "https://queria.io/datasets/queria/area_profile",
     "places": "https://queria.io/datasets/queria/places",
     "nlftp": "https://queria.io/datasets/queria/nlftp",
+    "gsi": "https://queria.io/datasets/queria/gsi",
 }
 OVERLAY_ATTRIBUTION = {
     "zoning": '<a href="https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html">City Planning GIS Data (MLIT)</a>',
@@ -185,6 +208,8 @@ OVERLAY_ATTRIBUTION = {
     "mesh_250m": '<a href="https://www.e-stat.go.jp/gis">2020 Population Census (Statistics Bureau of Japan)</a>',
     "poi": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
     "landmark": '<a href="https://queria.io/datasets/queria/places">Queria Places</a>',
+    "liquefaction": '<a href="https://www.reinfolib.mlit.go.jp/">Real Estate Information Library (MLIT)</a>',
+    "station_passengers": '<a href="https://nlftp.mlit.go.jp/ksj/">National Land Numerical Information (MLIT)</a>',
 }
 OVERLAY_TIPPECANOE = ["--force", "--no-feature-limit", "-P", "-q"]
 # Where a tile of areas gets too big, the smallest areas are merged into their neighbors or dropped
@@ -203,6 +228,10 @@ DATASET_TILESETS = (
             # Tens of millions of small areas: keeping each tile to 500 KB takes hours of retries from zoom 10.
             # So they are tiled on their own from zoom 12, with no tile size limit (the largest tile is about 2.6 MB)
             "flood_inundation": ("flood_inundation_areas", ["river_code", "river_name", "depth_rank"], 12, 14, ["--no-tile-size-limit", "--detect-shared-borders"]),
+            # As many and as small as those of flood_inundation
+            "flood_duration": ("flood_duration_areas", ["river_code", "river_name", "duration_rank"], 12, 14, ["--no-tile-size-limit", "--detect-shared-borders"]),
+            # On its own, so that its areas do not add to the tiles in which the smallest areas are dropped
+            "flood_collapse": ("flood_collapse_areas", ["river_code", "river_name", "hazard_class"], 10, 14, AREAS),
             "multi_stage_flood_inundation": ("multi_stage_flood_inundation_areas", [
                 "river_system_code", "rainfall_probability_denominator", "depth_rank_6", "depth_min_m", "depth_max_m",
             ]),
@@ -223,7 +252,7 @@ DATASET_TILESETS = (
         "mlit_city_planning", "mlit", "city_planning", 8, 14, AREAS,
         {
             "areas": ("areas", ["layer", "type_code", "city_code"]),
-            "districts": ("districts", ["layer", "name", "city_code"]),
+            "districts": ("districts", ["layer", "type_code", "name", "city_code"]),
             "district_plans": ("district_plans", ["name", "city_code"]),
             "facilities": ("facilities", ["layer", "name", "city_code"]),
             "land_readjustment": ("land_readjustment_projects", ["name", "city_code"]),
@@ -250,6 +279,27 @@ DATASET_TILESETS = (
             "public_facility": ("public_facilities", ["city_code", "facility_class_code", "facility_name"]),
             "school": ("schools", ["city_code", "school_code", "school_class_code", "school_name"]),
             "welfare": ("welfare_facilities", ["city_code", "minor_class_code", "institution_name"]),
+        },
+    ),
+    (
+        # Points, like nlftp_facility
+        "gsi_disaster", "gsi", "disaster", 10, 14, ["-r1", "--drop-densest-as-needed"],
+        {
+            "emergency_evacuation_site": ("emergency_evacuation_sites", [
+                "site_id", "site_name", "address", "for_flood", "for_landslide", "for_storm_surge", "for_earthquake",
+                "for_tsunami", "for_large_fire", "for_inland_flooding", "for_volcano", "same_address_as_shelter", "note",
+            ]),
+            "designated_shelter": ("designated_shelters", [
+                "site_id", "site_name", "address", "accepted_evacuees", "same_address_as_evacuation_site", "note",
+            ]),
+        },
+    ),
+    (
+        # Bus stops, like the points of nlftp_facility, and bus routes, tiled on their own as they are lines
+        "nlftp_transit", "nlftp", "transit", 10, 14, ["-r1", "--drop-densest-as-needed"],
+        {
+            "bus_stop": ("bus_stops", ["prefecture_code", "stop_name", "operator", "bus_classes", "route_count", "routes", "remarks"]),
+            "bus_route": ("bus_routes", ["operator"], 9, 14, ["--no-tile-size-limit"]),
         },
     ),
     (
@@ -288,6 +338,10 @@ MULTI = {0: "MULTIPOINT", 1: "MULTILINESTRING", 2: "MULTIPOLYGON"}
 DATASET_ATTRIBUTION = {
     "nlftp": '<a href="https://nlftp.mlit.go.jp/ksj/">National Land Numerical Information (MLIT)</a>',
     "mlit": OVERLAY_ATTRIBUTION["zoning"],
+    "gsi": (
+        '<a href="https://www.gsi.go.jp/bousaichiri/hinanbasho.html">Emergency Evacuation Site and Shelter Data '
+        "(Geospatial Information Authority of Japan)</a>"
+    ),
 }
 # Tilesets whose source is not the one of the rest of the dataset
 TILESET_ATTRIBUTION = {
@@ -306,6 +360,15 @@ COVERAGE_SHARE = "round((address_br_count + municipal_count + estimated_count) /
 COVERAGE_ATTRIBUTION = (
     '<a href="https://queria.io/datasets/queria/geocoder_coverage">Queria Geocoder</a> '
     '<a href="https://www.moj.go.jp/MINJI/minji05_00494.html">Land registry map data (Ministry of Justice)</a>'
+)
+# Parcels are tiled at zoom 14 only. Two extra bits of tile detail keep the coordinate resolution of zoom 16 when overzooming
+PARCEL_TIPPECANOE = ["--no-tile-size-limit", "--no-simplification-of-shared-nodes", "-Z14", "-z14", "-d14"]
+MUNICIPAL_PARCEL_TABLE = "municipal_chiban.ods.parcel_numbers"
+MUNICIPAL_PARCEL_SQL = f"""SELECT "全国地方公共団体コード" AS local_government_code, "町字" AS town, "地番" AS land_number, source_url,
+        ST_Force2D(ST_Multi(ST_CollectionExtract(ST_GeomFromText("形状"), 3))) AS geometry
+    FROM {MUNICIPAL_PARCEL_TABLE} WHERE "形状" IS NOT NULL"""
+MUNICIPAL_PARCEL_ATTRIBUTION = (
+    '<a href="https://queria.io/datasets/queria/municipal_chiban">Parcel maps of municipalities (processed by Queria)</a>'
 )
 # Layer, zoom range, extra tippecanoe arguments, SQL
 COVERAGE_LAYERS = (
@@ -337,6 +400,26 @@ COVERAGE_TABLES = (
     "geocoder_coverage.address.coverage_by_town", "geocoder_coverage.address.parcel_coverages",
     "nlftp.boundary.municipalities", "e_stat.boundary.small_area_boundaries",
 )  # fmt: skip
+
+# Residents of each building, estimated for two census years. Zooms 3 to 12 (layer "density") have a point per grid cell
+# with buildings, colored by the residents of the cell. Zoom 13 (layer "building") has every building at its own place,
+# with the range its residents fall in: the tiles never hold the number of a building
+BUILDING_POPULATION_TABLE = "population_estimates.buildings.population_by_building"
+BUILDING_POPULATION_YEARS = (2020, 2025)
+BUILDING_POPULATION_ZOOM = 13
+# Zoom range and cells per side of a tile. A finer grid where the whole country is a few tiles
+BUILDING_POPULATION_GRIDS = ((3, 7, 512), (8, 12, 256))
+# Lower ends of ranges 1 to 4. Range 0 is a building with fewer residents, or whose number is not published (NULL)
+BUILDING_POPULATION_RANGES = (10, 30, 100, 300)
+# Residents that a building without a published number adds to its cell: about one household
+BUILDING_POPULATION_HIDDEN = 2.5
+BUILDING_POPULATION_STEPS = 8
+BUILDING_POPULATION_ATTRIBUTION = (
+    '<a href="https://queria.io/datasets/queria/population_estimates">Queria population estimates</a> '
+    '<a href="https://www.mlit.go.jp/plateau/">3D city models (MLIT Project PLATEAU)</a> '
+    '<a href="https://maps.gsi.go.jp/development/ichiran.html">GSI tiles</a> '
+    '<a href="https://www.e-stat.go.jp/gis">Population Census (Statistics Bureau of Japan)</a>'
+)
 
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 logger = logging.getLogger("maps")
@@ -533,6 +616,115 @@ def geocoder_coverage() -> tuple[Path, dict]:
         part.unlink()
     sources = [OVERLAY_SOURCES.get(d, f"https://queria.io/datasets/queria/{d}") for d in datasets]
     return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": sources}
+
+
+def municipal_parcel() -> tuple[Path, dict]:
+    """Make the tileset of the parcel maps published by municipalities, at the same zoom and detail as the parcel tileset"""
+    con = duckdb.connect()
+    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+    con.sql(f"ATTACH 'ducklake:{QUERIA}/municipal_chiban/metadata.db' AS municipal_chiban (READ_ONLY)")
+    con.sql("SET geometry_always_xy = true")
+    fgb, out = DATA / "municipal_parcel.fgb", DATA / "municipal_parcel.pmtiles"
+    logger.info("municipal_parcel: %s", MUNICIPAL_PARCEL_TABLE)
+    con.sql(f"""COPY (SELECT * FROM ({MUNICIPAL_PARCEL_SQL}) WHERE NOT ST_IsEmpty(geometry))
+        TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE 'MULTIPOLYGON')""")
+    run(
+        "tippecanoe", *OVERLAY_TIPPECANOE, *PARCEL_TIPPECANOE, "-l", "municipal_parcel", "-n", "municipal_parcel",
+        "-A", MUNICIPAL_PARCEL_ATTRIBUTION, "-o", str(out), str(fgb),
+    )  # fmt: skip
+    fgb.unlink()
+    source = "https://queria.io/datasets/queria/municipal_chiban"
+    return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": [source]}
+
+
+def building_population_tiles(con: duckdb.DuckDBPyConnection, layer: str, points: str) -> list[tuple[int, int, bytes]]:
+    """Encode points (x, y of the tile, px, py in it, and a value per year) with one multipoint per set of values"""
+    values = [f"y{year}" for year in BUILDING_POPULATION_YEARS]
+    fields = ", ".join(f"'{v}': {v}" for v in values)
+    return con.sql(f"""
+        SELECT x, y, ST_AsMVT({{{fields}, 'geom': geom}}, '{layer}', 4096, 'geom' ORDER BY {", ".join(values)})
+        FROM (
+            SELECT x, y, {", ".join(values)}, ST_Multi(ST_Collect(list(ST_Point(px, py) ORDER BY py // 32, px, py))) AS geom
+            FROM ({points}) GROUP BY ALL
+        ) GROUP BY x, y ORDER BY x, y
+    """).fetchall()
+
+
+def building_population_archive(con: duckdb.DuckDBPyConnection, source: str, out: Path) -> None:
+    """Write the tileset of the rows of source: id, year, longitude, latitude and population"""
+    years = BUILDING_POPULATION_YEARS
+    in_range = " + ".join(f"(coalesce(population, 0) >= {least})::INTEGER" for least in BUILDING_POPULATION_RANGES)
+    # The place of a building as a share of the Web Mercator square, and its residents in each year
+    con.sql(f"""CREATE TEMP TABLE places AS
+        SELECT (any_value(longitude) + 180) / 360 AS mx,
+            (1 - asinh(tan(radians(any_value(latitude)))) / pi()) / 2 AS my,
+            {", ".join(f"max(coalesce(population, {BUILDING_POPULATION_HIDDEN})) FILTER (year = {y}) AS p{y}" for y in years)},
+            {", ".join(f"max({in_range}) FILTER (year = {y}) AS r{y}" for y in years)}
+        FROM ({source}) WHERE population IS NULL OR population > 0 GROUP BY id""")
+    size = 2**BUILDING_POPULATION_ZOOM
+    tiles = {BUILDING_POPULATION_ZOOM: building_population_tiles(con, "building", f"""
+        SELECT floor(mx * {size})::INTEGER AS x, floor(my * {size})::INTEGER AS y,
+            floor(mx * {size} % 1 * 4096)::INTEGER AS px, floor(my * {size} % 1 * 4096)::INTEGER AS py,
+            {", ".join(f"r{y} AS y{y}" for y in years)}
+        FROM places""")}
+    for low, high, cells in BUILDING_POPULATION_GRIDS:
+        for zoom in range(low, high + 1):
+            side, step, steps = 2**zoom * cells, 4096 // cells, BUILDING_POPULATION_STEPS
+            # The brightness of a cell: the log of its residents over the median cell of the zoom
+            level = "least({top}, floor({steps} * ln(1 + p{y} / middle) / ln(1 + high / middle)))::INTEGER AS y{y}"
+            tiles[zoom] = building_population_tiles(con, "density", f"""
+                WITH cells AS (
+                    SELECT floor(mx * {side})::INTEGER AS cx, floor(my * {side})::INTEGER AS cy,
+                        {", ".join(f"sum(p{y}) AS p{y}" for y in years)}
+                    FROM places GROUP BY ALL
+                )
+                SELECT cx // {cells} AS x, cy // {cells} AS y,
+                    cx % {cells} * {step} + {step // 2} AS px, cy % {cells} * {step} + {step // 2} AS py,
+                    {", ".join(level.format(top=steps - 1, steps=steps, y=y) for y in years)}
+                FROM cells, (SELECT median(p{years[0]}) AS middle, quantile_cont(p{years[0]}, 0.997) AS high FROM cells)""")
+    west, south, east, north = con.sql("""SELECT min(mx) * 360 - 180, degrees(atan(sinh(pi() * (1 - 2 * max(my))))),
+        max(mx) * 360 - 180, degrees(atan(sinh(pi() * (1 - 2 * min(my))))) FROM places""").fetchall()[0]
+    fields = {f"y{y}": "Number" for y in years}
+    lowest, highest = min(tiles), max(tiles)
+    metadata = {
+        "name": "building_population", "format": "pbf", "type": "overlay", "attribution": BUILDING_POPULATION_ATTRIBUTION,
+        "minzoom": lowest, "maxzoom": highest, "bounds": f"{west:.4f},{south:.4f},{east:.4f},{north:.4f}",
+        "center": f"{(west + east) / 2:.4f},{(south + north) / 2:.4f},{lowest}",
+        "json": json.dumps({"vector_layers": [
+            {"id": "density", "fields": fields, "minzoom": lowest, "maxzoom": highest - 1},
+            {"id": "building", "fields": fields, "minzoom": highest, "maxzoom": highest},
+        ]}),
+    }  # fmt: skip
+    mbtiles = out.with_suffix(".mbtiles")
+    mbtiles.unlink(missing_ok=True)
+    db = sqlite3.connect(mbtiles)
+    db.execute("CREATE TABLE metadata (name TEXT, value TEXT)")
+    db.execute("CREATE TABLE tiles (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data BLOB)")
+    db.executemany("INSERT INTO metadata VALUES (?, ?)", [(k, str(v)) for k, v in metadata.items()])
+    for zoom, rows in sorted(tiles.items()):
+        # MBTiles counts the rows of tiles from the south
+        db.executemany("INSERT INTO tiles VALUES (?, ?, ?, ?)", (
+            (zoom, x, 2**zoom - 1 - y, gzip.compress(tile, mtime=0)) for x, y, tile in rows
+        ))
+    db.execute("CREATE UNIQUE INDEX tile_index ON tiles (zoom_level, tile_column, tile_row)")
+    db.commit()
+    db.close()
+    run("pmtiles", "convert", str(mbtiles), str(out))
+    mbtiles.unlink()
+
+
+def building_population() -> tuple[Path, dict]:
+    """Make the tileset of the estimated residents of each building"""
+    con = duckdb.connect(config={"temp_directory": str(DATA / "spill")})
+    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+    con.sql(f"ATTACH 'ducklake:{QUERIA}/population_estimates/metadata.db' AS population_estimates (READ_ONLY)")
+    logger.info("building_population: %s", BUILDING_POPULATION_TABLE)
+    out = DATA / "building_population.pmtiles"
+    building_population_archive(
+        con, f"SELECT gml_id AS id, year, longitude, latitude, population FROM {BUILDING_POPULATION_TABLE}", out
+    )
+    source = "https://queria.io/datasets/queria/population_estimates"
+    return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": [source]}
 
 
 def sha256(path: Path) -> str:
@@ -738,8 +930,11 @@ def building_cell(fgb: Path, work_dir: Path, bbox: str) -> Path | None:
 
 # Parcels of the land registry maps with the ID of the Address Base Registry: the street address code (13 digits) and
 # the land ID (15 digits), as in geocoder's address.parcels. The shapes come from public coordinate maps or
-# estimated positions of maps in local coordinates (estimated is then true). A parcel may have no registry ID.
-PARCEL_SQL = """SELECT p.street_address_code || p.land_id AS id, c.land_number, e.geometry IS NOT NULL AS estimated,
+# estimated positions of maps in local coordinates (estimated is then true, and level is the reliability in
+# estimated_parcels: sheet or block). The less certain estimates and those whose boundary cuts through a building are
+# left out, and so are all the estimates in the municipalities whose own parcel map is in municipal_parcel.
+# crosses_building is NULL where it has not been checked. A parcel may have no registry ID.
+PARCEL_SQL = """SELECT p.street_address_code || p.land_id AS id, c.land_number, e.geometry IS NOT NULL AS estimated, e.level,
     c.coverage, c.point_source, c.reason,
     ST_Force2D(ST_Multi(ST_CollectionExtract(coalesce(e.geometry, g.geometry), 3))) AS geometry
 FROM geocoder_coverage.address.parcel_coverages c
@@ -747,12 +942,16 @@ LEFT JOIN geospatial.cadastral_maps.parcels g
     ON g.city_code IN ({city_codes}) AND g.city_code = c.city_code AND g.file = c.file AND g.parcel_id = c.fude_id
 LEFT JOIN estimated_parcels.cadastral_maps.parcels e
     ON e.city_code IN ({city_codes}) AND e.city_code = c.city_code AND e.file = c.file AND e.parcel_id = c.fude_id
+    AND e.level IN ('sheet', 'block') AND e.crosses_building IS NOT TRUE AND e.city_code NOT IN (
+        SELECT left("全国地方公共団体コード", 5) FROM municipal_chiban.ods.parcel_numbers
+        WHERE "全国地方公共団体コード" IN ({government_codes}) AND "形状" IS NOT NULL
+    )
 LEFT JOIN geocoder.address.parcels p
     ON p.local_government_code IN ({government_codes}) AND p.local_government_code = c.local_government_code
     AND p.street_address_id = c.street_address_id
     AND p.land_number = c.land_number
 WHERE c.city_code IN ({city_codes}) AND coalesce(e.geometry, g.geometry) IS NOT NULL"""
-PARCEL_DATASETS = ("geocoder_coverage", "geospatial", "estimated_parcels", "geocoder")
+PARCEL_DATASETS = ("geocoder_coverage", "geospatial", "estimated_parcels", "geocoder", "municipal_chiban")
 PARCEL_ATTRIBUTION = (
     '<a href="https://www.moj.go.jp/MINJI/minji05_00494.html">Land registry map data (Ministry of Justice)</a>, '
     '<a href="https://www.digital.go.jp/policies/base_registry_address">Address Base Registry (Digital Agency)</a>'
@@ -827,6 +1026,8 @@ WHOLE = {
     **{o[0]: (overlay(*o), tuple(o[1])) for o in OVERLAYS},
     **{t[0]: (dataset_tileset(*t), tuple(f"{t[1]}.{t[2]}.{spec[0]}" for spec in t[-1].values())) for t in DATASET_TILESETS},
     "geocoder_coverage": (geocoder_coverage, COVERAGE_TABLES),
+    "municipal_parcel": (municipal_parcel, (MUNICIPAL_PARCEL_TABLE,)),
+    "building_population": (building_population, (BUILDING_POPULATION_TABLE,)),
 }
 
 
@@ -836,9 +1037,15 @@ def whole_recipe(name: str) -> list:
         "basemap": (BBOX, BASEMAP_MAXZOOM),
         "boundaries": (BOUNDARIES, TIPPECANOE, BOUNDARY_ATTRIBUTION),
         "geocoder_coverage": (COVERAGE_LAYERS, COVERAGE_COUNTS, COVERAGE_ATTRIBUTION, OVERLAY_TIPPECANOE),
+        "municipal_parcel": (MUNICIPAL_PARCEL_SQL, PARCEL_TIPPECANOE, MUNICIPAL_PARCEL_ATTRIBUTION),
+        "building_population": (
+            BUILDING_POPULATION_YEARS, BUILDING_POPULATION_ZOOM, BUILDING_POPULATION_GRIDS, BUILDING_POPULATION_RANGES,
+            BUILDING_POPULATION_HIDDEN, BUILDING_POPULATION_STEPS, BUILDING_POPULATION_ATTRIBUTION,
+            inspect.getsource(building_population_archive), inspect.getsource(building_population_tiles),
+        ),
     }[name]
     attribution = (OVERLAY_ATTRIBUTION.get(name), TILESET_ATTRIBUTION.get(name), DATASET_ATTRIBUTION)
-    tool = ["pmtiles", "version"] if name == "basemap" else ["tippecanoe", "--version"]
+    tool = ["pmtiles", "version"] if name in ("basemap", "building_population") else ["tippecanoe", "--version"]
     version = subprocess.check_output(tool, stderr=subprocess.STDOUT, text=True).strip()
     return [settings, OVERLAY_TIPPECANOE, attribution, version, duckdb.__version__, inspect.getsource(WHOLE[name][0])]
 

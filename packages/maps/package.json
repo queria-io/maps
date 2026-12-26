@@ -52,7 +52,7 @@
   },
   "packageManager": "pnpm@10.28.0",
   "dependencies": {
-    "@queria-io/client": "^0.6.0",
+    "@queria-io/client": "^0.7.0",
     "@types/geojson": "^7946.0.16",
     "maplibre-gl": "^6.22.0"
   }

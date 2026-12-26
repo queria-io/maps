@@ -5,22 +5,22 @@ title:
   en: Map tilesets
 description:
   ja: |-
-    Web 地図に使うベクトルタイルのタイルセット（PMTiles）です。日本の背景地図と、都道府県・市区町村・町丁目を地域コードで塗り分けるための境界のタイル、地図に重ねる用途地域・地価・250m メッシュの人口・店舗・災害の区域・都市計画・公共施設・学区・人口集中地区・将来推計人口・土地利用のタイルがあります。毎月、元のデータが変わったタイルセットを作り直します。筆と建物は、入力が変わった区画だけを作り直します。
+    Web 地図に使うベクトルタイルのタイルセット（PMTiles）です。日本の背景地図と、都道府県・市区町村・町丁目を地域コードで塗り分けるための境界のタイル、地図に重ねる用途地域・地価・250m メッシュの人口・店舗・災害の区域・避難場所と避難所・都市計画・公共施設・学区・人口集中地区・将来推計人口・土地利用のタイルがあります。毎月、元のデータが変わったタイルセットを作り直します。筆と建物は、入力が変わった区画だけを作り直します。
 
     maps.queria.io は、このデータセットのタイルを `{z}/{x}/{y}` のタイルとして返します。PMTiles は `tilesets.tilesets` にあり、`parcel` と `building` のズーム 8 の区画別 PMTiles は `tilesets.tileset_sections` から取得できます。
 
-    筆のポリゴンと地番ごとの照合範囲は `parcel` に、市区町村・小地域ごとの照合範囲の集計と照合に使う点は `geocoder_coverage` に収録しています。
+    筆のポリゴンと地番ごとの照合範囲は `parcel` に、市区町村・小地域ごとの照合範囲の集計と照合に使う点は `geocoder_coverage` に収録しています。市区町村が公開している地番図の区画は `municipal_parcel` にあります。
 
-    出典：© OpenStreetMap contributors（ODbL 1.0、Protomaps の日次ビルド）、国土数値情報（行政区域・災害の区域・公共施設・学区・人口集中地区・将来推計人口・土地利用）、e-Stat（国勢調査の小地域の境界）、「都市計画決定GISデータ」（国土交通省、用途地域ほかの都市計画）、「不動産情報ライブラリ」（国土交通省）、「国勢調査」（総務省統計局、令和2年）、店舗・施設の数（Queria の poi）、駅と公共施設（Queria の places）。Queria が加工したものです。
+    出典：© OpenStreetMap contributors（ODbL 1.0、Protomaps の日次ビルド）、国土数値情報（行政区域・災害の区域・公共施設・学区・人口集中地区・将来推計人口・土地利用）、e-Stat（国勢調査の小地域の境界）、「都市計画決定GISデータ」（国土交通省、用途地域ほかの都市計画）、「不動産情報ライブラリ」（国土交通省）、「国勢調査」（総務省統計局、令和2年）、店舗・施設の数（Queria の poi）、駅と公共施設（Queria の places）、「指定緊急避難場所・指定避難所データ」（国土地理院）、「地番参考図」（各市区町村。地物ごとの出典は `source_url`）。Queria が加工したものです。
     このサービスは、国土交通省の不動産情報ライブラリのAPI機能を使用していますが、提供情報の最新性、正確性、完全性等が保証されたものではありません。
   en: |-
-    Vector tilesets (PMTiles) for web maps. They include a base map of Japan, boundary tiles for coloring prefectures, municipalities, and towns (chome) by area code, and tiles to overlay on a map: zoning, land prices, 250 m mesh population, stores, disaster zones, city planning, public facilities, school districts, densely inhabited districts, projected population, and land use. Every month, tilesets whose source data has changed are rebuilt. For parcels and buildings, only the sections with changed inputs are rebuilt.
+    Vector tilesets (PMTiles) for web maps. They include a base map of Japan, boundary tiles for coloring prefectures, municipalities, and towns (chome) by area code, and tiles to overlay on a map: zoning, land prices, 250 m mesh population, stores, disaster zones, evacuation sites and shelters, city planning, public facilities, school districts, densely inhabited districts, projected population, and land use. Every month, tilesets whose source data has changed are rebuilt. For parcels and buildings, only the sections with changed inputs are rebuilt.
 
     maps.queria.io serves this dataset's tiles at `{z}/{x}/{y}` URLs. Find the PMTiles archives in `tilesets.tilesets` and the zoom-8 section archives for `parcel` and `building` in `tilesets.tileset_sections`.
 
-    `parcel` contains parcel polygons and their geocoding match levels. `geocoder_coverage` contains summaries by municipality and census small area, along with points used for geocoding.
+    `parcel` contains parcel polygons and their geocoding match levels. `geocoder_coverage` contains summaries by municipality and census small area, along with points used for geocoding. `municipal_parcel` contains the parcels of the parcel maps published by municipalities.
 
-    Source: © OpenStreetMap contributors (ODbL 1.0, Protomaps daily build), National Land Numerical Information (administrative areas, disaster zones, public facilities, school districts, densely inhabited districts, projected population, land use), e-Stat (boundaries of census small areas), "City Planning Decision GIS Data" (Ministry of Land, Infrastructure, Transport and Tourism; zoning and other city planning), "Real Estate Information Library" (Ministry of Land, Infrastructure, Transport and Tourism), "Population Census" (Statistics Bureau of Japan, 2020), numbers of stores and facilities (Queria poi), and stations and public buildings (Queria places). Processed by Queria.
+    Source: © OpenStreetMap contributors (ODbL 1.0, Protomaps daily build), National Land Numerical Information (administrative areas, disaster zones, public facilities, school districts, densely inhabited districts, projected population, land use), e-Stat (boundaries of census small areas), "City Planning Decision GIS Data" (Ministry of Land, Infrastructure, Transport and Tourism; zoning and other city planning), "Real Estate Information Library" (Ministry of Land, Infrastructure, Transport and Tourism), "Population Census" (Statistics Bureau of Japan, 2020), numbers of stores and facilities (Queria poi), stations and public buildings (Queria places), "Designated Emergency Evacuation Site and Shelter Data" (Geospatial Information Authority of Japan), and parcel maps (each municipality; `source_url` of each feature gives its source). Processed by Queria.
     This service uses the API function of the Real Estate Information Library of the Ministry of Land, Infrastructure, Transport and Tourism, but the timeliness, accuracy, and completeness of the provided information are not guaranteed.
 topics:
   - 地図
@@ -43,6 +43,7 @@ licenses:
   - JP-GOV-STD-2.0
   - JP-GSI-PDL-1.0
   - CC-BY-4.0
+  - CC-BY-2.1-JP
   - CDLA-Permissive-2.0
   - CC0-1.0
 
@@ -60,7 +61,7 @@ sources:
     title: 都市計画決定GISデータ 用途地域（Queria の mlit データセット）
     url: https://queria.io/datasets/queria/mlit
   - id: reinfolib
-    title: 不動産情報ライブラリ 地価公示・地価調査（Queria の reinfolib データセット）
+    title: 不動産情報ライブラリ 地価公示・地価調査・液状化の発生傾向（Queria の reinfolib データセット）
     url: https://queria.io/datasets/queria/reinfolib
   - id: area_profile
     title: 250m メッシュの人口・店舗数（Queria の area_profile データセット）
@@ -68,6 +69,9 @@ sources:
   - id: places
     title: 店と施設（Queria の places データセット）
     url: https://queria.io/datasets/queria/places
+  - id: gsi
+    title: 指定緊急避難場所・指定避難所（Queria の gsi データセット。国土地理院）
+    url: https://queria.io/datasets/queria/gsi
   - id: overturemaps
     title: 建物（Queria の overturemaps データセット。Overture Maps Foundation）
     url: https://queria.io/datasets/queria/overturemaps
@@ -83,6 +87,9 @@ sources:
   - id: estimated_parcels
     title: 任意座標系の筆の推定位置（Queria の estimated_parcels データセット）
     url: https://queria.io/datasets/queria/estimated_parcels
+  - id: municipal_chiban
+    title: 市区町村の地番参考図（Queria の municipal_chiban データセット）
+    url: https://queria.io/datasets/queria/municipal_chiban
 
 contributors:
   - id: osm
@@ -94,6 +101,8 @@ spatial_coverage: [JP]
 update_frequency: monthly
 schemas:
   - name: tilesets
-    title: タイルセット
+    title:
+      ja: タイルセット
+      en: Tilesets
 
 synonyms: [背景地図, ベースマップ, 境界タイル, 用途地域, 地価, 250m メッシュ, vector tiles, basemap]

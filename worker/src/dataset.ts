@@ -21,7 +21,8 @@ export type Extents = Record<string, [number, number, number, number]>;
 
 export { NotFoundError };
 
-export type Tileset = { name: string; sha256: string };
+/** source_date is the day the tileset was made */
+export type Tileset = { name: string; sha256: string; source_date?: Date };
 
 const SECTION_ZOOM = 8;
 
@@ -54,7 +55,9 @@ const readTilesets = async (store: Store, version: Version) => {
   if (!files) throw new Error(`${TILES_TABLE} is missing`);
   const rows = await Promise.all(
     files.map(async (f) =>
-      readRows<Tileset>(await openParquet(store, f), { columns: ["name", "sha256"] }),
+      readRows<Tileset>(await openParquet(store, f), {
+        columns: ["name", "sha256", "source_date"],
+      }),
     ),
   );
   return new Map(rows.flat().map((tileset) => [tileset.name, tileset]));

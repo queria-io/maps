@@ -6,7 +6,11 @@ maps.queria.io の地図のスタイル・タイルと、それを使うライ�
 - `packages/maps/`: npm の [@queria-io/maps](packages/maps/README.md)。Google Maps の JavaScript API と同じ使い方で日本の地図を出すライブラリ
 - `worker/`: maps.queria.io の Worker（[worker/README.md](worker/README.md)）
 
-筆のポリゴンは `parcel` タイルセットの `parcel` レイヤー（ズーム 14 のみ）から取得できます。属性は `id`・`land_number`・`estimated`・`coverage`・`point_source`・`reason` です。`geocoder_coverage` タイルセットは、照合範囲を市区町村・小地域で集計した `city`・`small_area` レイヤーと、位置を示す `point` レイヤーを提供します。
+筆のポリゴンは `parcel` タイルセットの `parcel` レイヤー（ズーム 14 のみ）から取得できます。属性は `id`・`land_number`・`estimated`・`level`・`coverage`・`point_source`・`reason` です。推定の筆は、`level` が `sheet` か `block` で、境が建物を切っていない（`crosses_building` が true でない）ものだけを収録します。市区町村が公開している地番図が `municipal_parcel` にある市区町村では、推定の筆を収録しません。`geocoder_coverage` タイルセットは、照合範囲を市区町村・小地域で集計した `city`・`small_area` レイヤーと、位置を示す `point` レイヤーを提供します。
+
+市区町村が公開している地番図は `municipal_parcel` タイルセットの `municipal_parcel` レイヤー（ズーム 14 のみ）から取得できます。属性は `local_government_code`・`town`・`land_number`・`source_url`（配布元のファイル）です。Queria の `municipal_chiban` に収録した市区町村だけが対象です。
+
+建物ごとの推計人口は `building_population` タイルセットから取得できます。`density` レイヤー（ズーム 3〜12）は区画ごとの合計を 8 段階で、`building` レイヤー（ズーム 13 のみ）は建物ごとの人口の区分を、`y2020`・`y2025` 属性に入れています。1 棟ごとの人数は入っていません。
 
 `tilesets.tilesets` はタイルセットごとに 1 行を持ち、`sha256` に本体 PMTiles アセットのハッシュを格納します。`parcel` と `building` は Web メルカトルのズーム 8 の区画ごとにタイルを収めます。区画の PMTiles は `tilesets.tileset_sections` にあり、本体の `sections` メタデータにも `8/<x>/<y>` からアセットの SHA-256 への対応が入っています。タイルの URL は各タイルセットの TileJSON から取得できます。
 

@@ -39,11 +39,12 @@ class SectionSyncTest(unittest.TestCase):
                 city_code VARCHAR, file VARCHAR, parcel_id VARCHAR, geometry GEOMETRY
             );
             CREATE TABLE estimated_parcels.cadastral_maps.parcels AS
-                FROM geospatial.cadastral_maps.parcels;
+                SELECT *, NULL::VARCHAR AS level, NULL::BOOLEAN AS crosses_building FROM geospatial.cadastral_maps.parcels;
             CREATE TABLE geocoder.address.parcels (
                 local_government_code VARCHAR, street_address_id VARCHAR, land_number VARCHAR,
                 street_address_code VARCHAR, land_id VARCHAR
-            )
+            );
+            CREATE TABLE municipal_chiban.ods.parcel_numbers ("全国地方公共団体コード" VARCHAR, "形状" VARCHAR)
         """)
         self.cells = {"8/225/100": (225, 100, ("11111",)), "8/226/100": (226, 100, ("22222",))}
         for x, _, (code,) in self.cells.values():
@@ -77,6 +78,29 @@ class SectionSyncTest(unittest.TestCase):
         self.assertEqual(main.build_batch(deleted, self.cells)["rows"], [])
         del self.cells["8/225/100"]
         self.assertEqual(self.plan(rows), (rows[1:], []))
+
+    def test_estimates_shown(self):
+        # 11111 has its own parcel map (the code with the check digit is 111112). Only the reliable estimates that do
+        # not cut through a building are kept
+        self.con.sql("""
+            INSERT INTO municipal_chiban.ods.parcel_numbers VALUES ('111112', 'POLYGON EMPTY');
+            INSERT INTO geocoder_coverage.address.parcel_coverages
+                SELECT code, code, 'local', level || crosses, '2', '3', 'match', 'survey', 'test'
+                FROM unnest(['11111', '22222']) AS c(code), unnest(['sheet', 'block', 'estimate']) AS l(level),
+                    unnest(['', 'true', 'false']) AS x(crosses);
+            INSERT INTO estimated_parcels.cadastral_maps.parcels
+                SELECT code, 'local', level || crosses, ST_MakeEnvelope(0, 0, 1, 1), level,
+                    nullif(crosses, '')::BOOLEAN
+                FROM unnest(['11111', '22222']) AS c(code), unnest(['sheet', 'block', 'estimate']) AS l(level),
+                    unnest(['', 'true', 'false']) AS x(crosses)
+        """)
+
+        def shown(code):
+            sql = f"SELECT level, estimated, count(*) FROM ({main.parcel_section_sql((code,))}) GROUP BY ALL"
+            return self.con.sql(f"{sql} ORDER BY level NULLS FIRST").fetchall()
+
+        self.assertEqual(shown("11111"), [(None, False, 1)])
+        self.assertEqual(shown("22222"), [(None, False, 1), ("block", True, 2), ("sheet", True, 2)])
 
     def test_building_and_local_assembly(self):
         root = main.DATA
