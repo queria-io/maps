@@ -640,6 +640,8 @@ describe("Tiles of dataset assets", () => {
       calls.length = 0;
       expect((await fetchWithKeys("/v1/styles/light.json")).status).toBe(200);
       expect((await fetchWithKeys("/v1/styles/dark.json")).status).toBe(200);
+      // A client that joins an empty list
+      expect((await fetchWithKeys("/v1/styles/light.json?layers=&poi=")).status).toBe(200);
       expect(calls).toEqual([]);
     });
 

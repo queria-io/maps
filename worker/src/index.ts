@@ -117,8 +117,8 @@ const TILE_SESSION = "desktop-tiles";
 const keylessBaseStyle = (url: URL, request: Request): boolean =>
   MAPS_STYLE_PATH.test(url.pathname) &&
   keyOf(request) === null &&
-  onlyBaseLayers(url.searchParams.get("layers") ?? BASE_LAYERS[0]) &&
-  !url.searchParams.has("poi");
+  onlyBaseLayers(url.searchParams.get("layers") ?? "") &&
+  !url.searchParams.get("poi");
 /** Routes whose content varies by query. Keep the query in the cache key */
 const QUERY_PATHS = new Set(["/v1/embed", "/v1/static"]);
 /** Static images are reused for the same URL for 30 days */
