@@ -1,5 +1,5 @@
 // The shops and facilities of the poi layer: a click opens a card with the details from places.queria.io
-import { places, type Place as ClientPlace } from "@queria-io/client/places";
+import { places, type Place } from "@queria-io/client/places";
 import type { MapLayerMouseEvent } from "maplibre-gl";
 import type { Map } from "./map.js";
 import { InfoWindow } from "./marker.js";
@@ -12,8 +12,6 @@ export const POI_GROUPS = ["food", "grocery", "retail", "medical", "care", "educ
 export type PoiGroup = (typeof POI_GROUPS)[number];
 
 export const isPoiGroup = (name: string): name is PoiGroup => (POI_GROUPS as readonly string[]).includes(name);
-
-type Place = Omit<ClientPlace, "photos"> & { photos: ClientPlace["photos"] | null };
 
 export type PoiOptions = {
   /**
