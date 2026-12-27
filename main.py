@@ -429,6 +429,31 @@ def datasets_of(tables) -> list[str]:
     return list(dict.fromkeys(table.split(".")[0] for table in tables))
 
 
+def pin(datasets) -> None:
+    """Copy the current catalogs of the source datasets to data/inputs, so that every job of a run reads the same versions.
+
+    A catalog lists its data files by URL, and the files of earlier versions stay published.
+    """
+    inputs = DATA / "inputs"
+    shutil.rmtree(inputs, ignore_errors=True)
+    inputs.mkdir(parents=True)
+    versions = {}
+    for dataset in sorted(datasets):
+        req = urllib.request.Request(f"{QUERIA}/{dataset}/metadata.db", headers={"User-Agent": "maps-build"})
+        with urllib.request.urlopen(req) as res, open(inputs / f"{dataset}.db", "wb") as out:
+            shutil.copyfileobj(res, out)
+            versions[dataset] = res.headers.get("Last-Modified")
+    logger.info("source datasets: %s", versions)
+    (inputs / "versions.json").write_text(json.dumps(versions))
+
+
+def attach(con: duckdb.DuckDBPyConnection, dataset: str) -> None:
+    """Attach a source dataset: the version pinned in data/inputs, or the current one when nothing is pinned"""
+    pinned = DATA / "inputs" / f"{dataset}.db"
+    catalog = pinned if pinned.is_file() else f"{QUERIA}/{dataset}/metadata.db"
+    con.sql(f"ATTACH 'ducklake:{catalog}' AS {dataset} (READ_ONLY)")
+
+
 def run(*args: str, cwd: Path | None = None) -> None:
     subprocess.run(args, check=True, cwd=cwd)
 
@@ -464,8 +489,8 @@ def basemap() -> tuple[Path, dict]:
 def boundaries() -> tuple[Path, dict]:
     con = duckdb.connect()
     con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
-    con.sql(f"ATTACH 'ducklake:{QUERIA}/nlftp/metadata.db' AS nlftp (READ_ONLY)")
-    con.sql(f"ATTACH 'ducklake:{QUERIA}/e_stat/metadata.db' AS e_stat (READ_ONLY)")
+    attach(con, "nlftp")
+    attach(con, "e_stat")
     layers = []
     for layer, table, key, minzoom, maxzoom in BOUNDARIES:
         logger.info("boundaries: %s", table)
@@ -505,7 +530,7 @@ def overlay(name: str, tables: list[str], sql: str, minzoom: int, maxzoom: int, 
         con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
         datasets = datasets_of(tables)
         for dataset in datasets:
-            con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
+            attach(con, dataset)
         logger.info("%s: %s", name, ", ".join(tables))
         lines, out = DATA / f"{name}.geojsonl", DATA / f"{name}.pmtiles"
         con.sql(f"COPY ({sql}) TO '{lines}' (FORMAT GDAL, DRIVER 'GeoJSONSeq')")
@@ -526,7 +551,7 @@ def dataset_tileset(name: str, dataset: str, schema: str, minzoom: int, maxzoom:
     def make() -> tuple[Path, dict]:
         con = duckdb.connect()
         con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
-        con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
+        attach(con, dataset)
         con.sql("SET geometry_always_xy = true")
         files, types = {}, {}
         for layer, spec in tables.items():
@@ -590,7 +615,7 @@ def geocoder_coverage() -> tuple[Path, dict]:
     con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
     datasets = datasets_of(COVERAGE_TABLES)
     for dataset in datasets:
-        con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
+        attach(con, dataset)
     con.sql("SET geometry_always_xy = true")
     parts = []
     for layer, minzoom, maxzoom, args, sql in COVERAGE_LAYERS:
@@ -622,7 +647,7 @@ def municipal_parcel() -> tuple[Path, dict]:
     """Make the tileset of the parcel maps published by municipalities, at the same zoom and detail as the parcel tileset"""
     con = duckdb.connect()
     con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
-    con.sql(f"ATTACH 'ducklake:{QUERIA}/municipal_chiban/metadata.db' AS municipal_chiban (READ_ONLY)")
+    attach(con, "municipal_chiban")
     con.sql("SET geometry_always_xy = true")
     fgb, out = DATA / "municipal_parcel.fgb", DATA / "municipal_parcel.pmtiles"
     logger.info("municipal_parcel: %s", MUNICIPAL_PARCEL_TABLE)
@@ -717,7 +742,7 @@ def building_population() -> tuple[Path, dict]:
     """Make the tileset of the estimated residents of each building"""
     con = duckdb.connect(config={"temp_directory": str(DATA / "spill")})
     con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
-    con.sql(f"ATTACH 'ducklake:{QUERIA}/population_estimates/metadata.db' AS population_estimates (READ_ONLY)")
+    attach(con, "population_estimates")
     logger.info("building_population: %s", BUILDING_POPULATION_TABLE)
     out = DATA / "building_population.pmtiles"
     building_population_archive(
@@ -853,7 +878,7 @@ def open_sections(con: duckdb.DuckDBPyConnection, datasets: tuple[str, ...]) -> 
     con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
     con.sql("SET geometry_always_xy = true")
     for dataset in datasets:
-        con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
+        attach(con, dataset)
 
 
 def build_section(
@@ -1056,7 +1081,7 @@ def whole_digests(names) -> dict[str, str]:
     with duckdb.connect() as con:
         con.sql("INSTALL ducklake; INSTALL httpfs")
         for dataset in datasets_of(table for name in names for table in WHOLE[name][1]):
-            con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
+            attach(con, dataset)
         return {
             name: digest([
                 name, latest_protomaps() if name == "basemap" else None,
@@ -1154,6 +1179,11 @@ def collect(job, directory):
     return result["rows"]
 
 
+def collect_inputs(directory: Path) -> None:
+    shutil.rmtree(DATA / "inputs", ignore_errors=True)
+    shutil.copytree(directory, DATA / "inputs")
+
+
 def download(key, token, read):
     """Read the artifact maps-<key> of this run"""
     with TemporaryDirectory(dir=DATA) as work:
@@ -1205,6 +1235,10 @@ def main() -> None:
     names = only or set(known)
     selected, whole = names & DATASETS.keys(), names & WHOLE.keys()
     prebuilt = remote or args.assemble
+    if remote:
+        download("inputs", token, collect_inputs)
+    elif not args.assemble:
+        pin({d for name in selected for d in DATASETS[name]} | set(datasets_of(t for name in whole for t in WHOLE[name][1])))
     if args.plan:
         rows, previous = published(selected)
         if not args.force:

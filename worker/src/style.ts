@@ -127,8 +127,12 @@ export type LayerName = BaseLayer | Overlay;
 const LAYER_NAMES: readonly string[] = [...BASE_LAYERS, ...OVERLAYS];
 const isBaseLayer = (name: string): name is BaseLayer => Object.hasOwn(BASE_PARTS, name);
 const isOverlay = (name: LayerName): name is Overlay => !isBaseLayer(name);
-/** Whether the layers value names only parts of the basemap */
-export const onlyBaseLayers = (value: string): boolean => value.split(",").every(isBaseLayer);
+/** Whether the layers value names only parts of the basemap, or nothing */
+export const onlyBaseLayers = (value: string): boolean =>
+  value
+    .split(",")
+    .filter((n) => n !== "")
+    .every(isBaseLayer);
 
 /** Width of a road by its vehicles in 24 hours. Thinner when zoomed out, where roads are close together */
 const ROAD_WIDTH: ExpressionSpecification = [

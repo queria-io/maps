@@ -28,7 +28,8 @@ export type EmbedOptions = {
  */
 export const position = (text: string | null): [number, number] | null => {
   if (!text) return null;
-  const [lat, lng] = text.split(",").map(Number);
+  // An empty part is not 0: Number("") would be
+  const [lat, lng] = text.split(",").map((part) => (part.trim() === "" ? NaN : Number(part)));
   return Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lng) <= 180 && Math.abs(lat) <= 90
     ? [lng, lat]
     : null;

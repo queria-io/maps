@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StyleSpecification } from "maplibre-gl";
-import { isPublicLayer, keepAdded, styleUrl } from "./map.js";
+import { isPublicLayer, keepAdded, spriteTheme, styleUrl } from "./map.js";
 import { fromLngLat, lngLat } from "./position.js";
 
 describe("styleUrl", () => {
@@ -16,6 +16,18 @@ describe("styleUrl", () => {
   it("keeps a style of your own as it is, without the key", () => {
     expect(styleUrl("https://example.com/style.json", "qa_x")).toBe("https://example.com/style.json");
     expect(styleUrl("/styles/mine.json", "qa_x")).toBe("/styles/mine.json");
+  });
+});
+
+describe("spriteTheme", () => {
+  const sprites = (theme: string) => [
+    { id: "default", url: `https://maps.queria.io/v1/sprites/${theme}` },
+    { id: "poi", url: "https://maps.queria.io/v1/sprites/poi" },
+  ];
+
+  it("reads the theme from one sprite and from a list with the icons of places", () => {
+    expect(["light", "dark"].map((t) => spriteTheme(`https://maps.queria.io/v1/sprites/${t}`))).toEqual(["light", "dark"]);
+    expect(["light", "dark"].map((t) => spriteTheme(sprites(t)))).toEqual(["light", "dark"]);
   });
 });
 
