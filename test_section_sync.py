@@ -173,6 +173,7 @@ class SectionSyncTest(unittest.TestCase):
         self.enterContext(patch.object(main, "WHOLE", {"zoning": (make, (table,)), "poi": (make, (table,))}))
         self.enterContext(patch.object(main, "whole_digests", side_effect=digests))
         self.enterContext(patch.object(main, "run"))
+        self.enterContext(patch.object(main, "pin"))
         self.enterContext(patch.object(
             main, "published", side_effect=lambda only: ([r for r in published if r["name"] not in only], [])
         ))
@@ -202,6 +203,33 @@ class SectionSyncTest(unittest.TestCase):
         self.assertEqual(command("zoning", "--plan", "--force")["count"], "1")
         self.con.sql(f"UPDATE {table} SET file = 'changed'")
         self.assertEqual(command("zoning", "--plan")["count"], "1")
+
+    def test_pinned_inputs(self):
+        """A dataset updated after planning keeps the rows and the digest of the planned version."""
+        root = main.DATA / "published"
+        (root / "places").mkdir(parents=True)
+        catalog = f"ducklake:{root}/places/metadata.db"
+        options = f"DATA_PATH '{root}/places/tables/', DATA_INLINING_ROW_LIMIT 0"
+
+        def publish(sql):
+            with duckdb.connect() as con:
+                con.sql(f"ATTACH '{catalog}' AS places ({options})")
+                con.sql(sql)
+
+        def read():
+            with duckdb.connect() as con:
+                main.attach(con, "places")
+                return con.sql("SELECT name FROM places.main.poi").fetchall(), main.table_files(con, "places.main.poi")
+
+        self.enterContext(patch.object(main, "QUERIA", root.as_uri()))
+        publish("CREATE TABLE places.main.poi AS SELECT 'old' AS name")
+        main.pin({"places"})
+        planned = read()
+        self.assertEqual(planned[0], [("old",)])
+        publish("UPDATE places.main.poi SET name = 'new'")
+        self.assertEqual(read(), planned)
+        main.pin({"places"})
+        self.assertEqual(read()[0], [("new",)])
 
     def test_tables_read(self):
         """The tables listed for the change check are the ones the SQL reads."""
