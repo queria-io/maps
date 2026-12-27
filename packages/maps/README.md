@@ -92,3 +92,7 @@ map.addControl(
 ## 出典
 
 地図は © OpenStreetMap contributors（ODbL）、駅と公共施設は Queria Places、境界は国土数値情報（国土交通省）と e-Stat（総務省統計局）、航空写真は地理院タイル。重ねる公的データは都市計画決定GISデータ・不動産情報ライブラリ（国土交通省）、国勢調査（総務省統計局）、ハザードマップポータルサイト。地図の右下に出る。
+
+## ライセンス
+
+[MIT](LICENSE)。

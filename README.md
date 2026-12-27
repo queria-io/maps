@@ -23,3 +23,8 @@ maps.queria.io の地図のスタイル・タイルと、それを使うライ�
 `tilesets.tilesets.input_digest` は、元の表のファイルと作成条件を表す SHA-256 です。公開中の値と一致するタイルセットは作り直しません。元の表が同じ行のまま書き直された場合も、ファイルが変わるので作り直します。`basemap` は Protomaps のビルドの日付で判定するので、毎月作り直します。
 
 `tilesets.tileset_sections.input_digest` は、区画ごとの入力と作成条件を表す SHA-256 です。公開中の値と一致する区画は、同じアセットを使います。筆は重なる市区町村のコードと、そのコードを含み得る入力ファイルを使って判定します。建物は入力表全体のファイルを使います。対象から外れた区画と、作成時にタイルができなかった区画は一覧に含めません。
+
+## ライセンス
+
+- `packages/maps/`（npm の `@queria-io/maps`）: [MIT](packages/maps/LICENSE)
+- それ以外: [FSL-1.1-MIT](LICENSE.md)
