@@ -34,10 +34,10 @@ MAPS_TILESETS=parcel uv run python main.py --assemble /path/to/artifacts
 uv run python -m unittest test_section_sync
 ```
 
-- `--plan` は公開中のタイルセット・区画と入力を比較して matrix を出力します。`--force` を付けると全部が対象です。区画あたりの所要時間を筆45分、建物11分と見積もり、合計300分以内に分けます。
+- `--plan` は公開中のタイルセット・区画と入力を比較して matrix を出力します。`--force` を付けると全部が対象です。区画あたりの所要時間を筆45分、建物11分と見積もり、合計300分以内に分けます。読むデータセットの `metadata.db` を `data/inputs/` に保存し、同じ実行のほかのジョブはこのバージョンを読みます。
 - `--tileset` は区画に分けないタイルセットを 1 つ作ります。`data/result.json`・`data/assets/`・`data/extents.csv`（`boundaries` だけ）を `maps-<名前>/` に保存します。
 - タイルセットが読む表は `OVERLAYS`・`DATASET_TILESETS`・`BOUNDARIES`・`COVERAGE_TABLES` に書きます。更新の判定に使うので、SQL が読む表をすべて挙げます。
-- `--sections` には計画の1ジョブ分の `sections` を渡します。`--key` に計画の `key` を渡すと入力を検査します。`data/result.json` と `data/assets/` をジョブごとに `maps-<key>/` に保存します。
+- `--sections` には計画の1ジョブ分の `sections` を渡します。`--key` に計画の `key` を渡すと入力を検査します。`data/inputs/` があればそのバージョンを、無ければ公開中のものを読みます。`data/result.json` と `data/assets/` をジョブごとに `maps-<key>/` に保存します。
 - `--assemble` は計画と同じ `MAPS_TILESETS` と `--force` の設定で実行します。各 `maps-<key>/` を置いた親ディレクトリを渡すと、アセットを `data/assets/` に移し、本体と一覧を作ります。dbt と公開処理は実行しません。
 - 計画と集約は DuckLake の現行ファイル、削除ファイル、列定義、インライン変更を読みます。筆のコード列に統計がないファイルは全区画に含めます。日付やパスを固定できない作業用ディレクトリは要約に含めません。
-- Actions では区画の artifact を3日間保存します。共有ワークフローが `SYNC_MODE` で計画のハッシュを受け取り、同じ実行の artifact を順に取得して集約し、dbt と fdl を実行します。失敗時は保存期間内に失敗ジョブを再実行できます。入力が変わった場合と保存期間が過ぎた場合は計画から実行します。
+- Actions では区画の artifact を3日間保存します。共有ワークフローが `SYNC_MODE` で計画のハッシュを受け取り、同じ実行の artifact を順に取得して集約し、dbt と fdl を実行します。入力のデータセットのバージョンも artifact（`maps-inputs`）に固定するので、実行中にデータセットが更新されても止まりません。失敗時は保存期間内に失敗ジョブを再実行できます。新しい入力で作る場合と保存期間が過ぎた場合は計画から実行します。

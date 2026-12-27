@@ -41,6 +41,14 @@ jobs:
         run: |
           source scripts/install-tools.sh
           uv run --frozen --python 3.13 python main.py --plan ${{ inputs.force && '--force' || '' }}
+      # The catalogs of the source datasets. The other jobs read these versions even if a dataset is updated meanwhile
+      - uses: actions/upload-artifact@v7
+        with:
+          name: maps-inputs
+          path: data/inputs/
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
 
   sections:
     needs: plan
@@ -55,6 +63,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: maps-inputs
+          path: data/inputs
       - name: Build tiles
         env:
           MAPS_TILESETS: ${{ matrix.name }}
