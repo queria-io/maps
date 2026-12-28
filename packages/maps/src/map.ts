@@ -6,7 +6,7 @@ import { addMapLayers, geometriesBounds, legendElement, linkCss, type AreaLevel,
 import { type Palette } from "./palette.js";
 import { lngLat, type Position } from "./position.js";
 import { findIsochrone, findRoute, type Isochrone, type Route, type TravelMode } from "./services.js";
-import { watchPoi, type PoiGroup, type PoiOptions } from "./poi.js";
+import { PoiPanel, watchPoi, type PoiGroup, type PoiOptions } from "./poi.js";
 import { addAreaLayers, featuresAtPixel, type MapFeatures } from "./features.js";
 import { watchClick, type ClickAction } from "./click.js";
 
@@ -52,7 +52,7 @@ export type PublicLayer = (typeof PUBLIC_LAYERS)[number];
 export const isPublicLayer = (name: string): name is PublicLayer => (PUBLIC_LAYERS as readonly string[]).includes(name);
 
 export type MapOptions = {
-  /** An API key (qa_…). Without one the map works within the limits for anonymous use. */
+  /** An API key (qa_…). Without one only the base map and what you draw on it work: public layers, search, the cards of places, routes and isochrones need a key. */
   key?: string;
   center?: Position;
   zoom?: number;
@@ -140,6 +140,12 @@ export const keepAdded = (previous: StyleSpecification | undefined, next: StyleS
   };
 };
 
+/** Light or dark, by the sprite of a style of maps.queria.io: its URL, or in a list the URL of the default one */
+export const spriteTheme = (sprite: StyleSpecification["sprite"]): "light" | "dark" => {
+  const url = Array.isArray(sprite) ? sprite.find((s) => s.id === "default")?.url : sprite;
+  return url?.endsWith("light") ? "light" : "dark";
+};
+
 /** [west, south, east, north] of a geometry, or null when it has no positions */
 const boundsOf = (geometry: GeoJSON.Geometry): [number, number, number, number] | null => geometriesBounds([geometry]);
 
@@ -177,8 +183,10 @@ export class Map {
     this.maplibre.once("style.load", () => (this.#base = baseOf(this.maplibre.getStyle())));
     prefersDark().addEventListener("change", this.#followDevice);
     if (controls) this.maplibre.addControl(new maplibregl.NavigationControl({ showCompass: false }));
-    watchPoi(this, poi);
-    if (click) watchClick(this, click, poi.onError);
+    // One panel for the cards of places and of the ground: they open at the same corner
+    const panel = poi.card === "panel" || typeof click === "string" ? new PoiPanel(this.maplibre.getContainer()) : null;
+    watchPoi(this, poi, panel);
+    if (click) watchClick(this, click, panel, poi.onError);
     this.#loaded = this.maplibre.loaded() ? Promise.resolve() : new Promise((resolve) => this.maplibre.once("load", () => resolve()));
   }
 
@@ -294,7 +302,7 @@ export class Map {
       added.remove();
       throw new Error(error);
     }
-    const theme = this.maplibre.getStyle().sprite?.toString().endsWith("light") ? "light" : "dark";
+    const theme = spriteTheme(this.maplibre.getStyle().sprite);
     const box = legend ? legendElement(added.layers, theme, { corner: "bottom-left" }) : null;
     // The legend is a control at the bottom left: legends of several calls stack, and stay clear of a search box at the top left
     const control: IControl | null = box && {

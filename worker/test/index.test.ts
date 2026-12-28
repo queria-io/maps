@@ -274,8 +274,12 @@ describe("Tiles of dataset assets", () => {
   });
 
   it("returns a tile of the current asset at a URL without the sha256, cached briefly", async () => {
-    for (const ext of ["mvt", "pbf"]) {
-      const response = await fetchMaps(`/v1/tiles/nlftp_boundary/1/1/0.${ext}`);
+    for (const path of [
+      "nlftp_boundary/1/1/0.mvt",
+      "nlftp_boundary/1/1/0.pbf",
+      "basemap/1/1/0.mvt",
+    ]) {
+      const response = await fetchMaps(`/v1/tiles/${path}`);
       expect(response.status).toBe(200);
       expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
       expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
@@ -571,7 +575,7 @@ describe("Tiles of dataset assets", () => {
     expect(await response.text()).not.toContain("</script><b>");
   });
 
-  it.each(["style=other", "zoom=30", "center=abc", "marker=1"])(
+  it.each(["style=other", "zoom=30", "center=abc", "marker=1", "center=35.681,", "marker=,"])(
     "unreadable embed argument %s is 400",
     async (query) => {
       const response = await fetchMaps(`/v1/embed?${query}`);
@@ -640,6 +644,8 @@ describe("Tiles of dataset assets", () => {
       calls.length = 0;
       expect((await fetchWithKeys("/v1/styles/light.json")).status).toBe(200);
       expect((await fetchWithKeys("/v1/styles/dark.json")).status).toBe(200);
+      // A client that joins an empty list
+      expect((await fetchWithKeys("/v1/styles/light.json?layers=&poi=")).status).toBe(200);
       expect(calls).toEqual([]);
     });
 
@@ -684,10 +690,12 @@ describe("Tiles of dataset assets", () => {
         (await fetchRecorded("/v1/arcgis/did/VectorTileServer/tile/1/0/1.pbf?key=qa_bad")).status,
       ).toBe(401);
       expect((await fetchRecorded("/v1/arcgis/did/VectorTileServer?key=qa_ok")).status).toBe(200);
+      expect((await fetchRecorded("/v1/tiles/basemap/1/1/0.mvt?key=qa_bad")).status).toBe(401);
       expect(seen).toEqual([
         { key: "qa_ok", session: "desktop-tiles" },
         { key: "qa_bad", session: "desktop-tiles" },
         { key: "qa_ok", session: undefined },
+        { key: "qa_bad", session: "desktop-tiles" },
       ]);
     });
 
@@ -700,11 +708,15 @@ describe("Tiles of dataset assets", () => {
     });
   });
 
-  it.each(["size=5000x10", "zoom=30", "markers=abc", "", "scale=3&center=35,139"])(
-    "unreadable static image argument %s is 400",
-    async (query) => {
-      const response = await fetchMaps(`/v1/static?${query}`);
-      expect(response.status).toBe(400);
-    },
-  );
+  it.each([
+    "size=5000x10",
+    "zoom=30",
+    "markers=abc",
+    "",
+    "scale=3&center=35,139",
+    "center=35.681,",
+  ])("unreadable static image argument %s is 400", async (query) => {
+    const response = await fetchMaps(`/v1/static?${query}`);
+    expect(response.status).toBe(400);
+  });
 });

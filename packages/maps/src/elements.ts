@@ -2,7 +2,7 @@
 //
 //   <script type="module" src="https://cdn.jsdelivr.net/npm/@queria-io/maps/dist/queria-maps.js"></script>
 //   <queria-map center="35.681,139.767" zoom="14" search>
-//     <queria-marker position="139.767,35.681" title="東京駅">東京駅の丸の内口</queria-marker>
+//     <queria-marker position="35.681,139.767" title="東京駅">東京駅の丸の内口</queria-marker>
 //   </queria-map>
 //
 // Attributes of queria-map: key, center ("latitude,longitude"), zoom, map-style (light, dark, photo, auto; changing it
@@ -32,13 +32,20 @@ export const nearViewport = (element: Element, rootMargin = "400px"): Promise<vo
     observer.observe(element);
   });
 
-/** "latitude,longitude" */
+/** "latitude,longitude". One that cannot be read, such as a longitude first (past 90), is reported and left out */
 const position = (text: string | null): Position | undefined => {
-  const [latitude, longitude] = (text ?? "").split(",").map(Number);
-  return Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : undefined;
+  if (!text) return undefined;
+  // An empty part is not 0: Number("") would be
+  const [latitude, longitude] = text.split(",").map((part) => (part.trim() === "" ? Number.NaN : Number(part)));
+  if (Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180) return { latitude, longitude };
+  console.warn(`queria-map: "${text}" is not "latitude,longitude"`);
+  return undefined;
 };
 
-export class QueriaMapElement extends HTMLElement {
+/** A server that renders a page has no HTMLElement: the package loads there too, for its Map and functions */
+const ElementBase = globalThis.HTMLElement ?? class {};
+
+export class QueriaMapElement extends ElementBase {
   static observedAttributes = ["map-style"];
   map?: Map;
   #container?: HTMLElement;
@@ -84,7 +91,7 @@ export class QueriaMapElement extends HTMLElement {
   }
 }
 
-export class QueriaMarkerElement extends HTMLElement {
+export class QueriaMarkerElement extends ElementBase {
   marker?: Marker;
 
   connectedCallback(): void {

@@ -23,17 +23,30 @@ description:
     Source: © OpenStreetMap contributors (ODbL 1.0, Protomaps daily build), National Land Numerical Information (administrative areas, disaster zones, public facilities, school districts, densely inhabited districts, projected population, land use), e-Stat (boundaries of census small areas), "City Planning Decision GIS Data" (Ministry of Land, Infrastructure, Transport and Tourism; zoning and other city planning), "Real Estate Information Library" (Ministry of Land, Infrastructure, Transport and Tourism), "Population Census" (Statistics Bureau of Japan, 2020), numbers of stores and facilities (Queria poi), stations and public buildings (Queria places), "Designated Emergency Evacuation Site and Shelter Data" (Geospatial Information Authority of Japan), and parcel maps (each municipality; `source_url` of each feature gives its source). Processed by Queria.
     This service uses the API function of the Real Estate Information Library of the Ministry of Land, Infrastructure, Transport and Tourism, but the timeliness, accuracy, and completeness of the provided information are not guaranteed.
 topics:
-  - 地図
-  - GIS
-  - ベクトルタイル
-  - PMTiles
-  - 行政区域
-  - 用途地域
-  - 地価
-  - メッシュ
-  - 店舗
-  - 防災
-  - OpenStreetMap
+  ja:
+    - 地図
+    - GIS
+    - ベクトルタイル
+    - PMTiles
+    - 行政区域
+    - 用途地域
+    - 地価
+    - メッシュ
+    - 店舗
+    - 防災
+    - OpenStreetMap
+  en:
+    - maps
+    - GIS
+    - vector tiles
+    - PMTiles
+    - administrative boundaries
+    - zoning districts
+    - land prices
+    - grid squares
+    - stores
+    - disaster prevention
+    - OpenStreetMap
 language: ja
 licenses:
   - ODbL-1.0
@@ -101,6 +114,8 @@ spatial_coverage: [JP]
 update_frequency: monthly
 schemas:
   - name: tilesets
-    title: タイルセット
+    title:
+      ja: タイルセット
+      en: Tilesets
 
 synonyms: [背景地図, ベースマップ, 境界タイル, 用途地域, 地価, 250m メッシュ, vector tiles, basemap]

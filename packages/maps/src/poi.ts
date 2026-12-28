@@ -1,5 +1,5 @@
 // The shops and facilities of the poi layer: a click opens a card with the details from places.queria.io
-import { places, type Place as ClientPlace } from "@queria-io/client/places";
+import { places, type Place } from "@queria-io/client/places";
 import type { MapLayerMouseEvent } from "maplibre-gl";
 import type { Map } from "./map.js";
 import { InfoWindow } from "./marker.js";
@@ -12,8 +12,6 @@ export const POI_GROUPS = ["food", "grocery", "retail", "medical", "care", "educ
 export type PoiGroup = (typeof POI_GROUPS)[number];
 
 export const isPoiGroup = (name: string): name is PoiGroup => (POI_GROUPS as readonly string[]).includes(name);
-
-type Place = Omit<ClientPlace, "photos"> & { photos: ClientPlace["photos"] | null };
 
 export type PoiOptions = {
   /**
@@ -91,6 +89,7 @@ const NARROW = 600;
 export class PoiPanel {
   readonly element: HTMLElement;
   private readonly body: HTMLElement;
+  private last = 0;
 
   constructor(container: HTMLElement) {
     this.element = el("div", "position:absolute;z-index:3;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.25);overflow:auto;display:none;box-sizing:border-box;padding:14px 16px");
@@ -101,6 +100,14 @@ export class PoiPanel {
     this.body = el("div", "");
     this.element.append(close, this.body);
     container.append(this.element);
+  }
+
+  /** Begin showing what was clicked: opens its content until another click begins. An earlier, slower answer is dropped */
+  begin(): (content: HTMLElement) => void {
+    const click = ++this.last;
+    return (content) => {
+      if (click === this.last) this.open(content);
+    };
   }
 
   open(content: HTMLElement): this {
@@ -122,13 +129,12 @@ export class PoiPanel {
   }
 }
 
-/** Make the places of the map clickable: the stations and public buildings of the basemap and the poi layer */
-export const watchPoi = (map: Map, { card = true, render = placeCard, onClick, onError }: PoiOptions = {}): void => {
+/** Make the places of the map clickable: the stations and public buildings of the basemap and the poi layer. `card: "panel"` opens in `panel` */
+export const watchPoi = (map: Map, { card = true, render = placeCard, onClick, onError }: PoiOptions, panel: PoiPanel | null): void => {
   const api = places({ key: map.key, api: PLACES_ORIGIN });
   const m = map.maplibre;
   // The icons and their names are one layer. Layers the style does not have are left out by MapLibre
   const layers = [...PLACE_LAYERS];
-  const panel = card === "panel" ? new PoiPanel(m.getContainer()) : null;
   // Only the last click's details are shown and passed on: an earlier, slower answer is dropped
   let last = 0;
   m.on("mouseenter", layers, () => (m.getCanvas().style.cursor = "pointer"));
@@ -140,12 +146,14 @@ export const watchPoi = (map: Map, { card = true, render = placeCard, onClick, o
     if (typeof id !== "string" || typeof name !== "string") return;
     const click = ++last;
     const first = render({ name });
-    const info = panel ? panel.open(first) : card ? new InfoWindow({ content: first, position: fromLngLat(e.lngLat), offset: 8 }).open(map) : null;
+    const show = card === "panel" ? panel?.begin() : undefined;
+    show?.(first);
+    const info = card && card !== "panel" ? new InfoWindow({ content: first, position: fromLngLat(e.lngLat), offset: 8 }).open(map) : null;
     placeDetails(api, id, onClick !== undefined || render !== placeCard).then(
       ({ place }) => {
         if (click !== last) return;
-        if (info instanceof PoiPanel) info.open(render(place));
-        else info?.setContent(render(place));
+        show?.(render(place));
+        info?.setContent(render(place));
         onClick?.(place);
       },
       (error: unknown) => (onError ? onError(error) : console.warn("poi: the details could not be read", error)),

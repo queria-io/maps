@@ -113,6 +113,9 @@ export class SearchBox implements IControl {
   }
 
   #choose(place: Place): void {
+    // A search still waiting or running would open the list again over the place chosen
+    clearTimeout(this.#timer);
+    this.#pending?.abort();
     this.#map.maplibre.flyTo({ center: [place.longitude, place.latitude], zoom: this.#options.zoom ?? 16 });
     if (this.#options.marker !== false) {
       this.#marker?.remove();
