@@ -695,8 +695,10 @@ def building_population_archive(con: duckdb.DuckDBPyConnection, source: str, out
     for low, high, cells in BUILDING_POPULATION_GRIDS:
         for zoom in range(low, high + 1):
             side, step, steps = 2**zoom * cells, 4096 // cells, BUILDING_POPULATION_STEPS
-            # The brightness of a cell: the log of its residents over the median cell of the zoom
-            level = "least({top}, floor({steps} * ln(1 + p{y} / middle) / ln(1 + high / middle)))::INTEGER AS y{y}"
+            # The brightness of a cell: the log of its residents over the median cell of the zoom.
+            # least() skips NULL, so a cell without a building in the year is kept NULL here
+            level = """CASE WHEN p{y} IS NOT NULL THEN
+                least({top}, floor({steps} * ln(1 + p{y} / middle) / ln(1 + high / middle)))::INTEGER END AS y{y}"""
             tiles[zoom] = building_population_tiles(con, "density", f"""
                 WITH cells AS (
                     SELECT floor(mx * {side})::INTEGER AS cx, floor(my * {side})::INTEGER AS cy,
