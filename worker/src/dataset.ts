@@ -1,6 +1,6 @@
-// Home of the tilesets. Reads tilesets.tilesets (name and asset sha256) of the version that
-// refs/heads/main of Queria's maps dataset points to, and reads PMTiles from assets by HTTP Range.
-// When the tiles are rebuilt and main advances, it points to the new tileset without a deploy
+// Home of the tilesets. Reads tilesets.tilesets (name and asset sha256) of the latest version
+// of Queria's maps dataset, and reads PMTiles from assets by HTTP Range.
+// When a new version is published, it points to the new tileset without a deploy
 import {
   follow,
   type HttpOptions,
@@ -15,11 +15,6 @@ import { cachedStore, type RangeCache } from "./api/dataset";
 
 export const TILES_TABLE = "tilesets.tilesets";
 export const EXTENTS_TABLE = "tilesets.extents";
-/** Versions published before the rename hold the same tables under these names */
-const OLD_NAMES: Record<string, string> = {
-  [TILES_TABLE]: "main.tiles",
-  [EXTENTS_TABLE]: "main.extents",
-};
 
 /** [west, south, east, north] of a prefecture or municipality, by its code */
 export type Extents = Record<string, [number, number, number, number]>;
@@ -54,12 +49,9 @@ export type { RangeCache };
 
 type Version = Parameters<typeof tableFiles>[0];
 
-const filesOf = (version: Version, table: string) =>
-  tableFiles(version, table) ?? tableFiles(version, OLD_NAMES[table]);
-
 /** Read rows of tilesets.tilesets */
 const readTilesets = async (store: Store, version: Version) => {
-  const files = filesOf(version, TILES_TABLE);
+  const files = tableFiles(version, TILES_TABLE);
   if (!files) throw new Error(`${TILES_TABLE} is missing`);
   const rows = await Promise.all(
     files.map(async (f) =>
@@ -73,7 +65,7 @@ const readTilesets = async (store: Store, version: Version) => {
 
 /** Read tilesets.extents into an index by code */
 const readExtents = async (store: Store, version: Version): Promise<Extents> => {
-  const files = filesOf(version, EXTENTS_TABLE);
+  const files = tableFiles(version, EXTENTS_TABLE);
   if (!files) throw new Error(`${EXTENTS_TABLE} is missing`);
   type Row = { code: string; west: number; south: number; east: number; north: number };
   const rows = await Promise.all(
@@ -87,8 +79,8 @@ const readExtents = async (store: Store, version: Version): Promise<Extents> => 
 };
 
 /**
- * Make a function that returns what `read` makes from the version main points to. Only finished reads are
- * remembered per version (Worker requests can only share completed reads), and refs are reread with waitUntil
+ * Make a function that returns what `read` makes from the latest version. Only finished reads are
+ * remembered per version (Worker requests can only share completed reads), and the version list is reread with waitUntil
  */
 const latestOf = <T>(store: Store, read: (store: Store, version: Version) => Promise<T>) => {
   const followed = follow(store, (v) => read(store, v));
@@ -96,14 +88,14 @@ const latestOf = <T>(store: Store, read: (store: Store, version: Version) => Pro
     (await followed(waitUntil)).value;
 };
 
-/** The dataset's main tilesets */
+/** The dataset's latest tilesets */
 export const tilesetsOf = (store: Store) => latestOf(store, readTilesets);
 
-/** The dataset's main extents */
+/** The dataset's latest extents */
 export const extentsOf = (store: Store) => latestOf(store, readExtents);
 
 /**
- * The dataset's readers. Refs, version files and tables go through the colo's cache, so a cold isolate does
+ * The dataset's readers. The version list, manifests and tables go through the colo's cache, so a cold isolate does
  * not wait for one round trip after another. Assets are read from `store` itself: assetSource keeps their
  * ranges in the same cache, and going through both would store them twice
  */

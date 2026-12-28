@@ -8,25 +8,25 @@ import tilesets from "./fixture-tilesets.parquet";
 const VERSION = "01a2a7cb-b16d-7c09-b116-bf63421c36b1";
 const DATA_FILE = "tables/tilesets/tilesets.parquet";
 const TEXTS: Record<string, string> = {
-  "refs/heads/main": VERSION,
-  "fdl.json": JSON.stringify({ fdl: "0.1", id: "test", data_dir: "tables/" }),
-  [`versions/${VERSION}/version.json`]: JSON.stringify({
-    fdl: "0.1",
-    id: VERSION,
-    seq: 1,
-    parents: [],
-    created_at: "2026-12-24T00:00:00Z",
+  "datapackage.json": JSON.stringify({
+    resources: [{ path: `commits/${VERSION}.json`, "fdl:version": "1.0.0", "fdl:commit": VERSION }],
   }),
-  [`versions/${VERSION}/tables.json`]: JSON.stringify({
-    tables: {
-      "tilesets.tilesets": {
-        files: [{ path: "tilesets/tilesets.parquet", rows: 1, bytes: tilesets.byteLength }],
-        columns: [
-          { id: 1, name: "name", type: "varchar", nullable: true },
-          { id: 2, name: "sha256", type: "varchar", nullable: true },
-        ],
+  [`commits/${VERSION}.json`]: JSON.stringify({
+    $schema: "https://fdl.queria.io/profiles/2/datapackage.json",
+    "fdl:commit": VERSION,
+    created: "2026-12-24T00:00:00Z",
+    resources: [
+      {
+        name: "tilesets.tilesets",
+        "fdl:files": [{ path: DATA_FILE, rows: 1, bytes: tilesets.byteLength }],
+        schema: {
+          fields: [
+            { name: "name", "fdl:id": 1, "fdl:type": "varchar" },
+            { name: "sha256", "fdl:id": 2, "fdl:type": "varchar" },
+          ],
+        },
       },
-    },
+    ],
   }),
 };
 
