@@ -51,8 +51,9 @@ class BuildingPopulationTest(unittest.TestCase):
     def test_year_without_an_estimate_has_no_attribute(self):
         only = tiles([building(50)])
         both = tiles([building(50), building(50, year=2025)])
-        self.assertTrue(all(b"y2020" in tile for tile in only.values()))
-        self.assertNotEqual(only, both)
+        # The tags of a feature (field 2, packed): key 0 only, then keys 0 and 1
+        self.assertTrue(all(b"\x12\x02\x00\x00" in tile for tile in only.values()))
+        self.assertTrue(all(b"\x12\x04\x00\x00\x01\x00" in tile for tile in both.values()))
 
 
 if __name__ == "__main__":
