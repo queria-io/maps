@@ -20,7 +20,7 @@ export type KeyCheck = {
 };
 
 export type KeyCheckResult =
-  | { ok: true; tier: string; usedRatio?: number | null }
+  | { ok: true; tier: string; accountId?: string; usedRatio?: number | null }
   | {
       ok: false;
       status: 400 | 401 | 403 | 429;
@@ -41,6 +41,7 @@ export type KeyCheckResult =
 /** RPC of queria-api-keys */
 export interface KeyService {
   check(input: KeyCheck): Promise<KeyCheckResult>;
+  recordDataUsage?(event: { accountId: string; channel: "api"; bytes: number }): Promise<void>;
 }
 
 /**
@@ -79,3 +80,65 @@ export const withoutKey = (url: URL): URL => {
   copy.searchParams.delete("key");
   return copy;
 };
+
+/** Count the response body once, after checking the caller and handling revalidation. */
+export function measureUsage(
+  response: Response,
+  accountId: string | undefined,
+  keys: KeyService | undefined,
+  ctx: ExecutionContext,
+): Response {
+  if (
+    !accountId ||
+    !keys ||
+    !response.body ||
+    (response.status !== 200 && response.status !== 206)
+  ) {
+    return response;
+  }
+  const reader = response.body.getReader();
+  let bytes = 0;
+  let finished = false;
+  const finish = () => {
+    if (finished || !bytes) return;
+    finished = true;
+    const send = async () => {
+      try {
+        await keys.recordDataUsage?.({ accountId, channel: "api", bytes });
+      } catch {
+        // Metering must never interrupt delivery.
+      }
+    };
+    ctx.waitUntil(send());
+  };
+  const body = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          const part = await reader.read();
+          if (part.done) {
+            finish();
+            controller.close();
+          } else {
+            controller.enqueue(part.value);
+            bytes += part.value.byteLength;
+          }
+        } catch (error) {
+          finish();
+          controller.error(error);
+        }
+      },
+      cancel(reason) {
+        finish();
+        return reader.cancel(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  // Workers strips Content-Length from streams unless their size is known.
+  const length = response.headers.get("Content-Length");
+  return new Response(
+    length === null ? body : body.pipeThrough(new FixedLengthStream(Number(length))),
+    response,
+  );
+}

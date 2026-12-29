@@ -44,7 +44,7 @@ import { vectorTileServer } from "./arcgis";
 import { POI_SPRITE } from "./poi-sprite";
 import { EMBED_LANGUAGE, embedHtml, embedOptions, type EmbedPlace } from "./embed";
 import { errorBody } from "./api/errors";
-import { checkKey, keyOf, type KeyService } from "./api/keys";
+import { checkKey, keyOf, measureUsage, type KeyService } from "./api/keys";
 import { renderPng, staticHtml, staticOptions } from "./static";
 import type { BrowserWorker } from "@cloudflare/puppeteer";
 
@@ -741,6 +741,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     // Count map loads even on cache hit. Check before the cache
     // Every host that serves /v1/ (maps.queria.io and stg's maps.stg.queria.io) checks the key
     const tileKeyed = keyedTile(url.pathname);
+    let accountId: string | undefined;
     if ((COUNTED_PATH.test(url.pathname) && !keylessBaseStyle(url, request)) || tileKeyed) {
       let checked;
       try {
@@ -766,7 +767,12 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
               };
         return errorJson(checked.status, checked.code, checked.message, wait);
       }
+      accountId = checked.accountId;
     }
+    const head = request.method === "HEAD";
+    const deliver = (response: Response) =>
+      notModified(request, response) ??
+      (head ? response : measureUsage(response, accountId, env.KEYS, ctx));
     // The key does not affect the response, so remove it from the key
     url.searchParams.delete("key");
     // For styles only layers affects the response
@@ -778,8 +784,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     } else if (!QUERY_PATHS.has(url.pathname)) url.search = "";
     const cacheKey = new Request(url, { method: "GET" });
     const cached = await caches.default.match(cacheKey);
-    if (cached) return notModified(request, cached) ?? cached;
-    const head = request.method === "HEAD";
+    if (cached) return deliver(cached);
     // maps.queria.io serves only under /v1/. assets.queria.io routes are received at assets.queria.io
     const response = pathname.startsWith("/v1/")
       ? ((await serveMaps(
@@ -803,7 +808,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     ) {
       ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
     }
-    return notModified(request, response) ?? response;
+    return deliver(response);
   },
 });
 

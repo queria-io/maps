@@ -1,7 +1,8 @@
-import { createExecutionContext } from "cloudflare:test";
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { measureUsage } from "../src/api/keys";
 import worker, { makeHandler } from "../src/index";
 import { OVERLAYS, TILESETS } from "../src/layers";
 import { NotFoundError } from "@queria-io/fdl";
@@ -604,6 +605,69 @@ describe("Tiles of dataset assets", () => {
         { ...env, KEYS: keys },
         createExecutionContext(),
       );
+
+    it("uses each verified account on a fresh map and on cache hits", async () => {
+      const events: unknown[] = [];
+      const url = "https://maps.queria.io/v1/embed?zoom=11";
+      const read = async (accountId?: string, method = "GET", path = url) => {
+        const ctx = createExecutionContext();
+        const response = await handler.fetch(
+          new Request(path, { method }),
+          {
+            ...env,
+            KEYS: {
+              check: async () => ({ ok: true, tier: "free", accountId }),
+              recordDataUsage: async (event) => {
+                events.push(event);
+              },
+            },
+          },
+          ctx,
+        );
+        const body = await response.arrayBuffer();
+        await waitOnExecutionContext(ctx);
+        return { status: response.status, bytes: body.byteLength };
+      };
+      const first = await read("first");
+      expect(first.status).toBe(200);
+      expect(first.bytes).toBeGreaterThan(0);
+      const cached = await caches.default.match(url);
+      expect(cached?.status).toBe(200);
+      await cached?.body?.cancel();
+      expect(await read("second")).toEqual(first);
+      await read();
+      await read("second", "HEAD");
+      expect((await read("second", "GET", url + "&style=other")).status).toBe(400);
+      expect(events).toEqual([
+        { accountId: "first", channel: "api", bytes: first.bytes },
+        { accountId: "second", channel: "api", bytes: first.bytes },
+      ]);
+    });
+
+    it("preserves range responses even when recording fails and ignores 304", async () => {
+      const events: unknown[] = [];
+      const ctx = createExecutionContext();
+      const service = {
+        ...keys,
+        recordDataUsage: async (event: unknown) => {
+          events.push(event);
+          throw new Error("unavailable");
+        },
+      };
+      const partial = new Response("地図", {
+        status: 206,
+        headers: { "Content-Length": "6", "Content-Range": "bytes 0-5/12" },
+      });
+      const response = measureUsage(partial, "member", service, ctx);
+      expect(response.status).toBe(206);
+      expect(response.headers.get("Content-Length")).toBe("6");
+      expect(response.headers.get("Content-Range")).toBe("bytes 0-5/12");
+      expect(await response.text()).toBe("地図");
+      const unchanged = new Response(null, { status: 304 });
+      expect(measureUsage(unchanged, "member", service, ctx)).toBe(unchanged);
+      await waitOnExecutionContext(ctx);
+      expect(events).toEqual([{ accountId: "member", channel: "api", bytes: 6 }]);
+    });
 
     it("counts style loads, and an invalid key is 401", async () => {
       calls.length = 0;
