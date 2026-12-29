@@ -1,4 +1,5 @@
-$schema: https://tabledoc.queria.io/schemas/table/v1.json
+$schema: https://fdl.queria.io/schemas/table/v1.json
+table: tilesets.tileset_sections
 title:
   ja: タイルセットの区画
   en: Tileset sections
