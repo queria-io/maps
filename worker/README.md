@@ -49,7 +49,7 @@ R2 に置いた日付入りの PMTiles のタイルは `/v1/tiles/{basemap,bound
 
 ## レイヤーを足す
 
-1. `main.py` の `DATASET_TILESETS` に、タイルにする表と列を書く。属性の説明を `models/tilesets/mart/tilesets.tabledoc.yml` に足す
+1. `main.py` の `DATASET_TILESETS` に、タイルにする表と列を書く。属性の説明を `models/tilesets/mart/tilesets.fdl.yml` に足す
 2. `worker/src/layers.ts` に、表の名前・色・凡例・説明・収録範囲・使い分け・見本の場所を書く
 
 スタイル・凡例・ArcGIS のサービス・`/v1/layers.json` は `layers.ts` から作る。タイルを公開してから Worker をデプロイする。先に Worker を出すと、タイルの無いレイヤーを描こうとする。
