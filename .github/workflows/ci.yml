@@ -48,3 +48,11 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+  basemap-lite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv run --frozen --python 3.13 python -m unittest test_basemap_build
+      - run: uv run --frozen --python 3.13 python -m unittest discover -s scripts -p 'test_basemap_lite.py'

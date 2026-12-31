@@ -39,6 +39,7 @@ import {
   type StyleTileset,
   type Theme,
 } from "./style";
+import { mcpPointStyle } from "./mcp-style";
 import { LAYERS, layerList, OVERLAYS, type TilesetFacts } from "./layers";
 import { vectorTileServer } from "./arcgis";
 import { POI_SPRITE } from "./poi-sprite";
@@ -80,18 +81,18 @@ const MAX_ZOOM = 22;
 const MAPS_TILE_PATH = /^\/v1\/tiles\/(basemap|boundaries)\/(.+)$/;
 // Tiles of dataset assets, addressed by the PMTiles sha256
 const ASSET_TILE_PATH =
-  /^\/v1\/tiles\/([a-z0-9_]+)\/([0-9a-f]{64})\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.mvt$/;
-const TILESET_PATH = /^\/v1\/tilesets\/([a-z0-9_]+)\.json$/;
+  /^\/v1\/tiles\/([a-z0-9_-]+)\/([0-9a-f]{64})\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.mvt$/;
+const TILESET_PATH = /^\/v1\/tilesets\/([a-z0-9_-]+)\.json$/;
 // Tiles of the current main asset, without the sha256: a fixed URL for desktop GIS (QGIS). The content changes
 // when the tileset is rebuilt, so it is cached briefly
 const LATEST_TILE_PATH =
-  /^\/v1\/tiles\/([a-z0-9_]+)\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.(?:mvt|pbf)$/;
+  /^\/v1\/tiles\/([a-z0-9_-]+)\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.(?:mvt|pbf)$/;
 // An overlay as an ArcGIS vector tile service: the description, its tiles (z/y/x) and its style
 const ARCGIS_PATH =
   /^\/v1\/arcgis\/([a-z0-9_]+)\/VectorTileServer(?:\/(?:tile\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.pbf|(resources\/styles(?:\/root\.json)?)))?\/?$/;
 const ARCGIS_TILE_PATH = /^\/v1\/arcgis\/[a-z0-9_]+\/VectorTileServer\/tile\//;
 const MAPS_STYLE_PATH =
-  /^\/v1\/styles\/(light|dark|photo|minimal-light|minimal-dark|minimal-photo)\.json$/;
+  /^\/v1\/styles\/(mcp-light|mcp-dark|light|dark|photo|minimal-light|minimal-dark|minimal-photo)\.json$/;
 const MAPS_FILE_PATH = /^\/v1\/(fonts|sprites)\/(.+)$/;
 // Styles are replaced when merged to main, so cache them briefly. Fonts and sprites change only when
 // the @protomaps/basemaps version is raised
@@ -100,7 +101,7 @@ const FILE_CACHE = "public, max-age=86400";
 const MAPS_HOST = "maps.queria.io";
 /** Routes that check and count the key: one map load (style, TileJSON, embed). Tiles, fonts and sprites are not counted */
 const COUNTED_PATH =
-  /^\/v1\/(styles\/[a-z-]+\.json|tilesets\/[a-z0-9_]+\.json|arcgis\/[a-z0-9_]+\/VectorTileServer\/?|embed|static)$/;
+  /^\/v1\/(styles\/[a-z-]+\.json|tilesets\/[a-z0-9_-]+\.json|arcgis\/[a-z0-9_]+\/VectorTileServer\/?|embed|static)$/;
 /**
  * Tiles at fixed URLs (for QGIS and ArcGIS) need a key, as nothing else in those apps reads a style or TileJSON.
  * They are counted as one session: a run of tiles counts as one map load
@@ -525,7 +526,7 @@ function errorJson(
  * List overlay public data in layers. 400 for an unknown name
  */
 async function serveStyle(
-  theme: Theme,
+  theme: Theme | "mcp-light" | "mcp-dark",
   search: URLSearchParams,
   source: Datasource,
   waitUntil: (p: Promise<unknown>) => void,
@@ -534,16 +535,26 @@ async function serveStyle(
   if (typeof overlays === "string") return errorJson(400, "invalid_request", overlays);
   const poiGroups = parsePoiGroups(search.get("poi"));
   if (typeof poiGroups === "string") return errorJson(400, "invalid_request", poiGroups);
+  const points = theme === "mcp-light" || theme === "mcp-dark";
+  if (points && (overlays.length > 0 || poiGroups.length > 0)) {
+    return errorJson(400, "invalid_request", "MCP point styles do not support overlays");
+  }
   try {
+    const tilesets = await source.tilesets(waitUntil);
+    const lite = tilesets.get("basemap-lite");
     const style = mapStyle(
-      theme,
-      await styleTilesets(source, await source.tilesets(waitUntil)),
+      theme === "mcp-light" ? "light" : theme === "mcp-dark" ? "dark" : theme,
+      // Point styles have no overlays. Skip the metadata reads for sectioned tilesets.
+      points ? tilesets : await styleTilesets(source, tilesets),
       overlays,
       poiGroups,
     );
-    return new Response(JSON.stringify(style), {
-      headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
-    });
+    return new Response(
+      JSON.stringify(points ? mcpPointStyle(style, lite && tileTemplate(lite)) : style),
+      {
+        headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
+      },
+    );
   } catch (e) {
     console.error(`style: ${theme}`, e);
     return errorResponse(500);
@@ -602,7 +613,8 @@ async function serveMaps(
   if (pathname === "/v1/embed") return serveEmbed(search, request, env, head, source(), waitUntil);
   if (pathname === "/v1/static") return serveStatic(search, env, source(), waitUntil);
   const style = MAPS_STYLE_PATH.exec(pathname);
-  if (style) return serveStyle(style[1] as Theme, search, source(), waitUntil);
+  if (style)
+    return serveStyle(style[1] as Theme | "mcp-light" | "mcp-dark", search, source(), waitUntil);
   const file = MAPS_FILE_PATH.exec(pathname);
   if (file) {
     let rest: string;
