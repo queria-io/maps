@@ -15,7 +15,7 @@
   "dependencies": {
     "@cloudflare/puppeteer": "^2.0.1",
     "@protomaps/basemaps": "5.7.2",
-    "@queria-io/fdl-files": "github:queria-io/fdl-js#5926db57abdeb45b41abc7a643d7369fe8b58d9b&path:/packages/files",
+    "@queria-io/fdl-files": "github:queria-io/fdl-js#6ca48e753c28718ca4e9fb50f44d0ea71e04c801&path:/packages/files",
     "pmtiles": "^4.5.0"
   },
   "devDependencies": {
