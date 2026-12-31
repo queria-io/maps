@@ -1,3 +1,4 @@
+import iceberg from "./iceberg.json";
 import { describe, expect, it } from "vitest";
 
 import { assetSource, type RangeCache } from "../src/api/dataset";
@@ -77,4 +78,29 @@ describe("openDataset", () => {
     await assetSource(source.store, "a".repeat(64), source.cache).getBytes(0, 4);
     expect(cache.kept.size).toBe(1);
   });
+});
+
+// FDL bcc0182. Only the requested table's objects are present.
+// The second row ("old") was removed with a deletion vector.
+it("reads a pinned Iceberg tileset and omits deleted rows", async () => {
+  const files = new Map(
+    Object.entries(iceberg).map(([key, value]) => [
+      key,
+      Uint8Array.from(atob(value), (c) => c.charCodeAt(0)).buffer,
+    ]),
+  );
+  const tilesets = await openDataset(
+    "queria/maps",
+    {
+      text: async (key) => (files.has(key) ? new TextDecoder().decode(files.get(key)) : null),
+      size: async (key) => files.get(key)?.byteLength ?? null,
+      range: async (key, offset, length) => {
+        const file = files.get(key);
+        if (!file) throw new Error(key);
+        return file.slice(offset, offset + length);
+      },
+    },
+    memoryCache(),
+  ).tilesets();
+  expect(tilesets).toEqual(new Map([["basemap", { name: "basemap", sha256: "a".repeat(64) }]]));
 });

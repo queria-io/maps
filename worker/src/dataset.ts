@@ -10,7 +10,7 @@ import {
   readRows,
   type Store,
   tableFiles,
-} from "@queria-io/fdl";
+} from "@queria-io/fdl-files";
 import { cachedStore, type RangeCache } from "./api/dataset";
 
 export const TILES_TABLE = "tilesets.tilesets";
@@ -82,17 +82,21 @@ const readExtents = async (store: Store, version: Version): Promise<Extents> => 
  * Make a function that returns what `read` makes from the latest version. Only finished reads are
  * remembered per version (Worker requests can only share completed reads), and the version list is reread with waitUntil
  */
-const latestOf = <T>(store: Store, read: (store: Store, version: Version) => Promise<T>) => {
-  const followed = follow(store, (v) => read(store, v));
+const latestOf = <T>(
+  store: Store,
+  table: string,
+  read: (store: Store, version: Version) => Promise<T>,
+) => {
+  const followed = follow(store, (v) => read(store, v), "latest", [table]);
   return async (waitUntil?: (p: Promise<unknown>) => void): Promise<T> =>
     (await followed(waitUntil)).value;
 };
 
 /** The dataset's latest tilesets */
-export const tilesetsOf = (store: Store) => latestOf(store, readTilesets);
+export const tilesetsOf = (store: Store) => latestOf(store, TILES_TABLE, readTilesets);
 
 /** The dataset's latest extents */
-export const extentsOf = (store: Store) => latestOf(store, readExtents);
+export const extentsOf = (store: Store) => latestOf(store, EXTENTS_TABLE, readExtents);
 
 /**
  * The dataset's readers. The version list, manifests and tables go through the colo's cache, so a cold isolate does

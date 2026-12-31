@@ -15,7 +15,7 @@
   "dependencies": {
     "@cloudflare/puppeteer": "^2.0.1",
     "@protomaps/basemaps": "5.7.2",
-    "@queria-io/fdl": "^0.35.0",
+    "@queria-io/fdl-files": "github:queria-io/fdl-js#5926db57abdeb45b41abc7a643d7369fe8b58d9b&path:/packages/files",
     "pmtiles": "^4.5.0"
   },
   "devDependencies": {
@@ -31,5 +31,10 @@
     "vitest": "^4.1.0",
     "wrangler": "^4.163.0"
   },
-  "packageManager": "pnpm@10.17.1"
+  "packageManager": "pnpm@10.17.1",
+  "pnpm": {
+    "patchedDependencies": {
+      "hyparquet-compressors@1.1.6": "patches/hyparquet-compressors@1.1.6.patch"
+    }
+  }
 }

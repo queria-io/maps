@@ -1,6 +1,6 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { NotFoundError } from "@queria-io/fdl";
+import { NotFoundError } from "@queria-io/fdl-files";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { tileSection } from "../src/dataset";
