@@ -15,7 +15,10 @@
   "dependencies": {
     "@cloudflare/puppeteer": "^2.0.1",
     "@protomaps/basemaps": "5.7.2",
-    "@queria-io/fdl-files": "github:queria-io/fdl-js#b2f291fa18f61d5a624dfcd2745e4bf780774d04&path:/packages/files",
+    "@queria-io/fdl": "0.37.0",
+    "fzstd": "0.1.1",
+    "hyparquet": "1.35.4",
+    "icebird": "0.10.10",
     "pmtiles": "^4.5.0"
   },
   "devDependencies": {

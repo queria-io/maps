@@ -28,7 +28,7 @@ import {
   type Extents,
 } from "./dataset";
 import { assetArchive, assetMetadata, forgetAsset, tileExtent } from "./asset-tilesets";
-import type { Store } from "@queria-io/fdl-files";
+import type { Store } from "./snapshot";
 import {
   mapStyle,
   BASE_LAYERS,
