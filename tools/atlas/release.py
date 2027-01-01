@@ -140,6 +140,49 @@ def switch(expected, tag, target):
     return state, newtag
 
 
+def prune(state, tag):
+    """Called only after a successful build under the workflow concurrency lock."""
+    if not state.get("previous"):
+        return
+    pairs = (state["active"], state["previous"])
+    if not tag or len(set(pairs)) != 2:
+        raise RuntimeError("ambiguous retention roots")
+    keep = set(pairs)
+    pattern = re.escape(ROOT) + r"[0-9]+-[0-9]+/"
+    for key in pairs:
+        if not re.fullmatch(pattern + r"pair[.]json", key):
+            raise RuntimeError("invalid retained manifest")
+        # A migrated generation may reference an existing file outside its directory.
+        verify_pair(key)
+        pair, _ = read(key)
+        keep.update(pair[kind]["key"] for kind in ("world", "detail"))
+
+    def check_pointer():
+        if current() != (state, tag):
+            raise RuntimeError("selection changed during retention")
+
+    check_pointer()
+    pages = (
+        client()
+        .get_paginator("list_objects_v2")
+        .paginate(Bucket=os.environ["ATLAS_BUCKET"], Prefix=ROOT)
+    )
+    managed = re.compile(pattern + r"(?:world[.]pmtiles|detail[.]pmtiles|pair[.]json)")
+    pending = [
+        entry
+        for page in pages
+        for entry in page.get("Contents", [])
+        if managed.fullmatch(entry["Key"]) and entry["Key"] not in keep
+    ]
+    # Retire manifests first. A retry after interruption also finds orphaned files.
+    for entry in sorted(
+        pending, key=lambda item: not item["Key"].endswith("/pair.json")
+    ):
+        check_pointer()
+        client().delete_object(**obj(entry["Key"]), IfMatch=entry["ETag"])
+    print("retired objects", len(pending), flush=True)
+
+
 def publish(pair, exercise):
     key = generation() + "pair.json"
     put(key, pair)
@@ -154,9 +197,10 @@ def publish(pair, exercise):
     if exercise:
         restored, tag = switch(new, tag, new["previous"])
         assert restored["active"] == old["active"]
-        again, _ = switch(restored, tag, restored["previous"])
+        again, tag = switch(restored, tag, restored["previous"])
         assert again == new
         print("rollback and reselect passed")
+    prune(new, tag)
 
 
 def finish():
@@ -182,11 +226,15 @@ def finish():
     )
 
 
+def rollback():
+    old, tag = current()
+    if not old["previous"]:
+        raise ValueError("no previous generation")
+    switch(old, tag, old["previous"])
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "rollback":
-        old, tag = current()
-        if not old["previous"]:
-            raise ValueError("no previous generation")
-        switch(old, tag, old["previous"])
+        rollback()
     else:
         finish()

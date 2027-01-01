@@ -29,7 +29,15 @@ Actions の Atlas private から Run workflow で実行する。day は UTC の 
 
 読み手は preview/atlas/current.json の active が示す pair.json を一度読み、両方のキーをその組から取得する。ファイル名や最終更新時刻から最新版を推定しない。ポインタの更新には ETag の一致を要求する。切り替え後にも読み戻す。通信障害などで切り替え結果が不明なら、再実行前に active と previous を確認する。
 
-世代は自動削除しない。保管量は成功した世代ごとに増える。失敗時は完了済みオブジェクトが残ることがある。整理時は参照先と復旧先を保護し、進行中のジョブと読み手がないことを確認する。
+## 2世代の保持
+
+更新の検査と切り替えが完了したら、active と previous の組を再検査し、両世代の pair.json と、そこから参照するすべてのファイルを残す。ファイルを別世代と共有している場合も参照が残る限り保護する。ロールバックで順序が逆になっても保護する対象は同じ。ロールバック後に更新したときは、その時点の active が次の復旧先になる。
+
+削除するのは preview/atlas/ の下にある数値の実行IDと試行番号からなるディレクトリ内の world.pmtiles、detail.pmtiles、pair.json に限る。外部から取り込んだ別の場所の原典やファイルは消さない。古い世代を参照する読み手は、再取得時に current.json を読み直す。
+
+- 生成や検査に失敗したとき、復旧先がまだないとき、手動の rollback では削除しない。exercise は新世代を再選択した後に整理する。
+- 同時書き込みを避けるため、更新と復旧は必ず同じ Actions の concurrency グループで実行する。削除ごとに参照先と ETag を照合し、変更があれば中断する。
+- 削除中のエラーでは更新済みの参照先を維持し、ジョブは失敗として報告する。中断した世代の保存済みファイルは次の更新成功時に再び整理する。未確定の分割アップロードはこの対象に含まない。
 
 ## テスト
 
@@ -38,4 +46,10 @@ Python 3.13 の仮想環境でこのディレクトリから実行する。単�
 ```sh
 python -m pip install --only-binary=:all: --require-hashes -r requirements.txt
 python -m unittest discover
+```
+
+R2での試験には専用バケットに限定したS3認証と ATLAS_BUCKET、ATLAS_ENDPOINT を設定し、生成済みの世界版と国内詳細を指定する。実タイルの一部を抜き出し、retention-test/ の下に試験ごとに固有の領域を作る。生成中断、ハッシュ不一致、復旧、世代削除を試し、最後にこの試験領域だけを空にする。
+
+```sh
+python exercise_retention.py world-medium.pmtiles domestic-detail.pmtiles
 ```

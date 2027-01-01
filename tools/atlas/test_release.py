@@ -32,6 +32,7 @@ class PairTest(unittest.TestCase):
         with (
             patch.object(release, "verify_pair", return_value="20260101"),
             patch.object(release, "generation", return_value="gen/"),
+            patch.object(release, "prune") as prune,
             patch.object(release, "current", return_value=(old, "v1")),
             patch.object(release, "put"),
             patch.object(
@@ -39,6 +40,31 @@ class PairTest(unittest.TestCase):
             ) as switch,
         ):
             release.publish({"date": "20260102"}, True)
+        prune.assert_called_once_with(new, "v4")
         self.assertEqual(
             [c.args[2] for c in switch.call_args_list], ["gen/pair.json", "old", "new"]
         )
+
+    def test_failed_check_does_not_prune(self):
+        with (
+            patch.object(release, "generation", return_value="gen/"),
+            patch.object(release, "verify_pair", side_effect=OSError),
+            patch.object(release, "put"),
+            patch.object(release, "prune") as prune,
+            patch.object(release, "switch") as switch,
+            self.assertRaises(OSError),
+        ):
+            release.publish({}, False)
+        switch.assert_not_called()
+        prune.assert_not_called()
+
+    def test_rollback_does_not_prune(self):
+        state = {"active": "new", "previous": "old"}
+        with (
+            patch.object(release, "current", return_value=(state, "v2")),
+            patch.object(release, "switch") as switch,
+            patch.object(release, "prune") as prune,
+        ):
+            release.rollback()
+        switch.assert_called_once_with(state, "v2", "old")
+        prune.assert_not_called()
