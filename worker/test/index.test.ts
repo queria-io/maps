@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import worker, { makeHandler } from "../src/index";
 import { OVERLAYS, TILESETS } from "../src/layers";
-import { NotFoundError } from "@queria-io/fdl";
+import { NotFoundError } from "../src/snapshot";
 
 // Only z0-1 cut from the production map (`pmtiles extract … --maxzoom=1`).
 // Tiles have content at only two places: 0/0/0 and 1/1/0 (which includes Japan)

@@ -6,11 +6,10 @@ import {
   type HttpOptions,
   httpStore,
   NotFoundError,
-  openParquet,
-  readRows,
+  tileRows,
   type Store,
-  tableFiles,
-} from "@queria-io/fdl";
+  type Version,
+} from "./snapshot";
 import { cachedStore, type RangeCache } from "./api/dataset";
 
 export const TILES_TABLE = "tilesets.tilesets";
@@ -47,43 +46,28 @@ export const storeOf = (dataset: string, options: HttpOptions): Store =>
 
 export type { RangeCache };
 
-type Version = Parameters<typeof tableFiles>[0];
-
-/** Read rows of tilesets.tilesets */
 const readTilesets = async (store: Store, version: Version) => {
-  const files = tableFiles(version, TILES_TABLE);
-  if (!files) throw new Error(`${TILES_TABLE} is missing`);
-  const rows = await Promise.all(
-    files.map(async (f) =>
-      readRows<Tileset>(await openParquet(store, f), {
-        columns: ["name", "sha256", "source_date"],
-      }),
-    ),
+  const rows = await tileRows<Tileset>(store, version, TILES_TABLE);
+  return new Map(
+    rows.map(({ name, sha256, source_date }) => [name, { name, sha256, source_date }]),
   );
-  return new Map(rows.flat().map((tileset) => [tileset.name, tileset]));
 };
-
-/** Read tilesets.extents into an index by code */
 const readExtents = async (store: Store, version: Version): Promise<Extents> => {
-  const files = tableFiles(version, EXTENTS_TABLE);
-  if (!files) throw new Error(`${EXTENTS_TABLE} is missing`);
-  type Row = { code: string; west: number; south: number; east: number; north: number };
-  const rows = await Promise.all(
-    files.map(async (f) =>
-      readRows<Row>(await openParquet(store, f), {
-        columns: ["code", "west", "south", "east", "north"],
-      }),
-    ),
-  );
-  return Object.fromEntries(rows.flat().map((r) => [r.code, [r.west, r.south, r.east, r.north]]));
+  const rows = await tileRows<{
+    code: string;
+    west: number;
+    south: number;
+    east: number;
+    north: number;
+  }>(store, version, EXTENTS_TABLE);
+  return Object.fromEntries(rows.map((r) => [r.code, [r.west, r.south, r.east, r.north]]));
 };
-
 /**
  * Make a function that returns what `read` makes from the latest version. Only finished reads are
  * remembered per version (Worker requests can only share completed reads), and the version list is reread with waitUntil
  */
 const latestOf = <T>(store: Store, read: (store: Store, version: Version) => Promise<T>) => {
-  const followed = follow(store, (v) => read(store, v));
+  const followed = follow(store, (v) => read(store, v), "latest");
   return async (waitUntil?: (p: Promise<unknown>) => void): Promise<T> =>
     (await followed(waitUntil)).value;
 };
