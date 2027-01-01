@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  hyparquet-compressors@1.1.6:
+    hash: f355428e5f292e942bf3bfe5036c74a33fefd73a8e9f7d078fa21201de59a6e1
+    path: patches/hyparquet-compressors@1.1.6.patch
+
 importers:
 
   .:
@@ -15,8 +20,17 @@ importers:
         specifier: 5.7.2
         version: 5.7.2
       '@queria-io/fdl':
-        specifier: ^0.35.0
-        version: 0.35.0
+        specifier: 0.37.0
+        version: 0.37.0
+      fzstd:
+        specifier: 0.1.1
+        version: 0.1.1
+      hyparquet:
+        specifier: 1.35.4
+        version: 1.35.4
+      icebird:
+        specifier: 0.10.10
+        version: 0.10.10
       pmtiles:
         specifier: ^4.5.0
         version: 4.5.0
@@ -738,8 +752,8 @@ packages:
     resolution: {integrity: sha512-K1Yk6bWdULulYg+R2QRVXx4NzJZan5YQhpejEG0c1/sXruJrfPIPZuakpf3jwAgVmjIRVQwAv+yRafDeN0aaUQ==}
     hasBin: true
 
-  '@queria-io/fdl@0.35.0':
-    resolution: {integrity: sha512-/NenddRiU9OPlVQmj9eMygD3mW4KvsCXpKZMaeNasi97nBkERiUtH8Zle6Gt4OPVAS274HAorune3D9HDg8E9Q==}
+  '@queria-io/fdl@0.37.0':
+    resolution: {integrity: sha512-bH6ogZWOsgdXYAgu6BjMoawCVOhENkiQSn8gzHqNZgIi5njgRsWxu7gb+pcA5O5B0XtpHNiTLptPUOW88uhGyw==}
     engines: {node: '>=20'}
 
   '@resvg/resvg-js-android-arm-eabi@2.6.2':
@@ -1149,8 +1163,25 @@ packages:
   humanize-ms@1.2.1:
     resolution: {integrity: sha512-Fl70vYtsAFb/C06PTS9dZBo7ihau+Tu/DNCk/OyHhea07S+aeMWpFFkUaXRa8fI+ScZbEI8dfSxwY7gxZ9SAVQ==}
 
-  hyparquet@1.32.0:
-    resolution: {integrity: sha512-SpkvdfgQjcdCJA+MTzo0WSreLLy/aLRYs3xetk1SsuFvq8vF+J/97OaRnZhf+p5Nx3J27i9FhSC0bJ5eQZG/7Q==}
+  hyparquet-compressors@1.1.6:
+    resolution: {integrity: sha512-gaqXrnv/8D2G+uq1RGFZnHZLZUiZEh9RwYMbcQUwJdvkY/e2xRojyABGR+In++MP5TQTze+TTinGqyDGIHIg/g==}
+
+  hyparquet-writer@0.18.13:
+    resolution: {integrity: sha512-brKCsqQuqCtbgkamO3q4foNWzQ12yLbtm8XRePBxoLRtVYXMKeSD88Qbhbv1NE9WGBsdLioseoFe5Ykwp0TatQ==}
+
+  hyparquet@1.35.4:
+    resolution: {integrity: sha512-Nz0S5m7oNLEczDMt53JHbKbyCNdwqo5szGbHgRSvTfN1XSlyDQyFxTbxxuxx1iyrJTqJqP6dfuhmKxUQdWiAdg==}
+
+  hysnappy@1.1.2:
+    resolution: {integrity: sha512-BmOXvB/T+bCUaiMYdr5/hbOuqoNbbtOsTbWO+YduMqgo51RJ7RtacqNnsMnhpo7JMsOr3rQNAbAfe5a8bWY7qQ==}
+
+  icebird@0.10.10:
+    resolution: {integrity: sha512-wfnO2Ebe45ApBlMBiJUhzKmk4fa/R4CizpI1Rs1OzKjgxZJvbQBAFQ/SEMhYV+13Lg40tPHLX6rGsgh9cxO8Bw==}
+    peerDependencies:
+      '@aws-sdk/credential-providers': ^3.0.0
+    peerDependenciesMeta:
+      '@aws-sdk/credential-providers':
+        optional: true
 
   json-stringify-pretty-compact@4.0.0:
     resolution: {integrity: sha512-3CNZ2DnrpByG9Nqj6Xo8vqbjT4F6N+tb4Gb28ESAZjYZ5yqvmc56J+/kuIwkaAMOyblTQhUW7PxMkUb8Q36N3Q==}
@@ -1383,6 +1414,9 @@ packages:
   source-map-js@1.3.0:
     resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
     engines: {node: '>=6.0.0'}
+
+  squirreling@0.17.17:
+    resolution: {integrity: sha512-7wQ14JBZ98mBI4Bnqll2fKT16Gp6Vb+aqJsYnTt6p9pKPx52lzzTYYKrFbG3rgVGZdCysU8Ds2u9+6AJsMhrQA==}
 
   stackback@0.0.2:
     resolution: {integrity: sha512-1XMJE5fQo1jGH6Y/7ebnwPOBEkIEnT4QF32d5R1+VXdXveM0IBMJt8zfaxX1P3QhVwrYe+576+jkANtSS2mBbw==}
@@ -2028,10 +2062,14 @@ snapshots:
 
   '@protomaps/basemaps@5.7.2': {}
 
-  '@queria-io/fdl@0.35.0':
+  '@queria-io/fdl@0.37.0':
     dependencies:
-      fzstd: 0.1.1
-      hyparquet: 1.32.0
+      hyparquet: 1.35.4
+      hyparquet-compressors: 1.1.6(patch_hash=f355428e5f292e942bf3bfe5036c74a33fefd73a8e9f7d078fa21201de59a6e1)
+      icebird: 0.10.10
+      squirreling: 0.17.17
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-providers'
 
   '@resvg/resvg-js-android-arm-eabi@2.6.2':
     optional: true
@@ -2400,7 +2438,25 @@ snapshots:
     dependencies:
       ms: 2.1.3
 
-  hyparquet@1.32.0: {}
+  hyparquet-compressors@1.1.6(patch_hash=f355428e5f292e942bf3bfe5036c74a33fefd73a8e9f7d078fa21201de59a6e1):
+    dependencies:
+      fzstd: 0.1.1
+      hysnappy: 1.1.2
+
+  hyparquet-writer@0.18.13:
+    dependencies:
+      hyparquet: 1.35.4
+
+  hyparquet@1.35.4: {}
+
+  hysnappy@1.1.2: {}
+
+  icebird@0.10.10:
+    dependencies:
+      hyparquet: 1.35.4
+      hyparquet-compressors: 1.1.6(patch_hash=f355428e5f292e942bf3bfe5036c74a33fefd73a8e9f7d078fa21201de59a6e1)
+      hyparquet-writer: 0.18.13
+      squirreling: 0.17.17
 
   json-stringify-pretty-compact@4.0.0: {}
 
@@ -2646,6 +2702,8 @@ snapshots:
   siginfo@2.0.0: {}
 
   source-map-js@1.3.0: {}
+
+  squirreling@0.17.17: {}
 
   stackback@0.0.2: {}
 

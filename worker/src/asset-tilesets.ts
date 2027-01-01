@@ -1,4 +1,4 @@
-import type { Store } from "@queria-io/fdl";
+import type { Store } from "./snapshot";
 import { PMTiles, ResolvedValueCache } from "pmtiles";
 import type { LayerAreas } from "./layers";
 import { assetSource, type RangeCache } from "./api/dataset";
