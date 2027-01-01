@@ -1,8 +1,5 @@
 name: Atlas private
 on:
-  push:
-    branches: [feat/atlas-monthly-private]
-    paths: ['.github/workflows/atlas-private.yml']
   schedule:
     - cron: '17 1 3 * *'
   workflow_dispatch:
@@ -22,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   atlas:
-    if: github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref == 'refs/heads/feat/atlas-monthly-private')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     environment: atlas-private
@@ -43,8 +40,8 @@ jobs:
       - name: Build and verify private pair
         env:
           GENERATION: ${{ github.run_id }}-${{ github.run_attempt }}
-          MODE: ${{ github.event_name == 'push' && 'exercise' || inputs.mode || 'build' }}
-          SOURCE_DAY: ${{ github.event_name == 'push' && '20261231' || inputs.day }}
+          MODE: ${{ inputs.mode || 'build' }}
+          SOURCE_DAY: ${{ inputs.day }}
           AWS_ACCESS_KEY_ID: ${{ secrets.ATLAS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.ATLAS_SECRET_ACCESS_KEY }}
           ATLAS_ENDPOINT: ${{ secrets.ATLAS_ENDPOINT }}
