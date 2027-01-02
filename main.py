@@ -36,6 +36,7 @@ from tempfile import TemporaryDirectory
 import duckdb
 from dbt.cli.main import dbtRunner
 
+from scripts import basemap_lite
 from section_archive import has_tiles, write_section_archive
 from section_inputs import source_index, table_files
 
@@ -484,6 +485,24 @@ def basemap() -> tuple[Path, dict]:
     logger.info("basemap: %s", url)
     run("pmtiles", "extract", url, str(out), f"--bbox={BBOX}", f"--maxzoom={BASEMAP_MAXZOOM}", "--download-threads=8")
     return out, {"source_date": date(int(day[:4]), int(day[4:6]), int(day[6:])).isoformat(), "source_urls": [url]}
+
+
+def derive_basemap_lite(base: dict) -> dict:
+    """Derive both assets from the same extraction, including for assembled builds."""
+    out = DATA / "basemap-lite.pmtiles"
+    basemap_lite.convert(DATA / "assets" / base["sha256"], out, LITE_ATTRIBUTION)
+    return store("basemap-lite", out, {
+        "source_date": base["source_date"],
+        "source_urls": base["source_urls"],
+        "input_digest": digest([base["sha256"], lite_recipe()]),
+    })
+
+
+LITE_ATTRIBUTION = "© OpenStreetMap contributors (ODbL) · Protomaps · Natural Earth"
+
+
+def lite_recipe() -> list:
+    return [LITE_ATTRIBUTION, inspect.getsource(basemap_lite), inspect.getsource(derive_basemap_lite)]
 
 
 def boundaries() -> tuple[Path, dict]:
@@ -1061,7 +1080,7 @@ WHOLE = {
 def whole_recipe(name: str) -> list:
     """What makes the tiles besides the source tables: the settings, the code and the tool versions"""
     settings = next((x for x in (*OVERLAYS, *DATASET_TILESETS) if x[0] == name), None) or {
-        "basemap": (BBOX, BASEMAP_MAXZOOM),
+        "basemap": (BBOX, BASEMAP_MAXZOOM, lite_recipe()),
         "boundaries": (BOUNDARIES, TIPPECANOE, BOUNDARY_ATTRIBUTION),
         "geocoder_coverage": (COVERAGE_LAYERS, COVERAGE_COUNTS, COVERAGE_ATTRIBUTION, OVERLAY_TIPPECANOE),
         "municipal_parcel": (MUNICIPAL_PARCEL_SQL, PARCEL_TIPPECANOE, MUNICIPAL_PARCEL_ATTRIBUTION),
@@ -1218,6 +1237,9 @@ def main() -> None:
     else:
         only = set(os.environ.get("MAPS_TILESETS", "").split())
     (DATA / "assets").mkdir(parents=True, exist_ok=True)
+    # The two basemaps share one build job and one source date.
+    if "basemap-lite" in only:
+        only = (only - {"basemap-lite"}) | {"basemap"}
     known = WHOLE.keys() | DATASETS.keys()
     if unknown := only - known:
         parser.error(f"Unknown tilesets: {sorted(unknown)}")
@@ -1245,9 +1267,11 @@ def main() -> None:
         rows, previous = published(selected)
         if not args.force:
             current = {row["name"]: row["input_digest"] for row in rows}
+            if "basemap-lite" not in current:
+                current.pop("basemap", None)
             whole = {name for name, value in whole_digests(whole).items() if current.get(name) != value}
     else:
-        rows, previous = published(names)
+        rows, previous = published(names | ({"basemap-lite"} if "basemap" in names else set()))
         if not prebuilt:
             rows.extend(build_whole(name) for name in WHOLE if name in whole)
     cells = candidates() if selected else {}
@@ -1284,6 +1308,9 @@ def main() -> None:
                 download(name, token, lambda path, name=name: collect_whole(name, path))
                 if remote else collect_whole(name, args.assemble / f"maps-{name}")
             )
+    if "basemap" in whole:
+        base = next(row for row in rows if row["name"] == "basemap")
+        rows.append(derive_basemap_lite(base))
     for name in selected:
         built = [r for r in sections if r["name"] == name]
         if built:

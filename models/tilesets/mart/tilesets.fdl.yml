@@ -7,6 +7,7 @@ description:
   ja: |-
     地図のタイルセット（PMTiles）の一覧です。1 タイルセットにつき 1 行です。`building` と `parcel` の本体 PMTiles はズーム 8 の区画別アセットへの索引を持ちます。各区画のファイルは `tilesets.tileset_sections` にあります。
 
+    - `basemap-lite` は `basemap` と同じ日付・範囲の地点図用背景です。水域・河川、行政界、主要地名の3レイヤー（`water`、`boundaries`、`places`）を収録します。陸地はスタイルの背景色で描きます
     - `basemap` は日本の背景地図です。Protomaps の日次ビルドから日本の範囲（東経 122.5〜154.1 度、北緯 20.2〜45.7 度）をズーム 14 まで切り出しています。レイヤーは Protomaps の basemap の形式です
     - `boundaries` は地域コードで塗り分けるための境界です。レイヤーは `prefecture`（ズーム 0〜10、code は都道府県コード 2 桁）、`city`（4〜12、地方公共団体コード 6 桁）、`small_area`（10〜13、小地域の KEY_CODE）で、属性は `code` だけです。塗り分けに使うので、地物は間引いていません
     - `zoning` は用途地域です。レイヤー `zoning`（ズーム 8〜14）で、属性は `type`（用途地域のコード 1〜13）・`name`（用途地域の名前）・`bcr`（建蔽率 %）・`far`（容積率 %）・`city_code` です
@@ -31,6 +32,7 @@ description:
   en: |-
     A list of map tilesets (PMTiles), with one row per tileset. The main `building` and `parcel` PMTiles index their zoom-8 assets. The section files are listed in `tilesets.tileset_sections`.
 
+    - `basemap-lite` covers the same date and extent as `basemap`. It retains water and rivers, administrative boundaries and major place names in `water`, `boundaries` and `places`. Use a land-colored background.
     - `basemap` is the base map of Japan. It is cut from the Protomaps daily build to the extent of Japan (longitude 122.5 to 154.1 degrees east, latitude 20.2 to 45.7 degrees north) up to zoom 14. The layers follow the format of the Protomaps basemap
     - `boundaries` are the boundaries for coloring by area code. The layers are `prefecture` (zoom 0 to 10, code is the 2-digit prefecture code), `city` (4 to 12, 6-digit local government code), and `small_area` (10 to 13, KEY_CODE of the census small area). The only attribute is `code`. Features are not thinned, because the layers are used for coloring
     - `zoning` is zoning districts. Layer `zoning` (zoom 8 to 14), with the attributes `type` (zoning code 1 to 13), `name` (name of the zoning district), `bcr` (building coverage ratio, %), `far` (floor area ratio, %), and `city_code`
@@ -71,7 +73,7 @@ sources:
 columns:
   - name: name
     title: タイルセット名
-    description: basemap・boundaries・zoning・land_price・mesh_250m・poi・landmark・nlftp_hazard・mlit_city_planning・mlit_road・gsi_disaster・liquefaction・station_passengers・nlftp_transit・nlftp_facility・nlftp_education・nlftp_boundary・nlftp_population・nlftp_landuse・geocoder_coverage・municipal_parcel・building_population・building・parcel のどれか
+    description: basemap・basemap-lite・boundaries・zoning・land_price・mesh_250m・poi・landmark・nlftp_hazard・mlit_city_planning・mlit_road・gsi_disaster・liquefaction・station_passengers・nlftp_transit・nlftp_facility・nlftp_education・nlftp_boundary・nlftp_population・nlftp_landuse・geocoder_coverage・municipal_parcel・building_population・building・parcel のどれか
   - name: sha256
     title: ファイル
     description: 本体 PMTiles アセットの SHA-256。区画に分けたタイルセットでは本体が区画の索引を持つ
@@ -82,7 +84,7 @@ columns:
     title: メディアタイプ
   - name: source_date
     title: 元データの日付
-    description: basemap は Protomaps の日次ビルドの日付、ほかは元のデータセットから書き出した日
+    description: basemap と basemap-lite は Protomaps の日次ビルドの日付、ほかは元のデータセットから書き出した日
   - name: source_urls
     title: 出典 URL
     description: 元にしたファイルまたはデータセット

@@ -6,6 +6,8 @@ dependencies = [
     "fdl-cli>=0.19.0",
     "dbt-core>=1.11.2",
     "dbt-duckdb>=1.10.0",
+    "pmtiles==3.8.2",
+    "mapbox-vector-tile==2.3.0",
 ]
 
 [tool.uv]

@@ -28,3 +28,14 @@ maps.queria.io の地図のスタイル・タイルと、それを使うライ�
 
 - `packages/maps/`（npm の `@queria-io/maps`）: [MIT](packages/maps/LICENSE)
 - それ以外: [FSL-1.1-MIT](LICENSE.md)
+
+## 地点図の背景
+
+`basemap` を更新すると、同じアセットから `basemap-lite` も作成します。手動実行で `basemap-lite` を指定した場合も、両方をまとめて更新します。地点図用の背景には水域・河川、行政界、国・地域・自治体の地名を収め、陸地はスタイルの背景色で表します。道路や建物を表示する場合は通常の `basemap` を使ってください。
+
+手元のアーカイブから軽量版だけを作るには次を実行します。公開処理はありません。
+
+```sh
+uv run scripts/basemap_lite.py basemap.pmtiles basemap-lite.pmtiles
+pmtiles verify basemap-lite.pmtiles
+```

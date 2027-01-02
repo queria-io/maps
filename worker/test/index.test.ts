@@ -1,3 +1,4 @@
+import { validateStyleMin, type StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -370,6 +371,84 @@ describe("Tiles of dataset assets", () => {
     expect(style.layers.some((l) => l.type === "fill")).toBe(true);
   });
 
+  it.each(["light", "dark"])("serves the %s point map without icon sprites", async (theme) => {
+    const path = `/v1/styles/mcp-${theme}.json`;
+    const response = await fetchMaps(path);
+    expect(response.status).toBe(200);
+    const style = await response.json<StyleSpecification>();
+    expect(validateStyleMin(style)).toEqual([]);
+    expect(Object.keys(style.sources)).toEqual(["protomaps"]);
+    expect(style.sources.protomaps).toMatchObject({
+      tiles: [`https://maps.queria.io/v1/tiles/basemap/${SHA}/{z}/{x}/{y}.mvt`],
+    });
+    expect(style.layers.some((l) => l.id === "earth")).toBe(true);
+    expect(style.sprite).toBeUndefined();
+    const ids = style.layers.map((layer) => layer.id);
+    expect(ids).toContain("queria-data");
+    expect(ids.indexOf("places_locality")).toBeGreaterThan(ids.indexOf("queria-data"));
+    expect((await fetchMaps(path + "?layers=road")).status).toBe(400);
+  });
+
+  describe("the point map with a lite archive", () => {
+    const original = "c".repeat(64);
+    const liteHandler = makeHandler(() => ({
+      store,
+      tilesets: async () =>
+        new Map([
+          ["basemap", { name: "basemap", sha256: original }],
+          ["basemap-lite", { name: "basemap-lite", sha256: SHA }],
+          ["boundaries", { name: "boundaries", sha256: original }],
+          ["building", { name: "building", sha256: "b".repeat(64) }],
+        ]),
+      extents: async () => ({}),
+    }));
+    const get = (path: string) =>
+      liteHandler.fetch(
+        new Request(`https://maps.stg.queria.io/v1/${path}`),
+        env,
+        createExecutionContext(),
+      );
+    const liteUrl = `https://maps.queria.io/v1/tiles/basemap-lite/${SHA}/{z}/{x}/{y}.mvt`;
+
+    it.each(["light", "dark"])(
+      "uses only the lite tiles and the land color for %s",
+      async (theme) => {
+        const full = await (
+          await fetchMaps(`/v1/styles/mcp-${theme}.json`)
+        ).json<StyleSpecification>();
+        const earth = full.layers.find((l) => l.id === "earth");
+        expect(earth?.type).toBe("fill");
+        const style = await (await get(`styles/mcp-${theme}.json`)).json<StyleSpecification>();
+        expect(validateStyleMin(style)).toEqual([]);
+        expect(style.sources).toEqual({
+          protomaps: { ...full.sources.protomaps, tiles: [liteUrl] },
+        });
+        expect(style.layers.find((l) => l.id === "background")).toMatchObject({
+          paint: { "background-color": earth?.type === "fill" && earth.paint?.["fill-color"] },
+        });
+        expect(style.layers.some((l) => l.id === "earth")).toBe(false);
+        const layers = style.layers.flatMap((l) =>
+          "source-layer" in l ? [l["source-layer"]] : [],
+        );
+        expect(new Set(layers)).toEqual(new Set(["water", "places", "boundaries"]));
+      },
+    );
+
+    it("serves the lite tiles, including empty tiles, and advertises immutable URLs", async () => {
+      const tile = await get(`tiles/basemap-lite/${SHA}/1/1/0.mvt`);
+      expect(tile.status).toBe(200);
+      expect(tile.headers.get("Cache-Control")).toContain("immutable");
+      expect((await tile.arrayBuffer()).byteLength).toBeGreaterThan(0);
+      const empty = await get(`tiles/basemap-lite/${SHA}/1/0/0.mvt`);
+      expect(empty.status).toBe(200);
+      expect((await empty.arrayBuffer()).byteLength).toBe(0);
+      expect(await (await get("tilesets/basemap-lite.json")).json()).toMatchObject({
+        tiles: [liteUrl],
+      });
+      expect((await get("tiles/basemap-lite/1/1/0.pbf")).status).toBe(200);
+    });
+  });
+
   it("the aerial photo style overlays only labels on the photo", async () => {
     const response = await fetchMaps("/v1/styles/photo.json");
     expect(response.status).toBe(200);
@@ -677,6 +756,20 @@ describe("Tiles of dataset assets", () => {
       calls.length = 0;
       expect((await fetchWithKeys("/v1/embed")).status).toBe(200);
       expect(calls).toEqual([{ api: "maps", key: null }]);
+    });
+
+    it("checks lite TileJSON, fixed tile URLs and keys supplied on point styles", async () => {
+      calls.length = 0;
+      expect((await fetchWithKeys("/v1/styles/mcp-light.json")).status).toBe(200);
+      expect(calls).toEqual([]);
+      for (const path of [
+        "styles/mcp-dark.json",
+        "tilesets/basemap-lite.json",
+        "tiles/basemap-lite/1/1/0.mvt",
+      ]) {
+        expect((await fetchWithKeys(`/v1/${path}?key=qa_bad`)).status).toBe(401);
+      }
+      expect(calls).toHaveLength(3);
     });
 
     it("a base style without a key is not checked", async () => {
