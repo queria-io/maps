@@ -31,8 +31,8 @@ export const tileSection = (z: number, x: number, y: number): string | undefined
     ? undefined
     : `${SECTION_ZOOM}/${x >> (z - SECTION_ZOOM)}/${y >> (z - SECTION_ZOOM)}`;
 
-export const tileTemplate = (tileset: Tileset): string =>
-  `https://maps.queria.io/v1/tiles/${tileset.name}/${tileset.sha256}/{z}/{x}/{y}.mvt`;
+export const tileTemplate = (tileset: Tileset, origin = "https://maps.queria.io"): string =>
+  `${origin}/v1/tiles/${tileset.name}/${tileset.sha256}/{z}/{x}/{y}.mvt`;
 
 /**
  * How to read data.queria.io. In production, via service binding to data-gateway (entrypoint Internal).
@@ -46,8 +46,8 @@ export const storeOf = (dataset: string, options: HttpOptions): Store =>
 
 export type { RangeCache };
 
-const readTilesets = async (store: Store, version: Version) => {
-  const rows = await tileRows<Tileset>(store, version, TILES_TABLE);
+const readTilesets = async (store: Store, version: Version, direct = false) => {
+  const rows = await tileRows<Tileset>(store, version, TILES_TABLE, direct);
   return new Map(
     rows.map(({ name, sha256, source_date }) => [name, { name, sha256, source_date }]),
   );
@@ -85,5 +85,20 @@ export const extentsOf = (store: Store) => latestOf(store, readExtents);
  */
 export const openDataset = (dataset: string, store: Store, cache: RangeCache) => {
   const cached = cachedStore(store, cache, `https://maps.invalid/object/${encodeURI(dataset)}/`);
-  return { store, tilesets: tilesetsOf(cached), extents: extentsOf(cached), cache };
+  // Atlas styles pin all sources together. Recheck only the mutable pointer on
+  // style loads, keeping the parsed manifest and immutable range cache on hits.
+  let last: { catalog: string; rows: Map<string, Tileset> } | undefined;
+  const atlasTilesets = async () => {
+    const catalog = await store.text("datapackage.json");
+    if (!catalog) throw new NotFoundError("datapackage.json");
+    if (last?.catalog === catalog) return last.rows;
+    const pinned = {
+      ...cached,
+      text: async (key: string) => (key === "datapackage.json" ? catalog : cached.text(key)),
+    };
+    const rows = await latestOf(pinned, (store, v) => readTilesets(store, v, true))();
+    last = { catalog, rows };
+    return rows;
+  };
+  return { store, tilesets: tilesetsOf(cached), atlasTilesets, extents: extentsOf(cached), cache };
 };

@@ -28,12 +28,15 @@ import {
   tileTemplate,
   type Extents,
 } from "./dataset";
-import { assetArchive, assetMetadata, forgetAsset, tileExtent } from "./asset-tilesets";
+import { worldAttribution, worldStyle, type WorldTheme } from "./world-style";
+import { atlasShard, assetArchive, assetMetadata, forgetAsset, tileExtent } from "./asset-tilesets";
 import type { Store } from "./snapshot";
 import {
   mapStyle,
   BASE_LAYERS,
+  BOUNDARY_ZOOMS,
   onlyBaseLayers,
+  isOverlay,
   overlayStyle,
   parseLayers,
   parsePoiGroups,
@@ -41,6 +44,7 @@ import {
   type Theme,
 } from "./style";
 import { LAYERS, layerList, OVERLAYS, type TilesetFacts } from "./layers";
+import { selectBoundaryLayer } from "./boundary-layer";
 import { vectorTileServer } from "./arcgis";
 import { POI_SPRITE } from "./poi-sprite";
 import { EMBED_LANGUAGE, embedHtml, embedOptions, type EmbedPlace } from "./embed";
@@ -53,6 +57,8 @@ export interface Env {
   BUCKET: R2Bucket;
   /** Tileset dataset (handle/name). tilesets.tilesets holds names and asset sha256 */
   DATASET?: string;
+  /** Atlas routes are opt-in independently of the public dataset. */
+  ATLAS_ENABLED?: string;
   /** data-gateway that reads data.queria.io (entrypoint Internal). Without it, the public URL is read with fetch */
   DATA_GATEWAY?: Fetcher;
   /** API key check (queria-api-keys). Without it (local, tests) no check is done */
@@ -69,6 +75,7 @@ export interface Env {
 export type Datasource = {
   store: Store;
   tilesets: (waitUntil?: (p: Promise<unknown>) => void) => Promise<Map<string, Tileset>>;
+  atlasTilesets?: () => Promise<Map<string, Tileset>>;
   extents: (waitUntil?: (p: Promise<unknown>) => void) => Promise<Extents>;
   cache?: RangeCache;
 };
@@ -91,6 +98,9 @@ const LATEST_TILE_PATH =
 const ARCGIS_PATH =
   /^\/v1\/arcgis\/([a-z0-9_]+)\/VectorTileServer(?:\/(?:tile\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.pbf|(resources\/styles(?:\/root\.json)?)))?\/?$/;
 const ARCGIS_TILE_PATH = /^\/v1\/arcgis\/[a-z0-9_]+\/VectorTileServer\/tile\//;
+const ATLAS_STYLE_PATH = /^\/v1\/styles\/(asagi|konjo)\.json$/;
+const atlasName = (name: string | undefined) => name === "atlas" || name === "atlas_detail";
+const ATLAS_MUTABLE = "private, no-store";
 const MAPS_STYLE_PATH =
   /^\/v1\/styles\/(light|dark|photo|minimal-light|minimal-dark|minimal-photo)\.json$/;
 const MAPS_FILE_PATH = /^\/v1\/(fonts|sprites)\/(.+)$/;
@@ -115,7 +125,7 @@ const TILE_SESSION = "desktop-tiles";
  * without a key because its host's Origin is not registered on any key. A request that carries a key is still checked
  */
 const keylessBaseStyle = (url: URL, request: Request): boolean =>
-  MAPS_STYLE_PATH.test(url.pathname) &&
+  (MAPS_STYLE_PATH.test(url.pathname) || ATLAS_STYLE_PATH.test(url.pathname)) &&
   keyOf(request) === null &&
   onlyBaseLayers(url.searchParams.get("layers") ?? "") &&
   !url.searchParams.get("poi");
@@ -221,12 +231,18 @@ async function serveAssetTile(
   [name, archiveSha, zs, xs, ys]: readonly string[],
   source: Datasource,
   cache = IMMUTABLE,
+  layer?: string,
 ): Promise<Response> {
   const [z, x, y] = [Number(zs), Number(xs), Number(ys)];
   if (z > MAX_ZOOM || x >= 2 ** z || y >= 2 ** z) return errorResponse(404);
   let sha256 = archiveSha;
   try {
-    if (SECTION_TILESETS.has(name)) {
+    if (name === "atlas" && z >= 12) {
+      if (z > 14) return tileResponse(new ArrayBuffer(0), cache);
+      const { atlas } = await assetMetadata(source, archiveSha);
+      if (!atlas) throw new Error("Missing Atlas manifest");
+      sha256 = atlasShard(atlas, z, x, y);
+    } else if (SECTION_TILESETS.has(name)) {
       const { sections } = await assetMetadata(source, archiveSha);
       if (sections) {
         const section = tileSection(z, x, y);
@@ -236,6 +252,7 @@ async function serveAssetTile(
       }
     }
     const result = await assetArchive(source, sha256).getZxy(z, x, y);
+    if (layer && result) return tileResponse(selectBoundaryLayer(result.data, layer), cache);
     return tileResponse(result?.data ?? new ArrayBuffer(0), cache);
   } catch (e) {
     if (e instanceof NotFoundError) {
@@ -254,9 +271,14 @@ async function serveLatestTile(
   waitUntil: (p: Promise<unknown>) => void,
 ): Promise<Response> {
   try {
-    const tileset = (await source.tilesets(waitUntil)).get(name);
+    const latest = atlasName(name) ? source.atlasTilesets?.() : undefined;
+    const tileset = (await (latest ?? source.tilesets(waitUntil))).get(name);
     if (!tileset) return errorResponse(404);
-    return serveAssetTile([name, tileset.sha256, z, x, y], source, STYLE_CACHE);
+    return serveAssetTile(
+      [name, tileset.sha256, z, x, y],
+      source,
+      atlasName(name) ? ATLAS_MUTABLE : STYLE_CACHE,
+    );
   } catch (e) {
     console.error(e instanceof TypeError ? "maps: type error" : "maps: resource error");
     return errorResponse(500);
@@ -307,24 +329,38 @@ async function serveArcgis(
 /** TileJSON of a tileset. Returns the current tile URL and the PMTiles zoom, bounds and layers. */
 async function serveTileset(
   name: string,
+  origin: string,
   source: Datasource,
   waitUntil: (p: Promise<unknown>) => void,
 ): Promise<Response> {
   try {
-    const tileset = (await source.tilesets(waitUntil)).get(name);
+    const latest = atlasName(name) ? source.atlasTilesets?.() : undefined;
+    const tileset = (await (latest ?? source.tilesets(waitUntil))).get(name);
     if (!tileset) return errorResponse(404);
     const extent = await tileExtent(source, tileset.sha256);
     const meta = await assetMetadata(source, tileset.sha256);
+    if (name === "atlas") {
+      if (!meta.atlas) throw new Error("Missing Atlas manifest");
+      extent.maxzoom = 14;
+    }
     const body = {
       tilejson: "3.0.0",
       name,
-      tiles: [tileTemplate(tileset)],
+      tiles: [tileTemplate(tileset, atlasName(name) ? origin : undefined)],
       ...extent,
       vector_layers: meta.vector_layers ?? [],
-      ...(meta.attribution ? { attribution: meta.attribution } : {}),
+      ...(atlasName(name)
+        ? { attribution: meta.attribution ?? worldAttribution }
+        : meta.attribution
+          ? { attribution: meta.attribution }
+          : {}),
     };
     return new Response(JSON.stringify(body), {
-      headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": atlasName(name) ? ATLAS_MUTABLE : STYLE_CACHE,
+        ...CORS,
+      },
     });
   } catch (e) {
     console.error(e instanceof TypeError ? "maps: type error" : "maps: resource error");
@@ -338,15 +374,17 @@ async function styleTilesets(
   tilesets: ReadonlyMap<string, Tileset>,
 ): Promise<Map<string, StyleTileset>> {
   const result = new Map<string, StyleTileset>(tilesets);
-  for (const name of SECTION_TILESETS) {
-    const tileset = tilesets.get(name);
-    if (!tileset) continue;
-    const { sections, attribution } = await assetMetadata(source, tileset.sha256);
-    if (sections) {
-      const extent = await tileExtent(source, tileset.sha256);
-      result.set(name, { ...tileset, extent, attribution });
-    }
-  }
+  await Promise.all(
+    [...SECTION_TILESETS].map(async (name) => {
+      const tileset = tilesets.get(name);
+      if (!tileset) return;
+      const { sections, attribution } = await assetMetadata(source, tileset.sha256);
+      if (sections) {
+        const extent = await tileExtent(source, tileset.sha256);
+        result.set(name, { ...tileset, extent, attribution });
+      }
+    }),
+  );
   return result;
 }
 
@@ -525,6 +563,60 @@ function errorJson(
   });
 }
 
+async function serveAtlas(
+  theme: WorldTheme,
+  origin: string,
+  search: URLSearchParams,
+  source: Datasource,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<Response> {
+  const lang = search.get("lang") ?? "en";
+  const detail = search.get("detail") ?? "jp";
+  if ((lang !== "ja" && lang !== "en" && lang !== "local") || search.getAll("lang").length > 1)
+    return errorJson(400, "invalid_request", "Expected lang=ja, en or local");
+  if ((detail !== "jp" && detail !== "off") || search.getAll("detail").length > 1)
+    return errorJson(400, "invalid_request", "Expected detail=jp or off");
+  const names = parseLayers(search.get("layers"));
+  if (typeof names === "string") return errorJson(400, "invalid_request", names);
+  if (!names.every(isOverlay) || (names.length > 0 && detail === "off"))
+    return errorJson(400, "invalid_request", "Use overlay names with detail=jp");
+  const groups = parsePoiGroups(search.get("poi"));
+  if (typeof groups === "string") return errorJson(400, "invalid_request", groups);
+  if (groups.length && !names.includes("poi"))
+    return errorJson(400, "invalid_request", "Expected layers=poi");
+  try {
+    const tilesets = await (source.atlasTilesets?.() ?? source.tilesets(waitUntil));
+    const world = tilesets.get("atlas");
+    const domestic = tilesets.get("atlas_detail");
+    if (!world || !domestic) return errorResponse(404);
+    const [{ atlas }, domesticTiles] = await Promise.all([
+      assetMetadata(source, world.sha256),
+      detail === "jp" ? styleTilesets(source, tilesets) : undefined,
+    ]);
+    if (!atlas || atlas.detail !== domestic.sha256) throw new Error("Mismatched Atlas pair");
+    const style = worldStyle(
+      theme,
+      lang,
+      tileTemplate(world, origin),
+      origin,
+      domesticTiles,
+      names,
+      groups,
+    );
+    const detailSource = style.sources["jp-detail"];
+    if (detailSource?.type === "vector") detailSource.attribution = worldAttribution;
+    style.metadata = {
+      ...(typeof style.metadata === "object" ? style.metadata : {}),
+      "queria:atlas": world.sha256,
+      "queria:source_date": world.source_date?.toISOString().slice(0, 10) ?? null,
+    };
+    return Response.json(style, { headers: { "Cache-Control": ATLAS_MUTABLE, ...CORS } });
+  } catch (e) {
+    console.error(e instanceof TypeError ? "maps: type error" : "maps: resource error");
+    return errorResponse(500);
+  }
+}
+
 /**
  * Theme style. Tile URLs point to the current main tileset.
  * List overlay public data in layers. 400 for an unknown name
@@ -592,9 +684,12 @@ async function serveMaps(
   waitUntil: (p: Promise<unknown>) => void,
 ): Promise<Response | undefined> {
   const asset = ASSET_TILE_PATH.exec(pathname);
-  if (asset) return serveAssetTile(asset.slice(1), source());
+  if (asset) {
+    const layer = asset[1] === "boundaries" ? search.get("layer") : null;
+    return serveAssetTile(asset.slice(1), source(), IMMUTABLE, layer ?? undefined);
+  }
   const tileset = TILESET_PATH.exec(pathname);
-  if (tileset) return serveTileset(tileset[1], source(), waitUntil);
+  if (tileset) return serveTileset(tileset[1], new URL(request.url).origin, source(), waitUntil);
   // Before the archives of basemap and boundaries, which are also the names of tilesets
   const latest = LATEST_TILE_PATH.exec(pathname);
   if (latest) return serveLatestTile(latest.slice(1), source(), waitUntil);
@@ -738,11 +833,23 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
         headers: { Allow: "GET, HEAD", ...CORS },
       });
     }
-    // Query strings other than embed, static and style layers do not affect the response, so remove them from the cache key. If every added one
-    // made a new entry, the same tile would reread R2
+    // Normalize query strings before the cache lookup to avoid redundant R2 reads.
     const url = new URL(request.url);
     const { hostname, pathname } = url;
+    // Check the release switch before keys and cache, including pinned tile URLs.
+    const atlas = ATLAS_STYLE_PATH.exec(pathname);
+    const atlasPointer = atlasName(
+      TILESET_PATH.exec(pathname)?.[1] ?? LATEST_TILE_PATH.exec(pathname)?.[1],
+    );
+    if (
+      env.ATLAS_ENABLED !== "1" &&
+      (atlas || atlasPointer || atlasName(ASSET_TILE_PATH.exec(pathname)?.[1]))
+    )
+      return errorResponse(404);
     const search = new URLSearchParams(url.search);
+    // Keep the existing unfiltered boundary response and cache key until Atlas is enabled.
+    if (env.ATLAS_ENABLED !== "1" && ASSET_TILE_PATH.exec(pathname)?.[1] === "boundaries")
+      search.delete("layer");
     // Count map loads even on cache hit. Check before the cache
     // Every host that serves /v1/ (maps.queria.io and stg's maps.stg.queria.io) checks the key
     const tileKeyed = keyedTile(url.pathname);
@@ -772,6 +879,18 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
         return errorJson(checked.status, checked.code, checked.message, wait);
       }
     }
+    // Atlas styles follow the dataset reader directly. Caching each theme and
+    // language separately could mix generations during an update or rollback.
+    if (atlas) {
+      const response = await serveAtlas(
+        atlas[1] === "asagi" ? "asagi" : "konjo",
+        url.origin,
+        search,
+        sourceOf(env),
+        (p) => ctx.waitUntil(p),
+      );
+      return request.method === "HEAD" ? new Response(null, response) : response;
+    }
     // The key does not affect the response, so remove it from the key
     url.searchParams.delete("key");
     // For styles only layers affects the response
@@ -780,6 +899,11 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
         ["layers", "poi"].flatMap((k) => (search.has(k) ? [[k, search.get(k) ?? ""]] : [])),
       ).toString();
       url.search = kept ? `?${kept}` : "";
+    } else if (search.has("layer") && ASSET_TILE_PATH.exec(pathname)?.[1] === "boundaries") {
+      const [layer, duplicate] = search.getAll("layer");
+      if (duplicate !== undefined || !Object.hasOwn(BOUNDARY_ZOOMS, layer))
+        return errorJson(400, "invalid_request", "Expected one boundary layer");
+      url.search = "?layer=" + layer;
     } else if (url.pathname === "/v1/static") {
       const options = staticOptions(search);
       if (typeof options === "string") return errorJson(400, "invalid_request", options);
@@ -788,7 +912,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     const cacheKey = await cacheKeyFor(url);
     // An embed search can contain free text. Do not reuse an earlier search result.
     const hasSearch = url.pathname === "/v1/embed" && search.has("q");
-    const cached = hasSearch ? undefined : await caches.default.match(cacheKey);
+    const cached = hasSearch || atlasPointer ? undefined : await caches.default.match(cacheKey);
     const deliver = (value: Response) => {
       const result = notModified(request, value) ?? value;
       return QUERY_PATHS.has(url.pathname) ? clientResponse(result) : result;
