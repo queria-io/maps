@@ -56,5 +56,24 @@ class BuildingPopulationTest(unittest.TestCase):
         self.assertTrue(all(b"\x12\x04\x00\x00\x01\x00" in tile for tile in both.values()))
 
 
+
+class ReadSecret(unittest.TestCase):
+    def test_a_build_with_a_token_reads_each_source_dataset_with_it(self):
+        with duckdb.connect() as con:
+            for dataset in ("population_estimates", "nlftp"):
+                con.execute(*main.read_secret(dataset, "token"))
+            found = con.sql("SELECT name, scope FROM duckdb_secrets() ORDER BY name").fetchall()
+        self.assertEqual(
+            found,
+            [
+                ("queria_nlftp", [f"{main.QUERIA}/nlftp/"]),
+                ("queria_population_estimates", [f"{main.QUERIA}/population_estimates/"]),
+            ],
+        )
+
+    def test_a_build_without_a_token_reads_as_anyone(self):
+        self.assertIsNone(main.read_secret("population_estimates", None))
+
+
 if __name__ == "__main__":
     unittest.main()

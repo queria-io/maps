@@ -35,6 +35,7 @@ from tempfile import TemporaryDirectory
 
 import duckdb
 from dbt.cli.main import dbtRunner
+from fdl.stores import open_store
 
 from section_archive import has_tiles, write_section_archive
 from section_inputs import source_index, table_files
@@ -447,8 +448,20 @@ def pin(datasets) -> None:
     (inputs / "versions.json").write_text(json.dumps(versions))
 
 
+def read_secret(dataset: str, token: str | None) -> tuple[str, list[str]] | None:
+    """The statement that lets DuckDB read a source dataset with the build's Queria token, and its parameters.
+    One secret per dataset, scoped to it. None without a token: the dataset is then read as anyone would read it"""
+    if not token:
+        return None
+    return f"CREATE OR REPLACE SECRET queria_{dataset} (TYPE http, BEARER_TOKEN ?, SCOPE ?)", [token, f"{QUERIA}/{dataset}/"]
+
+
 def attach(con: duckdb.DuckDBPyConnection, dataset: str) -> None:
-    """Attach a source dataset: the version pinned in data/inputs, or the current one when nothing is pinned"""
+    """Attach a source dataset: the version pinned in data/inputs, or the current one when nothing is pinned.
+    Some tables are served only to readers who name themselves, so the build reads with its token when it has one"""
+    secret = read_secret(dataset, getattr(open_store(f"{QUERIA}/{dataset}/"), "token", None))
+    if secret:
+        con.execute(*secret)
     pinned = DATA / "inputs" / f"{dataset}.db"
     catalog = pinned if pinned.is_file() else f"{QUERIA}/{dataset}/metadata.db"
     con.sql(f"ATTACH 'ducklake:{catalog}' AS {dataset} (READ_ONLY)")
