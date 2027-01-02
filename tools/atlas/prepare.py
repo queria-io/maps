@@ -19,6 +19,8 @@ def prepare():
     datetime.strptime(day, "%Y%m%d")
     url = f"https://build.protomaps.com/{day}.pmtiles"
     header, tail, tag, end = plan(url, 14)
+    if os.getenv("SOURCE_ETAG") and tag != os.environ["SOURCE_ETAG"]:
+        raise RuntimeError("source ETag differs from plan")
     h = deserialize_header(header[:127])
     d = Path("work")
     d.mkdir()

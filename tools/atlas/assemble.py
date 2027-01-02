@@ -13,9 +13,9 @@ from pmtiles.tile import (
     serialize_header,
 )
 
-from convert import D, batches, entries, file, guard, high
+from convert import D, batches, entries, file, guard, high, manifest
+from credits import with_credits
 from filter_medium import FIELDS
-from release import upload
 
 
 def records(out):
@@ -94,20 +94,29 @@ def merge(it):
         yield prev
 
 
-def assemble():
-    guard()
-    h = deserialize_header((D / "index").open("rb").read(127))
-    metadata = {
-        "name": "",
-        "attribution": "© OpenStreetMap contributors · Protomaps · Natural Earth",
-        "vector_layers": [],
-    }
-    with upload("world") as out:
-        metadata["name"] = "Queria Maps global medium z0–14"
-        metadata["vector_layers"] = [
+def world_metadata():
+    source = json.loads(gzip.decompress((D / "metadata").read_bytes()))
+    meta = {
+        "name": "Queria Maps global medium z0–14",
+        "attribution": source.get("attribution"),
+        "source_date": manifest["date"],
+        "source_etag": manifest["etag"],
+        "vector_layers": [
             {"id": key, "fields": values, "minzoom": 0, "maxzoom": 14}
             for key, values in FIELDS.items()
-        ]
+        ],
+    }
+    return with_credits(meta, "world")
+
+
+def assemble():
+    from release import upload
+
+    guard()
+    h = deserialize_header((D / "index").open("rb").read(127))
+    metadata = world_metadata()
+    metadata["modifications"] = "Queria filtered world features and attributes."
+    with upload("world") as out:
         meta = gzip.compress(json.dumps(metadata).encode(), mtime=0)
         assert h["tile_data_offset"] == 16384 and h["max_zoom"] == 14
         out.write(bytes(16384))

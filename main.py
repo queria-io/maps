@@ -36,6 +36,7 @@ from tempfile import TemporaryDirectory
 import duckdb
 from dbt.cli.main import dbtRunner
 
+import atlas_catalog
 from section_archive import has_tiles, write_section_archive
 from section_inputs import source_index, table_files
 
@@ -1196,6 +1197,25 @@ def download(key, token, read):
         return read(Path(work))
 
 
+def write_catalog(rows: list[dict], sections: list[dict]) -> None:
+    rows.sort(key=lambda row: row["name"])
+    sections.sort(key=lambda row: (row["name"], row["section"]))
+    (DATA / "tiles.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (DATA / "tile_sections.jsonl").write_text("".join(json.dumps(r) + "\n" for r in sections))
+    if os.environ.get("FDL_SOURCE") and any(r["name"] in atlas_catalog.NAMES for r in rows + sections):
+        atlas_catalog.documents(DATA, Path(os.environ["FDL_SOURCE"]))
+
+
+def prepare_atlas(directory: Path, source_date: str, base: Path | None = None, *, assets: Path | None = None) -> None:
+    pair = atlas_catalog.stage(directory, source_date, assets or DATA / "assets")
+    write_catalog(*atlas_catalog.combine(pair, base, DATA))
+
+
+def restore_atlas(directory: Path, base: Path) -> None:
+    pair = atlas_catalog.historical(directory)
+    write_catalog(*atlas_catalog.combine(pair, base, DATA))
+
+
 def main() -> None:
     token = os.environ.pop("MAPS_ARTIFACT_TOKEN", "")
     parser = argparse.ArgumentParser()
@@ -1204,10 +1224,26 @@ def main() -> None:
     command.add_argument("--sections", help="Space-separated zoom-8 cells for one MAPS_TILESETS name")
     command.add_argument("--tileset", choices=sorted(WHOLE), help="Make one tileset for --assemble")
     command.add_argument("--assemble", type=Path, help="Directory containing maps-<key> artifact directories")
+    command.add_argument("--atlas", type=Path, help="Stage the local seven-file Atlas and Japan detail")
+    command.add_argument("--restore-atlas", type=Path, help="Restore the Atlas pair from a previous data directory")
+    parser.add_argument("--base", type=Path, help="Current data directory with Maps catalog rows and extents")
+    parser.add_argument("--source-date", help="Protomaps snapshot date (YYYYMMDD)")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--key", help="Expected batch digest for --sections")
     args = parser.parse_args()
     mode = os.environ.get("SYNC_MODE", "")
+    if args.atlas or args.restore_atlas:
+        if mode or os.environ.get("MAPS_TILESETS") or args.force or args.key:
+            parser.error("Local Atlas staging cannot run as part of Apply")
+        if args.atlas and args.source_date:
+            prepare_atlas(args.atlas, args.source_date, args.base)
+        elif args.restore_atlas and args.base and not args.source_date:
+            restore_atlas(args.restore_atlas, args.base)
+        else:
+            parser.error("Use --atlas with --source-date, or --restore-atlas with --base")
+        return
+    if args.base or args.source_date:
+        parser.error("--base and --source-date are only for Atlas")
     remote = mode.startswith("maps-assemble:")
     if remote:
         if not token:
@@ -1289,10 +1325,7 @@ def main() -> None:
         if built:
             sources = [f"https://queria.io/datasets/queria/{d}" for d in DATASETS[name]]
             rows.append(store_section_archive(name, built, sources))
-    rows.sort(key=lambda row: row["name"])
-    sections.sort(key=lambda row: (row["name"], row["section"]))
-    (DATA / "tiles.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-    (DATA / "tile_sections.jsonl").write_text("".join(json.dumps(r) + "\n" for r in sections))
+    write_catalog(rows, sections)
     if not args.assemble:
         dbt_build()
 

@@ -9,6 +9,8 @@ from mapbox_vector_tile.Mapbox.vector_tile_pb2 import tile
 from pmtiles.reader import MmapSource, Reader, all_tiles
 from pmtiles.tile import zxy_to_tileid
 
+from credits import validate_credits
+
 dst = Path("domestic-detail.pmtiles")
 
 
@@ -26,6 +28,7 @@ with dst.open("rb") as f:
     r = Reader(read)
     h = r.header()
     meta = r.metadata()
+    validate_credits(meta, "detail")
     assert (
         meta["source_etag"] == info["sourceEtag"]
         and meta["source_date"] == info["sourceDate"]

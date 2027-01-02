@@ -21,6 +21,7 @@ from pmtiles.tile import (
 from pmtiles.writer import Writer, finalize_header
 
 import convert as src
+from credits import with_credits
 from filter_detail import reduce
 
 BBOX = (122.5, 20.2, 154.1, 45.7)
@@ -168,6 +169,7 @@ def run():
             }
             metadata["vector_layers"].append(layer)
     assert len(metadata["vector_layers"]) == len(counts)
+    metadata = with_credits(metadata, "detail")
     header = dict(
         zip(
             ("min_lon_e7", "min_lat_e7", "max_lon_e7", "max_lat_e7"),

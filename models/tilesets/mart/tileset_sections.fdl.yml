@@ -5,11 +5,11 @@ title:
   en: Tileset sections
 description:
   ja: |-
-    `building` と `parcel` の区画別 PMTiles の一覧です。1 行につき 1 区画です。
-    `tilesets.tilesets` の本体 PMTiles の `sections` メタデータからも、区画とアセットの対応を取得できます。
+    区画別 PMTiles の一覧です。1 行につき 1 区画です。
+    `building` と `parcel` は本体の `sections`、検証用の `atlas` は本体の `atlas` メタデータに区画とアセットの対応を収録します。
   en: |-
-    PMTiles assets for the `building` and `parcel` tilesets, with one row per section.
-    The corresponding tileset archive in `tilesets.tilesets` also maps sections to assets in its `sections` metadata.
+    PMTiles assets, with one row per section.
+    The main archive maps sections to assets in its `sections` metadata for `building` and `parcel`, or its `atlas` metadata for the preview `atlas` tileset.
 primary_key: [name, section]
 columns:
   - name: name
@@ -24,8 +24,8 @@ columns:
       ja: 区画
       en: Section
     description:
-      ja: Web メルカトルのズーム 8 のタイル座標です。形式は `8/<x>/<y>` です。
-      en: Zoom-8 Web Mercator tile coordinates in the form `8/<x>/<y>`.
+      ja: 建物・筆はズーム 8 のタイル座標 `8/<x>/<y>` です。検証用の `atlas` は `z12`、`z13` と、ズーム 14 の北西・南西・南東・北東に順に対応する `q0`〜`q3` です。
+      en: Zoom-8 tile coordinates `8/<x>/<y>` for buildings and parcels. For the preview `atlas` tileset, `z12`, `z13`, and `q0` to `q3` for the NW, SW, SE and NE quadrants at zoom 14.
   - name: sha256
     title:
       ja: 区画のファイル
@@ -46,5 +46,5 @@ columns:
       ja: 区画の入力の SHA-256
       en: Section input digest
     description:
-      ja: 区画、筆に使う市区町村コード、入力表のファイルとスキーマ、抽出 SQL、タイル作成の設定とツールのバージョンから計算します。入力が同じ区画の再利用に使います。
-      en: SHA-256 of the section, municipality codes for parcels, source files and schemas, extraction SQL, tile options and tool versions. Used to reuse sections with unchanged inputs.
+      ja: 区画、筆に使う市区町村コード、入力表のファイルとスキーマ、抽出 SQL、タイル作成の設定とツールのバージョンから計算します。入力が同じ区画の再利用に使います。検証用の `atlas` は原典の日付と URL、全 8 ファイルの SHA-256 とサイズから計算します。
+      en: SHA-256 of the section, municipality codes for parcels, source files and schemas, extraction SQL, tile options and tool versions. Used to reuse sections with unchanged inputs. The preview `atlas` digest covers the source date, URL, hashes and sizes of all eight assets.
