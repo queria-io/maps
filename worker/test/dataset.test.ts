@@ -72,6 +72,54 @@ describe("openDataset", () => {
     expect(second.reads).toEqual([]);
   });
 
+  it("rechecks the Atlas pointer even with a warm cache and rejects a missing release", async () => {
+    const { store, reads } = countingStore();
+    let pointer: string | null = TEXTS["datapackage.json"];
+    const read = store.text;
+    store.text = async (key) => {
+      if (key !== "datapackage.json") return read(key);
+      reads.push(key);
+      return pointer as string;
+    };
+    const source = openDataset("queria/maps", store, memoryCache());
+    const old = await source.tilesets();
+    const initial = await source.atlasTilesets();
+    expect(initial).toEqual(old);
+    reads.length = 0;
+    expect(await source.atlasTilesets()).toBe(initial);
+    expect(reads).toEqual(["datapackage.json"]);
+    pointer = pointer.replaceAll(VERSION, "01a2a7cb-b16d-7c09-b116-bf63421c36b2");
+    await expect(source.atlasTilesets()).rejects.toThrow();
+    pointer = null;
+    await expect(source.atlasTilesets()).rejects.toThrow();
+    pointer = TEXTS["datapackage.json"];
+    expect(await source.atlasTilesets()).toEqual(initial);
+    expect(await source.tilesets()).toBe(old);
+  });
+
+  it("uses one verified Atlas parquet and rejects an altered digest", async () => {
+    for (const valid of [true, false]) {
+      const { store, reads } = countingStore();
+      const text = store.text;
+      store.text = async (key) => {
+        const raw = await text(key);
+        if (!key.startsWith("commits/")) return raw;
+        const doc = JSON.parse(raw);
+        const sha = await crypto.subtle.digest("SHA-256", tilesets);
+        doc.resources[0]["fdl:files"][0].hash =
+          "sha256:" +
+          (valid
+            ? Array.from(new Uint8Array(sha), (b) => b.toString(16).padStart(2, "0")).join("")
+            : "0".repeat(64));
+        return JSON.stringify(doc);
+      };
+      const rows = openDataset("queria/maps", store, memoryCache()).atlasTilesets();
+      if (valid) expect((await rows).get("basemap")?.sha256).toBe("a".repeat(64));
+      else await expect(rows).rejects.toThrow("Invalid dataset snapshot");
+      expect(reads).not.toContainEqual(expect.stringMatching(/^rest\//));
+    }
+  });
+
   it("keeps a range of an asset once", async () => {
     const cache = memoryCache();
     const source = openDataset("queria/maps", countingStore().store, cache);

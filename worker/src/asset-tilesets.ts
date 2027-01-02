@@ -9,6 +9,7 @@ type Asset = { archive: PMTiles; metadata?: Metadata };
 type Metadata = {
   vector_layers?: unknown;
   attribution?: string;
+  atlas?: Atlas;
   sections?: ReadonlyMap<string, string>;
   areas: LayerAreas;
 };
@@ -79,11 +80,50 @@ const areasOf = (tilestats: unknown): LayerAreas =>
     ]),
   );
 
+type Atlas = {
+  z12: string;
+  z13: string;
+  q0: string;
+  q1: string;
+  q2: string;
+  q3: string;
+  detail: string;
+};
+
+function atlasManifest(value: unknown): Atlas {
+  if (!isRecord(value)) throw new Error("Missing Atlas manifest");
+  const sha = (key: keyof Atlas) => {
+    const digest = value[key];
+    if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) {
+      throw new Error(`Invalid Atlas digest: ${key}`);
+    }
+    return digest;
+  };
+  return {
+    z12: sha("z12"),
+    z13: sha("z13"),
+    q0: sha("q0"),
+    q1: sha("q1"),
+    q2: sha("q2"),
+    q3: sha("q3"),
+    detail: sha("detail"),
+  };
+}
+
+// Select using global XYZ. The four contiguous z14 Hilbert ranges run NW, SW, SE, NE.
+export function atlasShard(atlas: Atlas, z: number, x: number, y: number): string {
+  if (z === 12) return atlas.z12;
+  if (z === 13) return atlas.z13;
+  if (z !== 14) throw new Error("Invalid Atlas zoom");
+  if (x < 8192) return y < 8192 ? atlas.q0 : atlas.q1;
+  return y < 8192 ? atlas.q3 : atlas.q2;
+}
+
 export async function assetMetadata(source: AssetStore, sha256: string): Promise<Metadata> {
   const asset = assetOf(source, sha256);
   if (asset.metadata) return asset.metadata;
   const raw = await asset.archive.getMetadata();
-  const { vector_layers, attribution, sections, tilestats } = isRecord(raw) ? raw : {};
+  const { vector_layers, attribution, sections, tilestats, atlas } = isRecord(raw) ? raw : {};
   let entries: Map<string, string> | undefined;
   if (sections !== undefined) {
     if (!isRecord(sections)) throw new Error("Invalid PMTiles sections");
@@ -99,6 +139,7 @@ export async function assetMetadata(source: AssetStore, sha256: string): Promise
     vector_layers,
     attribution: typeof attribution === "string" ? attribution : undefined,
     sections: entries,
+    atlas: atlas === undefined ? undefined : atlasManifest(atlas),
     areas: areasOf(tilestats),
   };
   asset.metadata = metadata;

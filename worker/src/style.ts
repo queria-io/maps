@@ -29,7 +29,7 @@ const ORIGIN = "https://maps.queria.io";
 /** Max zoom the basemap is cut to. Beyond this MapLibre overscales */
 const BASEMAP_MAXZOOM = 14;
 /** Zoom range per boundary layer. A layer that stops before the tiles' max zoom must stop here, or its shapes vanish */
-const BOUNDARY_ZOOMS = {
+export const BOUNDARY_ZOOMS = {
   prefecture: [0, 10],
   city: [4, 12],
   small_area: [10, 13],
@@ -126,7 +126,7 @@ const MINIMAL_COLORS = {
 export type LayerName = BaseLayer | Overlay;
 const LAYER_NAMES: readonly string[] = [...BASE_LAYERS, ...OVERLAYS];
 const isBaseLayer = (name: string): name is BaseLayer => Object.hasOwn(BASE_PARTS, name);
-const isOverlay = (name: LayerName): name is Overlay => !isBaseLayer(name);
+export const isOverlay = (name: LayerName): name is Overlay => !isBaseLayer(name);
 /** Whether the layers value names only parts of the basemap, or nothing */
 export const onlyBaseLayers = (value: string): boolean =>
   value
@@ -150,6 +150,7 @@ const drawnOverlay = (
   name: Overlay,
   { layer, mark, minzoom, filter, color, sort, scale = ["literal", 1] }: Draw,
   tileset: StyleTileset,
+  origin: string,
 ): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
   const source = `queria-${LAYERS[name].tileset}`;
   const id = `queria-${name}`;
@@ -215,7 +216,7 @@ const drawnOverlay = (
               },
             ];
   return {
-    sources: { [source]: overlaySource(name, tileset) },
+    sources: { [source]: overlaySource(name, tileset, origin) },
     layers,
   };
 };
@@ -270,9 +271,10 @@ const vectorSource = (
   minzoom: number | undefined,
   maxzoom: number,
   attribution: string,
+  origin = ORIGIN,
 ): SourceSpecification => ({
   type: "vector",
-  tiles: [tileTemplate(tileset)],
+  tiles: [tileTemplate(tileset, origin)],
   ...(tileset.extent
     ? {
         minzoom: tileset.extent.minzoom,
@@ -284,9 +286,13 @@ const vectorSource = (
 });
 
 /** The source of an overlay's tileset, at the zooms and with the source that layers.ts gives */
-const overlaySource = (name: Overlay, tileset: StyleTileset): SourceSpecification => {
+const overlaySource = (
+  name: Overlay,
+  tileset: StyleTileset,
+  origin: string,
+): SourceSpecification => {
   const { zooms, source } = TILESETS[LAYERS[name].tileset];
-  return vectorSource(tileset, zooms[0], zooms[1], link(source.url, source.title.en));
+  return vectorSource(tileset, zooms[0], zooms[1], link(source.url, source.title.en), origin);
 };
 
 /** Kinds of the basemap's own points of interest that the landmark layer draws from places instead */
@@ -410,21 +416,22 @@ const overlay = (
   name: Overlay,
   tilesets: ReadonlyMap<string, StyleTileset>,
   poiGroups: readonly PoiGroup[],
+  origin = ORIGIN,
 ): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
   const id = `queria-${name}`;
   const { tileset: tilesetName, draw } = LAYERS[name];
   const tileset = tilesets.get(tilesetName);
   if (!tileset) throw new Error(`${tilesetName} is missing`);
-  if (draw) return drawnOverlay(name, draw, tileset);
+  if (draw) return drawnOverlay(name, draw, tileset, origin);
   if (name === "poi") {
     return {
-      sources: { [id]: overlaySource(name, tileset) },
+      sources: { [id]: overlaySource(name, tileset, origin) },
       layers: poiLayers(id, poiGroups),
     };
   }
   if (name === "zoning") {
     return {
-      sources: { [id]: overlaySource(name, tileset) },
+      sources: { [id]: overlaySource(name, tileset, origin) },
       layers: [
         {
           id,
@@ -449,7 +456,7 @@ const overlay = (
   }
   if (name === "land_price") {
     return {
-      sources: { [id]: overlaySource(name, tileset) },
+      sources: { [id]: overlaySource(name, tileset, origin) },
       layers: [
         {
           id,
@@ -486,7 +493,7 @@ const overlay = (
     };
   }
   return {
-    sources: { [id]: overlaySource(name, tileset) },
+    sources: { [id]: overlaySource(name, tileset, origin) },
     layers: [
       {
         id,
@@ -612,12 +619,96 @@ export const mapStyle = (
   const basemap = tilesets.get("basemap");
   const boundaries = tilesets.get("boundaries");
   if (!basemap || !boundaries) throw new Error("basemap or boundaries is missing");
+  return buildStyle(theme, tilesets, basemap, boundaries, names, poiGroups);
+};
+
+// Reuse the same road, facility and independent Japanese overlay definitions.
+// Do not look up or load the standalone Japan basemap.
+export function domesticStyle(
+  theme: "light" | "dark",
+  tilesets: ReadonlyMap<string, StyleTileset>,
+  origin: string,
+  overlays: readonly Overlay[],
+  poiGroups: readonly PoiGroup[],
+): StyleSpecification & { overlays: LayerSpecification[] } {
+  const detail = tilesets.get("atlas_detail");
+  if (!detail) throw new Error("Missing Atlas detail");
+  const style = buildStyle(
+    theme,
+    tilesets,
+    detail,
+    tilesets.get("boundaries"),
+    overlays,
+    poiGroups,
+    origin,
+  );
+  const { protomaps, ...sources } = style.sources;
+  if (protomaps.type !== "vector") throw new Error("Expected vector detail");
+  // Avoid empty overseas tile requests, including when overzooming small
+  // administrative polygons. Keep exact extents from section archives.
+  const bounds: [number, number, number, number] = [122.5, 20.2, 154.1, 45.7];
+  for (const source of Object.values(sources)) {
+    if (source.type === "vector" && !source.bounds) source.bounds = bounds;
+  }
+  // At z15+ the three sources read different overzoomed parents. Ask only
+  // for the layer the renderer uses at each resolution.
+  for (const area of Object.keys(BOUNDARY_ZOOMS)) {
+    const source = sources["queria-" + area];
+    if (source?.type === "vector" && source.tiles)
+      source.tiles = source.tiles.map((url) => url + "?layer=" + area);
+  }
+  sources["jp-detail"] = {
+    ...protomaps,
+    minzoom: 14,
+    maxzoom: 14,
+    bounds,
+  };
+  const layers = style.layers.filter(
+    (l) =>
+      /^roads_(?:(?:tunnels_|bridges_)?(?:minor|other)|rail|pier|labels_minor|oneway|shields)/.test(
+        l.id,
+      ) ||
+      ["landuse_pedestrian", "landuse_pier", "address_label", "pois", "water_stream"].includes(
+        l.id,
+      ) ||
+      /^queria-(building|parcel|landmark)/.test(l.id),
+  );
+  for (const layer of layers) {
+    if ("source" in layer && layer.source === "protomaps") layer.source = "jp-detail";
+    layer.minzoom = Math.max(15, layer.minzoom ?? 0);
+  }
+  const extra = new Set(overlays.map((name) => "queria-" + LAYERS[name].tileset));
+  return {
+    version: 8,
+    sources,
+    layers,
+    sprite: style.sprite,
+    metadata: style.metadata,
+    overlays: style.layers.filter((layer) => "source" in layer && extra.has(layer.source)),
+  };
+}
+
+function buildStyle(
+  theme: Theme,
+  tilesets: ReadonlyMap<string, StyleTileset>,
+  basemap: StyleTileset,
+  boundaries: StyleTileset | undefined,
+  names: readonly LayerName[],
+  poiGroups: readonly PoiGroup[],
+  origin = ORIGIN,
+): StyleSpecification {
+  const source = (
+    tileset: StyleTileset,
+    minzoom: number | undefined,
+    maxzoom: number,
+    attribution: string,
+  ) => vectorSource(tileset, minzoom, maxzoom, attribution, origin);
   const flavor = theme === "light" || theme === "minimal-light" ? "light" : "dark";
   const minimal = theme.startsWith("minimal-");
   const photo = theme === "photo" || theme === "minimal-photo";
   const shows = (part: BaseLayer): boolean => !minimal || names.includes(part);
   const overlays = names.filter(isOverlay);
-  const extra = overlays.map((name) => overlay(name, tilesets, poiGroups));
+  const extra = overlays.map((name) => overlay(name, tilesets, poiGroups, origin));
   const withPoi = overlays.includes("poi");
   // Until the landmark tileset is built, the basemap's own stations and public buildings stay
   const landmark = tilesets.get("landmark");
@@ -673,41 +764,43 @@ export const mapStyle = (
     );
   return {
     version: 8,
-    glyphs: `${ORIGIN}/v1/fonts/{fontstack}/{range}.pbf`,
+    glyphs: `${origin}/v1/fonts/{fontstack}/{range}.pbf`,
     sprite:
       withPoi || landmark
         ? [
-            { id: "default", url: `${ORIGIN}/v1/sprites/${flavor}` },
-            { id: "poi", url: `${ORIGIN}/v1/sprites/poi` },
+            { id: "default", url: `${origin}/v1/sprites/${flavor}` },
+            { id: "poi", url: `${origin}/v1/sprites/poi` },
           ]
-        : `${ORIGIN}/v1/sprites/${flavor}`,
+        : `${origin}/v1/sprites/${flavor}`,
     // Index of extents [west, south, east, north] by prefecture/municipality code. Used to fit the map
     // The legends of the overlays drawn, for the client to show
     metadata: {
-      "queria:bbox": `${ORIGIN}/v1/extents.json`,
+      "queria:bbox": `${origin}/v1/extents.json`,
       "queria:legends": overlays.flatMap((name) => LAYERS[name].legend ?? []),
     },
     sources: {
-      protomaps: vectorSource(basemap, undefined, BASEMAP_MAXZOOM, OSM),
+      protomaps: source(basemap, undefined, BASEMAP_MAXZOOM, OSM),
       ...(photo ? { photo: photoSource } : {}),
       ...(landmarks.length > 0 && landmark
-        ? { "queria-landmark": vectorSource(landmark, 12, 16, PLACES) }
+        ? { "queria-landmark": source(landmark, 12, 16, PLACES) }
         : {}),
       ...(building
         ? {
-            "queria-building": vectorSource(building, BUILDING_MINZOOM, 16, `${OVERTURE}, ${OSM}`),
+            "queria-building": source(building, BUILDING_MINZOOM, 16, `${OVERTURE}, ${OSM}`),
           }
         : {}),
       ...(parcel
         ? {
-            "queria-parcel": vectorSource(parcel, PARCEL_ZOOM, PARCEL_ZOOM, REGISTRY),
+            "queria-parcel": source(parcel, PARCEL_ZOOM, PARCEL_ZOOM, REGISTRY),
           }
         : {}),
       ...Object.fromEntries(
-        Object.entries(BOUNDARY_ZOOMS).map(([area, [minzoom, maxzoom]]) => [
-          `queria-${area}`,
-          vectorSource(boundaries, minzoom, maxzoom, BOUNDARIES),
-        ]),
+        boundaries
+          ? Object.entries(BOUNDARY_ZOOMS).map(([area, [minzoom, maxzoom]]) => [
+              `queria-${area}`,
+              source(boundaries, minzoom, maxzoom, BOUNDARIES),
+            ])
+          : [],
       ),
       ...Object.fromEntries(extra.flatMap((o) => Object.entries(o.sources))),
     },
@@ -727,7 +820,7 @@ export const mapStyle = (
       ...landmarks.filter((l) => l.id === "queria-landmark-station"),
     ],
   };
-};
+}
 
 /**
  * Style of one overlay alone, with its tiles read from `source` (for clients that bring their own tile source,

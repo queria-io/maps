@@ -17,7 +17,7 @@ function safe(key: string) {
   return key;
 }
 type Field = { name: string; "fdl:id": number };
-type Legacy = { path: string; bytes: number; rows: number; deletes?: Legacy };
+type Legacy = { hash?: string; path: string; bytes: number; rows: number; deletes?: Legacy };
 type Table = { name: string; schema?: { fields: Field[] }; "fdl:files"?: Legacy[] };
 // SDK selects the version and enforces withdrawal. Keep legacy commit paths local to the store.
 async function release(store: Store, version: string) {
@@ -135,6 +135,7 @@ export async function tileRows<T>(
   store: Store,
   selected: Awaited<ReturnType<typeof release>>,
   name: string,
+  directAtlas = false,
 ): Promise<T[]> {
   const { commit } = selected;
   const { tables } = await selected.load();
@@ -142,13 +143,33 @@ export async function tileRows<T>(
   if (!table) throw Error(name + " is missing");
   const [ns, t] = name.split(".");
   check(/^tilesets\.\w+$/.test(name));
-  const body = await store.text("rest/" + commit + "/v1/namespaces/" + ns + "/tables/" + t);
+  // Avoid the Iceberg metadata round trips only for a single pinned file.
+  const files = table["fdl:files"];
+  const direct =
+    directAtlas &&
+    name === "tilesets.tilesets" &&
+    files?.length === 1 &&
+    !files[0].deletes &&
+    files[0].bytes > 0 &&
+    files[0].bytes <= 32 * 1024 * 1024 &&
+    /^sha256:[a-f0-9]{64}$/.test(files[0].hash ?? "");
+  const body = direct
+    ? null
+    : await store.text("rest/" + commit + "/v1/namespaces/" + ns + "/tables/" + t);
   if (body === null) {
     // Pre-catalog mirrors store positions in a second Parquet file.
     const legacy = table["fdl:files"];
     check(legacy);
     const read = async (f: Legacy) => {
       const file = await store.range(safe(f.path), 0, f.bytes);
+      if (direct) {
+        const digest = await crypto.subtle.digest("SHA-256", file);
+        check(
+          f.hash ===
+            "sha256:" +
+              Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join(""),
+        );
+      }
       const metadata = await parquetMetadataAsync(file);
       check(file.byteLength === f.bytes && Number(metadata.num_rows) === f.rows);
       return { file, metadata };

@@ -46,6 +46,7 @@ export default defineConfig(({ mode }) => {
           observability,
           domains: ["maps.stg.queria.io"],
           env: {
+            ATLAS_ENABLED: bindings.text("0"),
             DATASET,
             DATA_GATEWAY,
             KEYS: bindings.worker({ worker: "queria-api-keys-stg" }),
@@ -75,6 +76,7 @@ export default defineConfig(({ mode }) => {
             triggers.fetch({ pattern: "assets.queria.io/boundaries/tiles/*", zone: "queria.io" }),
           ],
           env: {
+            ATLAS_ENABLED: bindings.text("0"),
             DATASET,
             DATA_GATEWAY,
             // API key check (src/api/keys.ts). Calls without a key are counted against a per-IP trial limit
