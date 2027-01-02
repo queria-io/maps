@@ -20,8 +20,8 @@ importers:
         specifier: 5.7.2
         version: 5.7.2
       '@queria-io/fdl':
-        specifier: 0.37.0
-        version: 0.37.0
+        specifier: 0.42.0
+        version: 0.42.0
       fzstd:
         specifier: 0.1.1
         version: 0.1.1
@@ -752,8 +752,8 @@ packages:
     resolution: {integrity: sha512-K1Yk6bWdULulYg+R2QRVXx4NzJZan5YQhpejEG0c1/sXruJrfPIPZuakpf3jwAgVmjIRVQwAv+yRafDeN0aaUQ==}
     hasBin: true
 
-  '@queria-io/fdl@0.37.0':
-    resolution: {integrity: sha512-bH6ogZWOsgdXYAgu6BjMoawCVOhENkiQSn8gzHqNZgIi5njgRsWxu7gb+pcA5O5B0XtpHNiTLptPUOW88uhGyw==}
+  '@queria-io/fdl@0.42.0':
+    resolution: {integrity: sha512-wvOFlhGyK4EmbHwoMD07urpD4iMINl6Bf6iEGuFoSz4BMNCmffnL28VD2h37zPbY5krzlMyZlxGLN0l0nst42A==}
     engines: {node: '>=20'}
 
   '@resvg/resvg-js-android-arm-eabi@2.6.2':
@@ -2062,7 +2062,7 @@ snapshots:
 
   '@protomaps/basemaps@5.7.2': {}
 
-  '@queria-io/fdl@0.37.0':
+  '@queria-io/fdl@0.42.0':
     dependencies:
       hyparquet: 1.35.4
       hyparquet-compressors: 1.1.6(patch_hash=f355428e5f292e942bf3bfe5036c74a33fefd73a8e9f7d078fa21201de59a6e1)
