@@ -5,6 +5,14 @@ on:
     - cron: "0 18 2 * *" # 03:00 JST on the third day of each month
   workflow_dispatch:
     inputs:
+      operation:
+        description: Private integrated build, rollback, or existing public Apply
+        type: choice
+        options: [private, exercise, rollback, credits, apply]
+        default: private
+      day:
+        description: Private Atlas source date in UTC (YYYYMMDD, default two days ago)
+        type: string
       tilesets:
         description: Tilesets to update, separated by spaces (empty for all)
         type: string
@@ -23,6 +31,7 @@ concurrency:
 
 jobs:
   plan:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.operation == 'apply')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
@@ -52,7 +61,7 @@ jobs:
 
   sections:
     needs: plan
-    if: needs.plan.outputs.count != '0'
+    if: needs.plan.result == 'success' && needs.plan.outputs.count != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
@@ -97,6 +106,7 @@ jobs:
     needs: [plan, sections]
     # An empty matrix can still remove sections outside the current extents.
     if: >-
+      (github.event_name == 'schedule' || inputs.operation == 'apply') &&
       !cancelled() && needs.plan.result == 'success' &&
       startsWith(needs.plan.outputs.mode, 'maps-assemble:') &&
       (needs.sections.result == 'success' ||
@@ -113,3 +123,85 @@ jobs:
     secrets:
       DATASET_ENV: MAPS_ARTIFACT_TOKEN=${{ secrets.GITHUB_TOKEN }}
       DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+
+  private:
+    needs: [plan, sections, publish]
+    if: >-
+      !cancelled() &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/atlas-monthly-private' &&
+        inputs.operation == 'credits' && inputs.day != '') ||
+       (github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && contains(fromJSON('["private","exercise","rollback"]'), inputs.operation)) ||
+       (github.event_name == 'schedule' && needs.plan.result == 'success' &&
+        (needs.publish.result == 'success' ||
+         (needs.publish.result == 'skipped' && needs.plan.outputs.count == '0' && needs.plan.outputs.removed == '0'))))))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    environment: atlas-private
+    permissions:
+      contents: read
+    env:
+      OPERATION: ${{ inputs.operation || 'private' }}
+      SOURCE_DAY: ${{ inputs.day }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v7
+      - name: Install and test private publisher
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r tools/atlas/requirements.txt
+          python -m unittest discover -s tools/atlas
+      - uses: actions/checkout@v5
+        if: env.OPERATION != 'rollback'
+        with:
+          repository: queria-io/dataset-shared
+          ref: 6a55671bd6fbf6a01fd5329c8d9e781110b73dc2
+          path: shared
+          persist-credentials: false
+      - name: Build one isolated FDL snapshot
+        if: env.OPERATION != 'rollback'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          source scripts/install-tools.sh
+          uv sync --frozen --python 3.13
+          uv venv "$RUNNER_TEMP/fdl" --python 3.13
+          uv pip install --python "$RUNNER_TEMP/fdl/bin/python" fdl-cli==0.53.0
+          export FDL_V2="$RUNNER_TEMP/fdl/bin/fdl"
+          export ATLAS_PRIVATE_BUILD=1
+          if [[ "$OPERATION" == credits ]]; then
+            bash scripts/private-credits.sh first
+          else
+            bash scripts/private-maps.sh
+          fi
+      - name: Store and re-read the first credited Atlas generation
+        if: env.OPERATION == 'credits'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.ATLAS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.ATLAS_SECRET_ACCESS_KEY }}
+          ATLAS_ENDPOINT: ${{ secrets.ATLAS_ENDPOINT }}
+          ATLAS_BUCKET: ${{ secrets.ATLAS_BUCKET }}
+        run: bash scripts/private-credits.sh save
+      - name: Build the second generation against the same Maps base
+        if: env.OPERATION == 'credits'
+        run: bash scripts/private-credits.sh second
+      - name: Verify all objects and switch the private catalog
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.ATLAS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.ATLAS_SECRET_ACCESS_KEY }}
+          ATLAS_ENDPOINT: ${{ secrets.ATLAS_ENDPOINT }}
+          ATLAS_BUCKET: ${{ secrets.ATLAS_BUCKET }}
+        run: |
+          if [[ "$OPERATION" == credits ]]; then
+            exec bash scripts/private-credits.sh exercise
+          fi
+          if [[ "$OPERATION" == rollback ]]; then
+            exec python tools/atlas/private_maps.py rollback
+          fi
+          d="$RUNNER_TEMP/maps-preview"
+          mode=build
+          if [[ "$OPERATION" == exercise ]]; then mode=exercise; fi
+          python tools/atlas/private_maps.py "$mode" --store "$d/store" --snapshot "$d/base/snapshot.json" --day "$(cat "$d/day")"
