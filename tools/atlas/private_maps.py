@@ -345,7 +345,7 @@ if __name__ == "__main__":
     else:
         require(args.day and re.fullmatch(r"[0-9]{8}", args.day), "invalid day")
         snapshot = retained_snapshot(args.snapshot)
-        if DIRECT and old[0]:
+        if DIRECT and os.getenv("OPERATION") == "credits" and args.mode == "exercise" and old[0]:
             require(load(old[0])["source"] == snapshot["fdl:commit"], "base changed")
         new = stage(args.store, snapshot["fdl:commit"], args.day, snapshot)
         now = switch(old, new)

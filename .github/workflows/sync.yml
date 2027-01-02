@@ -128,7 +128,7 @@ jobs:
     needs: [plan, sections, publish]
     if: >-
       !cancelled() &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/atlas-monthly-private' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
         inputs.operation == 'credits' && inputs.day != '') ||
        (github.ref == 'refs/heads/main' &&
       ((github.event_name == 'workflow_dispatch' && contains(fromJSON('["private","exercise","rollback"]'), inputs.operation)) ||
@@ -190,6 +190,7 @@ jobs:
         run: bash scripts/private-credits.sh second
       - name: Verify all objects and switch the private catalog
         env:
+          ATLAS_DIRECT: "1"
           AWS_ACCESS_KEY_ID: ${{ secrets.ATLAS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.ATLAS_SECRET_ACCESS_KEY }}
           ATLAS_ENDPOINT: ${{ secrets.ATLAS_ENDPOINT }}
