@@ -3,6 +3,8 @@ import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import worker, { makeHandler } from "../src/index";
+import { cacheKeyFor } from "../src/cache-key";
+import { staticOptions } from "../src/static";
 import { OVERLAYS, TILESETS } from "../src/layers";
 import { NotFoundError } from "../src/snapshot";
 
@@ -228,6 +230,23 @@ describe("Tiles of dataset assets", () => {
   }));
   const fetchMaps = (path: string) =>
     handler.fetch(new Request(`https://maps.queria.io${path}`), env, createExecutionContext());
+
+  it("reuses the rendered image only for equivalent static options", async () => {
+    const url = new URL("https://maps.queria.io/v1/static?center=35,139&size=160x160");
+    const options = staticOptions(url.searchParams);
+    expect(typeof options).toBe("object");
+    url.search = new URLSearchParams({ render: JSON.stringify(options) }).toString();
+    const key = await cacheKeyFor(url);
+    await caches.default.put(
+      key,
+      new Response("fixture", { headers: { "Cache-Control": "public, max-age=120" } }),
+    );
+    const hit = await fetchMaps("/v1/static?size=160x160&zoom=14.0&center=35.0,139.0");
+    expect(await hit.text()).toBe("fixture");
+    expect(hit.headers.get("Cache-Control")).toBe("no-store");
+    const other = await fetchMaps("/v1/static?size=160x160&zoom=13&center=35,139");
+    expect(await other.text()).not.toBe("fixture");
+  });
 
   it("returns the extents of areas, which the style points to", async () => {
     const response = await fetchMaps("/v1/extents.json");

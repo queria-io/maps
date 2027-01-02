@@ -780,6 +780,10 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
         ["layers", "poi"].flatMap((k) => (search.has(k) ? [[k, search.get(k) ?? ""]] : [])),
       ).toString();
       url.search = kept ? `?${kept}` : "";
+    } else if (url.pathname === "/v1/static") {
+      const options = staticOptions(search);
+      if (typeof options === "string") return errorJson(400, "invalid_request", options);
+      url.search = new URLSearchParams({ render: JSON.stringify(options) }).toString();
     } else if (!QUERY_PATHS.has(url.pathname)) url.search = "";
     const cacheKey = await cacheKeyFor(url);
     // An embed search can contain free text. Do not reuse an earlier search result.
