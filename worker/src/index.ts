@@ -8,6 +8,7 @@
 // The URL contains the archive file name (with a date), so the content of a URL never changes.
 // Map updates are put under a new name and switched over,
 // so responses may be cached long in browsers and Cloudflare
+import { cacheKeyFor, clientResponse } from "./cache-key";
 import {
   EtagMismatch,
   PMTiles,
@@ -210,7 +211,7 @@ async function serveTile(pathname: string, env: Env): Promise<Response> {
       return errorResponse(404);
     }
     // Transient R2 failure or a broken archive. Throwing gives an error page without CORS headers
-    console.error(`${dir}: ${name}/${z}/${x}/${y}`, e);
+    console.error(e instanceof TypeError ? "maps: type error" : "maps: resource error");
     return errorResponse(500);
   }
 }
@@ -241,7 +242,7 @@ async function serveAssetTile(
       forgetAsset(sha256);
       return errorResponse(404);
     }
-    console.error(`${name}: ${sha256}/${z}/${x}/${y}`, e);
+    console.error(e instanceof TypeError ? "maps: type error" : "maps: resource error");
     return errorResponse(500);
   }
 }
@@ -257,7 +258,7 @@ async function serveLatestTile(
     if (!tileset) return errorResponse(404);
     return serveAssetTile([name, tileset.sha256, z, x, y], source, STYLE_CACHE);
   } catch (e) {
-    console.error(`tile: ${name}`, e);
+    console.error(e instanceof TypeError ? "maps: type error" : "maps: resource error");
     return errorResponse(500);
   }
 }
@@ -298,7 +299,7 @@ async function serveArcgis(
       headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
     });
   } catch (e) {
-    console.error(`arcgis: ${name}`, e);
+    console.error(e instanceof TypeError ? "maps: type error" : "maps: resource error");
     return errorResponse(500);
   }
 }
@@ -326,7 +327,7 @@ async function serveTileset(
       headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
     });
   } catch (e) {
-    console.error(`tileset: ${name}`, e);
+    console.error(e instanceof TypeError ? "maps: type error" : "maps: resource error");
     return errorResponse(500);
   }
 }
@@ -382,12 +383,12 @@ async function serveEmbed(
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         // Do not cache a page that could not be looked up (limit, key rejected, places failure). Caching under a key without the key would return a pinless page to everyone
-        "Cache-Control": found.ok ? STYLE_CACHE : "no-store",
+        "Cache-Control": found.ok && !search.has("q") ? STYLE_CACHE : "no-store",
         ...CORS,
       },
     });
   } catch (e) {
-    console.error("embed", e);
+    console.error("embed", e instanceof TypeError ? "type error" : "failed");
     return errorResponse(500);
   }
 }
@@ -418,12 +419,16 @@ async function lookup<T>(
   pick: (body: T) => EmbedPlace | null,
 ): Promise<PlaceLookup> {
   const key = new URL(request.url).searchParams.get("key");
-  if (key) url.searchParams.set("key", key);
+  // A URL token for Maps must not gain header-only permissions on another API.
+  if (!request.headers.has("authorization") && key && !/^qa_[a-zA-Z0-9]{32}$/.test(key)) {
+    return { ok: false, place: null };
+  }
   const headers = new Headers();
   for (const name of ["authorization", "origin", "referer", "cf-connecting-ip"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
+  if (!headers.has("authorization") && key) headers.set("authorization", "Bearer " + key);
   try {
     const response = await api.fetch(url, {
       headers,
@@ -435,7 +440,7 @@ async function lookup<T>(
     }
     return { ok: true, place: pick((await response.json()) as T) };
   } catch (e) {
-    console.error(`embed: ${url.host}`, e);
+    console.error(e instanceof TypeError ? "maps: type error" : "maps: resource error");
     return { ok: false, place: null };
   }
 }
@@ -497,7 +502,7 @@ async function serveStatic(
       headers: { "Content-Type": "image/png", "Cache-Control": STATIC_CACHE, ...CORS },
     });
   } catch (e) {
-    console.error("static", e);
+    console.error("static", e instanceof TypeError ? "type error" : "failed");
     return errorResponse(500);
   }
 }
@@ -545,7 +550,7 @@ async function serveStyle(
       headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
     });
   } catch (e) {
-    console.error(`style: ${theme}`, e);
+    console.error(e instanceof TypeError ? "maps: type error" : "maps: resource error");
     return errorResponse(500);
   }
 }
@@ -562,7 +567,7 @@ async function serveFile(
     object = head ? await env.BUCKET.head(key) : await env.BUCKET.get(key);
   } catch (e) {
     // Throwing gives an error page without CORS headers
-    console.error(`file: ${key}`, e);
+    console.error(e instanceof TypeError ? "maps: type error" : "maps: resource error");
     return errorResponse(500);
   }
   if (!object) return errorResponse(404);
@@ -662,7 +667,7 @@ async function serveLayers(
       headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
     });
   } catch (e) {
-    console.error("layers", e);
+    console.error("layers", e instanceof TypeError ? "type error" : "failed");
     return errorResponse(500);
   }
 }
@@ -676,7 +681,7 @@ async function serveExtents(
       headers: { "Content-Type": "application/json", "Cache-Control": STYLE_CACHE, ...CORS },
     });
   } catch (e) {
-    console.error("extents", e);
+    console.error("extents", e instanceof TypeError ? "type error" : "failed");
     return errorResponse(500);
   }
 }
@@ -752,7 +757,7 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
         );
       } catch (e) {
         // Even if the check Worker is down, reject with JSON with CORS (throwing gives 1101 with no CORS)
-        console.error("keys", e);
+        console.error("keys", e instanceof TypeError ? "type error" : "failed");
         return errorJson(500, "internal", "Could not check the API key");
       }
       if (!checked.ok) {
@@ -776,9 +781,15 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
       ).toString();
       url.search = kept ? `?${kept}` : "";
     } else if (!QUERY_PATHS.has(url.pathname)) url.search = "";
-    const cacheKey = new Request(url, { method: "GET" });
-    const cached = await caches.default.match(cacheKey);
-    if (cached) return notModified(request, cached) ?? cached;
+    const cacheKey = await cacheKeyFor(url);
+    // An embed search can contain free text. Do not reuse an earlier search result.
+    const hasSearch = url.pathname === "/v1/embed" && search.has("q");
+    const cached = hasSearch ? undefined : await caches.default.match(cacheKey);
+    const deliver = (value: Response) => {
+      const result = notModified(request, value) ?? value;
+      return QUERY_PATHS.has(url.pathname) ? clientResponse(result) : result;
+    };
+    if (cached) return deliver(cached);
     const head = request.method === "HEAD";
     // maps.queria.io serves only under /v1/. assets.queria.io routes are received at assets.queria.io
     const response = pathname.startsWith("/v1/")
@@ -797,13 +808,14 @@ export const makeHandler = (sourceOf: (env: Env) => Datasource = datasourceOf) =
     // The Cache API accepts only GET responses. Do not store 404, 500 or no-store responses. Static images are drawn and have a body even for HEAD, so store them
     // (otherwise every HEAD redraws in the browser)
     if (
+      !hasSearch &&
       (!head || pathname === "/v1/static") &&
       response.status === 200 &&
       !response.headers.get("Cache-Control")?.includes("no-store")
     ) {
       ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
     }
-    return notModified(request, response) ?? response;
+    return deliver(response);
   },
 });
 

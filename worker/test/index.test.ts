@@ -513,6 +513,7 @@ describe("Tiles of dataset assets", () => {
 
   it("the embed page returns with the style written in", async () => {
     const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("東京駅")}&style=photo`);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toContain("text/html");
     const html = await response.text();
@@ -521,6 +522,25 @@ describe("Tiles of dataset assets", () => {
     expect(html).toContain('"marker":[139.767,35.681]');
     expect(html).toContain('"label":"東京駅 東京都千代田区丸の内一丁目"');
     expect(html).not.toContain("places.queria.io");
+  });
+
+  it("forwards a browser key to the place lookup only as a header", async () => {
+    const key = "qa_" + "a".repeat(32);
+    let checked = false;
+    const places = {
+      async fetch(input: RequestInfo | URL, init?: RequestInit) {
+        const req = new Request(input, init);
+        checked = !req.url.includes(key) && req.headers.get("authorization") === "Bearer " + key;
+        return Response.json({ results: [{ name: "Test", longitude: 139, latitude: 35 }] });
+      },
+    } as Fetcher;
+    const response = await handler.fetch(
+      new Request("https://maps.queria.io/v1/embed?q=test&key=" + key),
+      { ...env, PLACES: places },
+      createExecutionContext(),
+    );
+    expect(checked).toBe(true);
+    expect(await response.text()).not.toContain(key);
   });
 
   it("embed asks places for the language of the page even with an English browser", async () => {
